@@ -48,9 +48,15 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
     val bookData = MutableLiveData<Book>()
     val chapterListData = MutableLiveData<List<BookChapter>>()
     val webFiles = mutableListOf<WebFile>()
+    @Volatile
     var inBookshelf = false
+    @Volatile
+    private var isDeleted = false
     var bookSource: BookSource? = null
     private var changeSourceCoroutine: Coroutine<*>? = null
+    private var upCoverCoroutine: Coroutine<*>? = null
+    private var loadBookInfoCoroutine: Coroutine<*>? = null
+    private var loadChapterCoroutine: Coroutine<*>? = null
     val waitDialogData = MutableLiveData<Boolean>()
     val actionLive = MutableLiveData<String>()
 
@@ -116,16 +122,23 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
     }
 
     private fun upCoverByRule(book: Book) {
-        execute {
+        upCoverCoroutine?.cancel()
+        upCoverCoroutine = execute {
+            if (isDeleted) return@execute
             if (book.coverUrl.isNullOrBlank() && book.customCoverUrl.isNullOrBlank()) {
                 val coverUrl = BookCover.searchCover(book)
-                if (coverUrl.isNullOrBlank()) {
+                if (isDeleted || coverUrl.isNullOrBlank()) {
                     return@execute
                 }
                 book.customCoverUrl = coverUrl
                 bookData.postValue(book)
-                if (inBookshelf) {
-                    saveBook(book)
+                if (!isDeleted && inBookshelf && appDb.bookDao.has(book.bookUrl)) {
+                    appDb.bookDao.update(book)
+                    if (ReadBook.book?.isSameNameAuthor(book) == true) {
+                        ReadBook.book = book
+                    } else if (AudioPlay.book?.isSameNameAuthor(book) == true) {
+                        AudioPlay.book = book
+                    }
                 }
             }
         }
@@ -184,8 +197,10 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                 context.toastOnUi(R.string.error_no_source)
                 return
             }
-            WebBook.getBookInfo(scope, bookSource, book, canReName = canReName)
+            loadBookInfoCoroutine?.cancel()
+            loadBookInfoCoroutine = WebBook.getBookInfo(scope, bookSource, book, canReName = canReName)
                 .onSuccess(IO) {
+                    if (isDeleted) return@onSuccess
                     val dbBook = appDb.bookDao.getBook(book.name, book.author)
                     if (!inBookshelf && dbBook != null && !dbBook.isNotShelf && dbBook.origin == book.origin) {
                         /**
@@ -197,8 +212,8 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                         inBookshelf = true
                     }
                     bookData.postValue(it)
-                    if (inBookshelf) {
-                        it.save()
+                    if (!isDeleted && inBookshelf && appDb.bookDao.has(it.bookUrl)) {
+                        appDb.bookDao.update(it)
                     }
                     if (it.isWebFile) {
                         loadWebFile(it)
@@ -206,6 +221,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                         loadChapter(it, runPreUpdateJs)
                     }
                 }.onError {
+                    if (isDeleted) return@onError
                     AppLog.put("获取书籍信息失败\n${it.localizedMessage}", it)
                     context.toastOnUi(R.string.error_get_book_info)
                 }
@@ -218,17 +234,24 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
         scope: CoroutineScope = viewModelScope
     ) {
         if (book.isLocal) {
-            execute(scope) {
+            loadChapterCoroutine?.cancel()
+            loadChapterCoroutine = execute(scope) {
+                if (isDeleted) return@execute
                 LocalBook.getChapterList(book).let {
-                    appDb.bookDao.update(book)
-                    appDb.bookChapterDao.delByBook(book.bookUrl)
-                    appDb.bookChapterDao.insert(*it.toTypedArray())
-                    ReadBook.onChapterListUpdated(book)
+                    if (isDeleted) return@let
+                    if (inBookshelf && appDb.bookDao.has(book.bookUrl)) {
+                        appDb.bookDao.update(book)
+                        appDb.bookChapterDao.delByBook(book.bookUrl)
+                        appDb.bookChapterDao.insert(*it.toTypedArray())
+                        ReadBook.onChapterListUpdated(book)
+                    }
                     bookData.postValue(book)
                     chapterListData.postValue(it)
                 }
             }.onError {
-                context.toastOnUi("LoadTocError:${it.localizedMessage}")
+                if (!isDeleted) {
+                    context.toastOnUi("LoadTocError:${it.localizedMessage}")
+                }
             }
         } else {
             val bookSource = bookSource ?: let {
@@ -237,9 +260,11 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                 return
             }
             val oldBook = book.copy()
-            WebBook.getChapterList(scope, bookSource, book, runPreUpdateJs)
+            loadChapterCoroutine?.cancel()
+            loadChapterCoroutine = WebBook.getChapterList(scope, bookSource, book, runPreUpdateJs)
                 .onSuccess(IO) {
-                    if (inBookshelf) {
+                    if (isDeleted) return@onSuccess
+                    if (inBookshelf && appDb.bookDao.has(oldBook.bookUrl)) {
                         appDb.bookDao.replace(oldBook, book)
                         /**
                          * runPreUpdateJs 有可能会修改 book 的 bookUrl
@@ -254,6 +279,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                     bookData.postValue(book)
                     chapterListData.postValue(it)
                 }.onError {
+                    if (isDeleted) return@onError
                     chapterListData.postValue(emptyList())
                     AppLog.put("获取目录失败\n${it.localizedMessage}", it)
                     context.toastOnUi(R.string.error_get_chapter_list)
@@ -394,6 +420,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
     fun saveBook(book: Book?, success: (() -> Unit)? = null) {
         book ?: return
         execute {
+            if (isDeleted) return@execute
             if (book.order == 0) {
                 book.order = appDb.bookDao.minOrder - 1
             }
@@ -424,6 +451,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun addToBookshelf(success: (() -> Unit)?) {
+        isDeleted = false
         execute {
             bookData.value?.let { book ->
                 book.removeType(BookType.notShelf)
@@ -460,10 +488,16 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun delBook(deleteOriginal: Boolean = false, success: (() -> Unit)? = null) {
+        isDeleted = true
+        inBookshelf = false
+        upCoverCoroutine?.cancel()
+        loadBookInfoCoroutine?.cancel()
+        loadChapterCoroutine?.cancel()
+        changeSourceCoroutine?.cancel()
         execute {
             bookData.value?.let {
                 it.delete()
-                inBookshelf = false
+                appDb.bookChapterDao.delByBook(it.bookUrl)
                 if (it.isLocal) {
                     LocalBook.deleteBook(it, deleteOriginal)
                 }

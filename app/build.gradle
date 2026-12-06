@@ -16,8 +16,8 @@ plugins {
 apply from: 'download.gradle'
 
 def name = "ReadR"
-def version = "1.0.0"
-def fixedVersionCode = 10010
+def version = "1.0.1"
+def fixedVersionCode = 10011
 
 android {
     compileSdk = compile_sdk_version

@@ -54,8 +54,9 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
 
     fun deleteBook(books: List<Book>, deleteOriginal: Boolean = false) {
         execute {
-            appDb.bookDao.delete(*books.toTypedArray())
             books.forEach {
+                it.delete()
+                appDb.bookChapterDao.delByBook(it.bookUrl)
                 if (it.isLocal) {
                     LocalBook.deleteBook(it, deleteOriginal)
                 }
