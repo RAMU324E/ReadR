@@ -14,6 +14,7 @@ import io.legado.app.constant.EventBus
 import io.legado.app.databinding.DialogReadAloudBinding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.dialogs.selector
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.model.ReadAloud
@@ -32,13 +33,14 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
     override fun onStart() {
         super.onStart()
         dialog?.window?.run {
-            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setBackgroundDrawableResource(R.color.background)
-            decorView.setPadding(0, 0, 0, 0)
+            val bg = requireContext().bottomBackground
+            UiStyleHelper.applyZeroBorderSheetWindow(this, bg, dimAmount = 0.16f)
             val attr = attributes
-            attr.dimAmount = 0.0f
             attr.gravity = Gravity.BOTTOM
             attributes = attr
+            if (!AppConfig.isEInkMode) {
+                setWindowAnimations(R.style.AppleSheetWindowAnimation)
+            }
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
     }
@@ -58,7 +60,18 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
         val isLight = ColorUtils.isColorLight(bg)
         val textColor = requireContext().getPrimaryTextColor(isLight)
         binding.run {
-            rootView.setBackgroundColor(bg)
+            rootView.background = if (AppConfig.isEInkMode) {
+                android.graphics.drawable.ColorDrawable(bg)
+            } else {
+                UiStyleHelper.createTopRoundedSheetDrawable(bg, 24f)
+            }
+            val handle = UiStyleHelper.createDragHandleView(requireContext(), bg)
+            val handleLp = android.widget.LinearLayout.LayoutParams(36.dpToPx(), 4.dpToPx()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = 6.dpToPx()
+                bottomMargin = 6.dpToPx()
+            }
+            rootView.addView(handle, 0, handleLp)
             tvPre.setTextColor(textColor)
             tvNext.setTextColor(textColor)
             ivPlayPrev.setColorFilter(textColor)
@@ -135,7 +148,14 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
             val times = intArrayOf(0, 5, 10, 15, 30, 60, 90, 180)
             val timeKeys = times.map { "$it 分钟" }
             context?.selector("设定时间", timeKeys) { _, index ->
-                ReadAloud.setTimer(requireContext(), times[index])
+                val minute = times[index]
+                if (BaseReadAloudService.isRun) {
+                    ReadAloud.setTimer(requireContext(), minute)
+                } else {
+                    AppConfig.ttsTimer = minute
+                    seekTimer.progress = minute
+                    upTimerText(minute)
+                }
             }
         }
         //设置保存的默认值
@@ -158,7 +178,11 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
             }
 
             override fun onStopTrackingTouch(seekBar: SeekBar) {
-                ReadAloud.setTimer(requireContext(), seekTimer.progress)
+                if (BaseReadAloudService.isRun) {
+                    ReadAloud.setTimer(requireContext(), seekBar.progress)
+                } else {
+                    AppConfig.ttsTimer = seekBar.progress
+                }
             }
         })
     }
@@ -174,7 +198,7 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
     }
 
     private fun upPlayState() {
-        if (!BaseReadAloudService.pause) {
+        if (BaseReadAloudService.isPlay()) {
             binding.ivPlayPause.setImageResource(R.drawable.ic_pause_24dp)
             binding.ivPlayPause.contentDescription = getString(R.string.pause)
         } else {
@@ -212,7 +236,7 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
 
     private fun upTtsSpeechRate() {
         ReadAloud.upTtsSpeechRate(requireContext())
-        if (!BaseReadAloudService.pause) {
+        if (BaseReadAloudService.isPlay()) {
             ReadAloud.pause(requireContext())
             ReadAloud.resume(requireContext())
         }

@@ -1,6 +1,13 @@
 package io.legado.app.lib.prefs.fragment
 
 import android.annotation.SuppressLint
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.View
 import androidx.fragment.app.DialogFragment
@@ -8,11 +15,18 @@ import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceGroupAdapter
+import androidx.recyclerview.widget.RecyclerView
+import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.prefs.EditTextPreferenceDialog
 import io.legado.app.lib.prefs.ListPreferenceDialog
 import io.legado.app.lib.prefs.MultiSelectListPreferenceDialog
+import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.utils.applyNavigationBarPadding
+import io.legado.app.utils.dpToPx
 
 abstract class PreferenceFragment : PreferenceFragmentCompat() {
 
@@ -22,6 +36,136 @@ abstract class PreferenceFragment : PreferenceFragmentCompat() {
         super.onViewCreated(view, savedInstanceState)
         listView.clipToPadding = false
         listView.applyNavigationBarPadding()
+        if (!AppConfig.isEInkMode) {
+            setDivider(ColorDrawable(Color.TRANSPARENT))
+            setDividerHeight(0)
+            listView.setPadding(
+                listView.paddingLeft,
+                6.dpToPx(),
+                listView.paddingRight,
+                listView.paddingBottom + 16.dpToPx()
+            )
+            listView.addItemDecoration(InsetGroupedDecoration(requireContext().backgroundColor))
+        }
+    }
+
+    @SuppressLint("RestrictedApi")
+    private class InsetGroupedDecoration(canvasColor: Int) : RecyclerView.ItemDecoration() {
+        private val horizontalInset = 14.dpToPx()
+        private val groupGap = 10.dpToPx()
+        private val dividerInsetStart = 16.dpToPx().toFloat()
+        private val radius = 15f.dpToPx()
+
+        private val cardColor = UiStyleHelper.cardSurfaceColor(canvasColor)
+        private val strokeColor = UiStyleHelper.hairlineColor(cardColor)
+
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = cardColor
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 0.75f.dpToPx().coerceAtLeast(1f)
+            color = strokeColor
+        }
+        private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = strokeColor
+        }
+        private val rect = RectF()
+        private val path = Path()
+
+        private fun isCategory(adapter: RecyclerView.Adapter<*>?, pos: Int): Boolean {
+            if (adapter !is PreferenceGroupAdapter) return false
+            if (pos < 0 || pos >= adapter.itemCount) return true
+            return adapter.getItem(pos) is PreferenceCategory
+        }
+
+        override fun getItemOffsets(
+            outRect: Rect,
+            view: View,
+            parent: RecyclerView,
+            state: RecyclerView.State
+        ) {
+            val pos = parent.getChildAdapterPosition(view)
+            val adapter = parent.adapter
+            if (pos == RecyclerView.NO_POSITION || isCategory(adapter, pos)) {
+                outRect.set(0, 0, 0, 0)
+                return
+            }
+            val isFirstInGroup = isCategory(adapter, pos - 1)
+            val isLastInGroup = isCategory(adapter, pos + 1)
+            outRect.set(
+                horizontalInset,
+                if (isFirstInGroup && pos == 0) 6.dpToPx() else 0,
+                horizontalInset,
+                if (isLastInGroup) groupGap else 0
+            )
+        }
+
+        override fun onDraw(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+            val adapter = parent.adapter ?: return
+            val childCount = parent.childCount
+            if (childCount == 0) return
+
+            var i = 0
+            while (i < childCount) {
+                val child = parent.getChildAt(i)
+                val pos = parent.getChildAdapterPosition(child)
+                if (pos == RecyclerView.NO_POSITION || isCategory(adapter, pos)) {
+                    i++
+                    continue
+                }
+                // Find contiguous visible run belonging to the same preference group
+                val startIdx = i
+                var endIdx = i
+                while (endIdx + 1 < childCount) {
+                    val nextChild = parent.getChildAt(endIdx + 1)
+                    val nextPos = parent.getChildAdapterPosition(nextChild)
+                    if (nextPos == RecyclerView.NO_POSITION || isCategory(adapter, nextPos)) {
+                        break
+                    }
+                    endIdx++
+                }
+
+                val firstView = parent.getChildAt(startIdx)
+                val lastView = parent.getChildAt(endIdx)
+                val firstPos = parent.getChildAdapterPosition(firstView)
+                val lastPos = parent.getChildAdapterPosition(lastView)
+                val roundTop = isCategory(adapter, firstPos - 1)
+                val roundBottom = isCategory(adapter, lastPos + 1)
+
+                val left = horizontalInset.toFloat()
+                val right = (parent.width - horizontalInset).toFloat()
+                val top = firstView.top.toFloat()
+                val bottom = lastView.bottom.toFloat()
+                if (right > left && bottom > top) {
+                    rect.set(left, top, right, bottom)
+                    val tr = if (roundTop) radius else 0f
+                    val br = if (roundBottom) radius else 0f
+                    val radii = floatArrayOf(tr, tr, tr, tr, br, br, br, br)
+                    path.reset()
+                    path.addRoundRect(rect, radii, Path.Direction.CW)
+                    c.drawPath(path, fillPaint)
+                    c.drawPath(path, strokePaint)
+
+                    // Indented hairline dividers between items inside the same group
+                    val dividerH = 0.6f.dpToPx().coerceAtLeast(1f)
+                    for (j in startIdx until endIdx) {
+                        val itemView = parent.getChildAt(j)
+                        val y = itemView.bottom.toFloat()
+                        c.drawRect(
+                            left + dividerInsetStart,
+                            y - dividerH / 2f,
+                            right - dividerInsetStart,
+                            y + dividerH / 2f,
+                            dividerPaint
+                        )
+                    }
+                }
+                i = endIdx + 1
+            }
+        }
     }
 
     @SuppressLint("RestrictedApi")

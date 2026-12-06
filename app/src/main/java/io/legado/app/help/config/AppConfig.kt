@@ -505,6 +505,9 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefInt(PreferKey.rubyFontScale, value.coerceIn(30, 70))
         }
 
+    val rubySoftColor: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.rubySoftColor, true)
+
     val doublePageHorizontal: String?
         get() = appCtx.getPrefString(PreferKey.doublePageHorizontal)
 

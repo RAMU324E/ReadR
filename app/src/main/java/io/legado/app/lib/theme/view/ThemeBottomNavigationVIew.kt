@@ -12,6 +12,7 @@ import io.legado.app.databinding.ViewNavigationBadgeBinding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.Selector
 import io.legado.app.lib.theme.ThemeStore
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getSecondaryTextColor
 import io.legado.app.ui.widget.text.BadgeView
@@ -22,7 +23,12 @@ class ThemeBottomNavigationVIew(context: Context, attrs: AttributeSet) :
 
     init {
         val bgColor = context.bottomBackground
-        setBackgroundColor(bgColor)
+        background = if (AppConfig.isEInkMode) {
+            ColorDrawable(bgColor)
+        } else {
+            UiStyleHelper.createHairlineTopBarDrawable(bgColor)
+        }
+        elevation = 0f
         val textIsDark = ColorUtils.isColorLight(bgColor)
         val textColor = context.getSecondaryTextColor(textIsDark)
         val colorStateList = Selector.colorBuild()

@@ -1238,5 +1238,7 @@
     <string name="ruby_font_scale_title">注音字号比例</string>
     <string name="ruby_font_scale_summary">当前：%1$s%%（默认 45%%）</string>
     <string name="ruby_font_scale_dialog_title">注音字号比例（30%-70%）</string>
+    <string name="ruby_soft_color_title">注音柔和显示</string>
+    <string name="ruby_soft_color_summary">轻微降低假名对比度，阅读视线更聚焦正文</string>
     <string name="update_local_toc">刷新本地目录</string>
 </resources>

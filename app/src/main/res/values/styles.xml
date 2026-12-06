@@ -127,4 +127,9 @@
         <item name="android:layout_width">wrap_content</item>
     </style>
 
+    <style name="AppleSheetWindowAnimation">
+        <item name="android:windowEnterAnimation">@anim/anim_sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/anim_sheet_exit</item>
+    </style>
+
 </resources>

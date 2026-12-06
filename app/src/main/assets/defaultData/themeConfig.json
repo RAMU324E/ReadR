@@ -1,6 +1,38 @@
 [
   {
-    "themeName": "默认",
+    "themeName": "暖纸极简",
+    "isNightTheme": false,
+    "primaryColor": "#FAF9F5",
+    "accentColor": "#0A84FF",
+    "backgroundColor": "#F4F2EC",
+    "bottomBackground": "#FAF9F5"
+  },
+  {
+    "themeName": "静谧深空",
+    "isNightTheme": true,
+    "primaryColor": "#121214",
+    "accentColor": "#0A84FF",
+    "backgroundColor": "#121214",
+    "bottomBackground": "#1C1C1E"
+  },
+  {
+    "themeName": "羊皮暖杏",
+    "isNightTheme": false,
+    "primaryColor": "#F6EFE2",
+    "accentColor": "#A84432",
+    "backgroundColor": "#EFE7D8",
+    "bottomBackground": "#F6EFE2"
+  },
+  {
+    "themeName": "A屏纯黑",
+    "isNightTheme": true,
+    "primaryColor": "#000000",
+    "accentColor": "#0A84FF",
+    "backgroundColor": "#000000",
+    "bottomBackground": "#121214"
+  },
+  {
+    "themeName": "经典棕",
     "isNightTheme": false,
     "primaryColor": "#795548",
     "accentColor": "#E53935",
@@ -14,21 +46,5 @@
     "accentColor": "#AD1457",
     "backgroundColor": "#F5F5F5",
     "bottomBackground": "#EEEEEE"
-  },
-  {
-    "themeName": "黑白",
-    "isNightTheme": true,
-    "primaryColor": "#303030",
-    "accentColor": "#E0E0E0",
-    "backgroundColor": "#424242",
-    "bottomBackground": "#424242"
-  },
-  {
-    "themeName": "A屏黑",
-    "isNightTheme": true,
-    "primaryColor": "#000000",
-    "accentColor": "#FFFFFF",
-    "backgroundColor": "#000000",
-    "bottomBackground": "#000000"
   }
 ]

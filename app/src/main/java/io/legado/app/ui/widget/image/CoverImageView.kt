@@ -3,13 +3,22 @@ package io.legado.app.ui.widget.image
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Outline
 import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.os.Build
+import android.text.Layout
+import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.TextUtils
 import android.util.AttributeSet
+import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -22,10 +31,9 @@ import io.legado.app.constant.AppPattern
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.glide.ImageLoader
 import io.legado.app.help.glide.OkHttpModelLoader
-import io.legado.app.lib.theme.accentColor
 import io.legado.app.model.BookCover
-import io.legado.app.utils.textHeight
-import io.legado.app.utils.toStringArray
+import io.legado.app.utils.dpToPx
+import kotlin.math.abs
 
 /**
  * 封面
@@ -35,7 +43,7 @@ class CoverImageView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : AppCompatImageView(context, attrs) {
-    private var filletPath = Path()
+    private val cornerRadiusPx: Float = 8.dpToPx().toFloat()
     private var viewWidth: Float = 0f
     private var viewHeight: Float = 0f
     private var defaultCover = true
@@ -43,21 +51,48 @@ class CoverImageView @JvmOverloads constructor(
         private set
     private var name: String? = null
     private var author: String? = null
-    private var nameHeight = 0f
-    private var authorHeight = 0f
+    private var formatTag: String = "BOOK"
+
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val spinePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0.75f.dpToPx().coerceAtLeast(1f)
+    }
+    private val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val borderRect = RectF()
+
+    private val tagPaint by lazy {
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            letterSpacing = 0.14f
+        }
+    }
     private val namePaint by lazy {
-        val textPaint = TextPaint()
-        textPaint.typeface = Typeface.DEFAULT_BOLD
-        textPaint.isAntiAlias = true
-        textPaint.textAlign = Paint.Align.CENTER
-        textPaint
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("serif", Typeface.BOLD)
+        }
     }
     private val authorPaint by lazy {
-        val textPaint = TextPaint()
-        textPaint.typeface = Typeface.DEFAULT
-        textPaint.isAntiAlias = true
-        textPaint.textAlign = Paint.Align.CENTER
-        textPaint
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+    }
+
+    init {
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, cornerRadiusPx)
+            }
+        }
+        clipToOutline = true
+        if (!AppConfig.isEInkMode) {
+            elevation = 3.5f.dpToPx()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                outlineAmbientShadowColor = Color.argb(46, 30, 24, 18)
+                outlineSpotShadowColor = Color.argb(56, 30, 24, 18)
+            }
+        }
     }
 
     override fun setLayoutParams(params: ViewGroup.LayoutParams?) {
@@ -85,75 +120,127 @@ class CoverImageView @JvmOverloads constructor(
         super.onLayout(changed, left, top, right, bottom)
         viewWidth = width.toFloat()
         viewHeight = height.toFloat()
-        filletPath.reset()
-        if (width > 10 && viewHeight > 10) {
-            filletPath.apply {
-                moveTo(10f, 0f)
-                lineTo(viewWidth - 10, 0f)
-                quadTo(viewWidth, 0f, viewWidth, 10f)
-                lineTo(viewWidth, viewHeight - 10)
-                quadTo(viewWidth, viewHeight, viewWidth - 10, viewHeight)
-                lineTo(10f, viewHeight)
-                quadTo(0f, viewHeight, 0f, viewHeight - 10)
-                lineTo(0f, 10f)
-                quadTo(0f, 0f, 10f, 0f)
-                close()
-            }
-        }
+        val halfStroke = borderPaint.strokeWidth / 2f
+        borderRect.set(halfStroke, halfStroke, viewWidth - halfStroke, viewHeight - halfStroke)
+        val spineWidth = (viewWidth * 0.085f).coerceIn(5.dpToPx().toFloat(), 10.dpToPx().toFloat())
+        spinePaint.shader = LinearGradient(
+            0f, 0f, spineWidth, 0f,
+            intArrayOf(
+                Color.argb(44, 0, 0, 0),
+                Color.argb(48, 255, 255, 255),
+                Color.argb(14, 0, 0, 0),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.36f, 0.72f, 1f),
+            Shader.TileMode.CLAMP
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (!filletPath.isEmpty) {
-            canvas.clipPath(filletPath)
+        if (defaultCover && !isInEditMode && !name.isNullOrBlank() && BookCover.drawBookName) {
+            drawEditorialHardcover(canvas)
+        } else {
+            super.onDraw(canvas)
         }
-        super.onDraw(canvas)
-        if (defaultCover && !isInEditMode) {
-            drawNameAuthor(canvas)
+        if (!AppConfig.isEInkMode && viewWidth > 0f && viewHeight > 0f) {
+            // Subtle Apple Books spine crease and 0.75dp inner hairline border
+            canvas.drawRect(0f, 0f, viewWidth * 0.1f, viewHeight, spinePaint)
+            borderPaint.color = Color.argb(26, 28, 25, 22)
+            canvas.drawRoundRect(borderRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
         }
     }
 
-    private fun drawNameAuthor(canvas: Canvas) {
-        if (!BookCover.drawBookName) return
-        var startX = width * 0.2f
-        var startY = viewHeight * 0.2f
-        name?.toStringArray()?.let { name ->
-            namePaint.textSize = viewWidth / 6
-            namePaint.strokeWidth = namePaint.textSize / 5
-            name.forEachIndexed { index, char ->
-                namePaint.color = Color.WHITE
-                namePaint.style = Paint.Style.STROKE
-                canvas.drawText(char, startX, startY, namePaint)
-                namePaint.color = context.accentColor
-                namePaint.style = Paint.Style.FILL
-                canvas.drawText(char, startX, startY, namePaint)
-                startY += namePaint.textHeight
-                if (startY > viewHeight * 0.8) {
-                    startX += namePaint.textSize
-                    namePaint.textSize = viewWidth / 10
-                    startY = (viewHeight - (name.size - index - 1) * namePaint.textHeight) / 2
-                }
-            }
+    private fun drawEditorialHardcover(canvas: Canvas) {
+        val title = name ?: return
+        val palette = PALETTES[abs(title.hashCode()) % PALETTES.size]
+        bgPaint.shader = if (AppConfig.isEInkMode) {
+            null
+        } else {
+            LinearGradient(
+                0f, 0f, viewWidth * 0.85f, viewHeight,
+                palette.topBg, palette.bottomBg,
+                Shader.TileMode.CLAMP
+            )
         }
-        if (!BookCover.drawBookAuthor) return
-        author?.toStringArray()?.let { author ->
-            authorPaint.textSize = viewWidth / 10
-            authorPaint.strokeWidth = authorPaint.textSize / 5
-            startX = width * 0.8f
-            startY = viewHeight * 0.95f - author.size * authorPaint.textHeight
-            startY = maxOf(startY, viewHeight * 0.3f)
-            author.forEach {
-                authorPaint.color = Color.WHITE
-                authorPaint.style = Paint.Style.STROKE
-                canvas.drawText(it, startX, startY, authorPaint)
-                authorPaint.color = context.accentColor
-                authorPaint.style = Paint.Style.FILL
-                canvas.drawText(it, startX, startY, authorPaint)
-                startY += authorPaint.textHeight
-                if (startY > viewHeight * 0.95) {
-                    return@let
-                }
-            }
+        bgPaint.color = if (AppConfig.isEInkMode) Color.WHITE else palette.topBg
+        canvas.drawRect(0f, 0f, viewWidth, viewHeight, bgPaint)
+
+        val padStart = (viewWidth * 0.135f).coerceAtLeast(8.dpToPx().toFloat())
+        val padEnd = (viewWidth * 0.11f).coerceAtLeast(7.dpToPx().toFloat())
+        val contentWidth = (viewWidth - padStart - padEnd).toInt().coerceAtLeast(1)
+
+        // Format micro-tag at top
+        tagPaint.textSize = (viewWidth * 0.088f).coerceIn(7.5f.dpToPx(), 11f.dpToPx())
+        tagPaint.color = if (AppConfig.isEInkMode) Color.DKGRAY else palette.tagColor
+        val tagTop = viewHeight * 0.135f
+        canvas.drawText(formatTag, padStart, tagTop, tagPaint)
+
+        // Editorial title wrapped up to 3 lines
+        namePaint.textSize = (viewWidth * 0.145f).coerceIn(10f.dpToPx(), 18f.dpToPx())
+        namePaint.color = if (AppConfig.isEInkMode) Color.BLACK else palette.inkColor
+        val titleLayout = buildStaticLayout(title, namePaint, contentWidth, 3)
+        val titleTop = viewHeight * 0.25f
+        canvas.save()
+        canvas.translate(padStart, titleTop)
+        titleLayout.draw(canvas)
+        canvas.restore()
+
+        // Short accent hairline rule below title
+        val ruleY = (titleTop + titleLayout.height + viewHeight * 0.055f)
+            .coerceAtMost(viewHeight * 0.74f)
+        rulePaint.color = if (AppConfig.isEInkMode) Color.BLACK else palette.accentRule
+        val ruleW = (viewWidth * 0.22f).coerceAtLeast(14.dpToPx().toFloat())
+        val ruleH = 1.5f.dpToPx()
+        canvas.drawRoundRect(padStart, ruleY, padStart + ruleW, ruleY + ruleH, ruleH, ruleH, rulePaint)
+
+        // Subtle author subtitle near bottom
+        val auth = author
+        if (BookCover.drawBookAuthor && !auth.isNullOrBlank()) {
+            authorPaint.textSize = (viewWidth * 0.095f).coerceIn(8f.dpToPx(), 12f.dpToPx())
+            authorPaint.color = if (AppConfig.isEInkMode) Color.DKGRAY else palette.tagColor
+            val ellipsized = TextUtils.ellipsize(
+                auth, authorPaint, contentWidth.toFloat(), TextUtils.TruncateAt.END
+            ).toString()
+            canvas.drawText(ellipsized, padStart, viewHeight * 0.89f, authorPaint)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun buildStaticLayout(
+        text: CharSequence,
+        paint: TextPaint,
+        width: Int,
+        maxLines: Int
+    ): StaticLayout {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(2f.dpToPx(), 1.12f)
+                .setMaxLines(maxLines)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .build()
+        } else {
+            StaticLayout(text, paint, width, Layout.Alignment.ALIGN_NORMAL, 1.12f, 2f.dpToPx(), false)
+        }
+    }
+
+    private data class CoverPalette(
+        val topBg: Int,
+        val bottomBg: Int,
+        val inkColor: Int,
+        val tagColor: Int,
+        val accentRule: Int
+    )
+
+    companion object {
+        private val PALETTES = arrayOf(
+            CoverPalette(0xFFF0EAE0.toInt(), 0xFFE2D7C5.toInt(), 0xFF2B251F.toInt(), 0x802B251F.toInt(), 0xFFA84432.toInt()),
+            CoverPalette(0xFFE4EBEF.toInt(), 0xFFD0DCE3.toInt(), 0xFF222B33.toInt(), 0x80222B33.toInt(), 0xFF4A6B82.toInt()),
+            CoverPalette(0xFFE4ECE5.toInt(), 0xFFD0DDD1.toInt(), 0xFF243026.toInt(), 0x80243026.toInt(), 0xFF4F7258.toInt()),
+            CoverPalette(0xFFF0E5E3.toInt(), 0xFFE2D1CE.toInt(), 0xFF332423.toInt(), 0x80332423.toInt(), 0xFF945550.toInt()),
+            CoverPalette(0xFFF2EDE2.toInt(), 0xFFE5DCC9.toInt(), 0xFF2D2922.toInt(), 0x802D2922.toInt(), 0xFF8C724A.toInt()),
+            CoverPalette(0xFFEBE8E4.toInt(), 0xFFDCD7D0.toInt(), 0xFF262523.toInt(), 0x80262523.toInt(), 0xFF6E675F.toInt())
+        )
     }
 
     fun setHeight(height: Int) {
@@ -201,6 +288,11 @@ class CoverImageView @JvmOverloads constructor(
         this.bitmapPath = path
         this.name = name?.replace(AppPattern.bdRegex, "")?.trim()
         this.author = author?.replace(AppPattern.bdRegex, "")?.trim()
+        this.formatTag = when {
+            path?.contains(".epub", ignoreCase = true) == true -> "EPUB"
+            sourceOrigin?.startsWith("loc_book") == true -> "LOCAL"
+            else -> "READ"
+        }
         defaultCover = true
         invalidate()
         if (AppConfig.useDefaultCover) {

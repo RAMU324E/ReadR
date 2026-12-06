@@ -3,8 +3,10 @@ package io.legado.app.ui.book.read.page.entities.column
 import android.graphics.Canvas
 import android.graphics.Rect
 import androidx.annotation.Keep
+import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.lib.theme.ThemeStore
+import io.legado.app.utils.ColorUtils
 import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextLine.Companion.emptyTextLine
@@ -28,10 +30,15 @@ data class RubyColumn(
         } else {
             ChapterProvider.contentRubyPaint
         }
-        val textColor = if (textLine.isReadAloud) {
+        val baseColor = if (textLine.isReadAloud) {
             ThemeStore.accentColor
         } else {
             ReadBookConfig.textColor
+        }
+        val textColor = if (!textLine.isReadAloud && AppConfig.rubySoftColor && !AppConfig.isEInkMode) {
+            ColorUtils.withAlpha(baseColor, 0.74f)
+        } else {
+            baseColor
         }
         if (rubyPaint.color != textColor) {
             rubyPaint.color = textColor

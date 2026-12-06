@@ -19,6 +19,8 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
+import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.ReadBook
@@ -38,14 +40,15 @@ class MoreConfigDialog : BasePrefDialogFragment() {
     override fun onStart() {
         super.onStart()
         dialog?.window?.run {
-            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setBackgroundDrawableResource(R.color.background)
-            decorView.setPadding(0, 0, 0, 0)
+            val bg = requireContext().backgroundColor
+            UiStyleHelper.applyZeroBorderSheetWindow(this, bg, dimAmount = 0.22f)
             val attr = attributes
-            attr.dimAmount = 0.0f
             attr.gravity = Gravity.BOTTOM
             attributes = attr
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, 360.dpToPx())
+            if (!AppConfig.isEInkMode) {
+                setWindowAnimations(R.style.AppleSheetWindowAnimation)
+            }
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, 430.dpToPx())
         }
     }
 
@@ -55,11 +58,38 @@ class MoreConfigDialog : BasePrefDialogFragment() {
         savedInstanceState: Bundle?
     ): View {
         (activity as ReadBookActivity).bottomDialog++
-        val view = LinearLayout(context)
-        view.setBackgroundColor(requireContext().bottomBackground)
-        view.id = R.id.tag1
-        container?.addView(view)
-        return view
+        val ctx = requireContext()
+        val sheetBg = ctx.backgroundColor
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = if (AppConfig.isEInkMode) {
+                android.graphics.drawable.ColorDrawable(sheetBg)
+            } else {
+                UiStyleHelper.createTopRoundedSheetDrawable(sheetBg, 24f)
+            }
+            val handle = UiStyleHelper.createDragHandleView(ctx, sheetBg)
+            addView(
+                handle,
+                LinearLayout.LayoutParams(36.dpToPx(), 4.dpToPx()).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = 10.dpToPx()
+                    bottomMargin = 6.dpToPx()
+                }
+            )
+            val contentContainer = LinearLayout(ctx).apply {
+                id = R.id.tag1
+                orientation = LinearLayout.VERTICAL
+            }
+            addView(
+                contentContainer,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
+            )
+        }
+        return root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -67,7 +97,7 @@ class MoreConfigDialog : BasePrefDialogFragment() {
         var preferenceFragment = childFragmentManager.findFragmentByTag(readPreferTag)
         if (preferenceFragment == null) preferenceFragment = ReadPreferenceFragment()
         childFragmentManager.beginTransaction()
-            .replace(view.id, preferenceFragment, readPreferTag)
+            .replace(R.id.tag1, preferenceFragment, readPreferTag)
             .commit()
     }
 
@@ -135,7 +165,8 @@ class MoreConfigDialog : BasePrefDialogFragment() {
 
                 PreferKey.textFullJustify,
                 PreferKey.textBottomJustify,
-                PreferKey.useZhLayout -> {
+                PreferKey.useZhLayout,
+                PreferKey.rubySoftColor -> {
                     postEvent(EventBus.UP_CONFIG, arrayListOf(5))
                 }
 

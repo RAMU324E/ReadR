@@ -10,6 +10,7 @@ import io.legado.app.databinding.ItemBookshelfGridBinding
 import io.legado.app.databinding.ItemBookshelfGridGroupBinding
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.utils.invisible
 import splitties.views.onLongClick
 
@@ -51,6 +52,7 @@ class BooksAdapterGrid(context: Context, callBack: CallBack) :
         fun onBind(item: Book, position: Int) = binding.run {
             tvName.text = item.name
             ivCover.load(item.getDisplayCover(), item.name, item.author, false, item.origin)
+            upProgress(this, item)
             upRefresh(this, item)
         }
 
@@ -71,7 +73,10 @@ class BooksAdapterGrid(context: Context, callBack: CallBack) :
                                 item.origin
                             )
 
-                            "refresh" -> upRefresh(this, item)
+                            "refresh" -> {
+                                upProgress(this, item)
+                                upRefresh(this, item)
+                            }
                         }
                     }
                 }
@@ -79,12 +84,24 @@ class BooksAdapterGrid(context: Context, callBack: CallBack) :
         }
 
         fun registerListener(item: Any) {
+            UiStyleHelper.applyPressFeedback(binding.root, 0.965f)
             binding.root.setOnClickListener {
                 callBack.onItemClick(item)
             }
             binding.root.onLongClick {
                 callBack.onItemLongClick(item)
             }
+        }
+
+        private fun upProgress(binding: ItemBookshelfGridBinding, item: Book) {
+            val total = item.totalChapterNum
+            val pct = if (total > 0) {
+                ((item.durChapterIndex + 1) * 100 / total).coerceIn(0, 100)
+            } else {
+                0
+            }
+            binding.pbReadProgress.progress = pct
+            binding.tvProgress.text = "$pct%"
         }
 
         private fun upRefresh(binding: ItemBookshelfGridBinding, item: Book) {
@@ -129,6 +146,7 @@ class BooksAdapterGrid(context: Context, callBack: CallBack) :
         }
 
         fun registerListener(item: Any) {
+            UiStyleHelper.applyPressFeedback(binding.root, 0.965f)
             binding.root.setOnClickListener {
                 callBack.onItemClick(item)
             }

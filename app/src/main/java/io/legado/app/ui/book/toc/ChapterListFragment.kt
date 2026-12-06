@@ -18,6 +18,8 @@ import io.legado.app.databinding.FragmentChapterListBinding
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.simulatedTotalChapterNum
+import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.ui.widget.recycler.UpLinearLayoutManager
@@ -46,7 +48,11 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
         viewModel.chapterListCallBack = this@ChapterListFragment
         val bbg = bottomBackground
         val btc = requireContext().getPrimaryTextColor(ColorUtils.isColorLight(bbg))
-        llChapterBaseInfo.setBackgroundColor(bbg)
+        llChapterBaseInfo.background = if (AppConfig.isEInkMode) {
+            android.graphics.drawable.ColorDrawable(bbg)
+        } else {
+            UiStyleHelper.createHairlineTopBarDrawable(bbg)
+        }
         tvCurrentChapterInfo.setTextColor(btc)
         ivChapterTop.setColorFilter(btc, PorterDuff.Mode.SRC_IN)
         ivChapterBottom.setColorFilter(btc, PorterDuff.Mode.SRC_IN)
@@ -59,7 +65,13 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
 
     private fun initRecyclerView() {
         binding.recyclerView.layoutManager = mLayoutManager
-        binding.recyclerView.addItemDecoration(VerticalDivider(requireContext()))
+        if (AppConfig.isEInkMode) {
+            binding.recyclerView.addItemDecoration(VerticalDivider(requireContext()))
+        } else {
+            binding.recyclerView.clipToPadding = false
+            val padV = (8 * resources.displayMetrics.density).toInt()
+            binding.recyclerView.setPadding(0, padV, 0, padV)
+        }
         binding.recyclerView.adapter = adapter
     }
 

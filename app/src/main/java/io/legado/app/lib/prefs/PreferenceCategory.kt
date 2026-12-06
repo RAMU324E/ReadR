@@ -28,29 +28,22 @@ class PreferenceCategory(context: Context, attrs: AttributeSet) :
         if (view is TextView) {  //  && !view.isInEditMode
             view.text = title
             if (view.isInEditMode) return
-            view.setTextColor(context.accentColor)
+            if (AppConfig.isEInkMode) {
+                view.setTextColor(context.accentColor)
+            } else {
+                val isLight = ColorUtils.isColorLight(context.backgroundColor)
+                val muted = if (isLight) 0xFF78756F.toInt() else 0xFF8E8E93.toInt()
+                view.setTextColor(muted)
+            }
             view.isVisible = !title.isNullOrEmpty()
 
             val da = holder.findViewById(R.id.preference_divider_above)
-            val dividerColor = if (AppConfig.isNightTheme) {
-                ColorUtils.withAlpha(
-                    ColorUtils.shiftColor(context.backgroundColor, 1.05f),
-                    0.5f
-                )
-            } else {
-                ColorUtils.withAlpha(
-                    ColorUtils.shiftColor(context.backgroundColor, 0.95f),
-                    0.5f
-                )
-            }
             if (da is View) {
-                da.setBackgroundColor(dividerColor)
-                da.isVisible = holder.isDividerAllowedAbove
+                da.isVisible = false
             }
             val db = holder.findViewById(R.id.preference_divider_below)
             if (db is View) {
-                db.setBackgroundColor(dividerColor)
-                db.isVisible = holder.isDividerAllowedBelow
+                db.isVisible = false
             }
         }
     }

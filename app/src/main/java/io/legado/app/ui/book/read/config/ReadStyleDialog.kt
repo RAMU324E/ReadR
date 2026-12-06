@@ -18,6 +18,7 @@ import io.legado.app.databinding.ItemReadStyleBinding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.lib.dialogs.selector
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getPrimaryTextColor
@@ -43,13 +44,14 @@ class ReadStyleDialog : BaseDialogFragment(R.layout.dialog_read_book_style),
     override fun onStart() {
         super.onStart()
         dialog?.window?.run {
-            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setBackgroundDrawableResource(R.color.background)
-            decorView.setPadding(0, 0, 0, 0)
+            val bg = requireContext().bottomBackground
+            UiStyleHelper.applyZeroBorderSheetWindow(this, bg, dimAmount = 0.16f)
             val attr = attributes
-            attr.dimAmount = 0.0f
             attr.gravity = Gravity.BOTTOM
             attributes = attr
+            if (!AppConfig.isEInkMode) {
+                setWindowAnimations(R.style.AppleSheetWindowAnimation)
+            }
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
     }
@@ -71,7 +73,17 @@ class ReadStyleDialog : BaseDialogFragment(R.layout.dialog_read_book_style),
         val bg = requireContext().bottomBackground
         val isLight = ColorUtils.isColorLight(bg)
         val textColor = requireContext().getPrimaryTextColor(isLight)
-        rootView.setBackgroundColor(bg)
+        rootView.background = if (AppConfig.isEInkMode) {
+            android.graphics.drawable.ColorDrawable(bg)
+        } else {
+            UiStyleHelper.createTopRoundedSheetDrawable(bg, 24f)
+        }
+        val handle = UiStyleHelper.createDragHandleView(requireContext(), bg)
+        val handleLp = android.widget.LinearLayout.LayoutParams(36.dpToPx(), 4.dpToPx()).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = 10.dpToPx()
+        }
+        rootView.addView(handle, 0, handleLp)
         tvPageAnim.setTextColor(textColor)
         tvBgTs.setTextColor(textColor)
         tvShareLayout.setTextColor(textColor)

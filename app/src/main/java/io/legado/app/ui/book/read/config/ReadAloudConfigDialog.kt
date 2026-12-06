@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read.config
 
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +19,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.prefs.SwitchPreference
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.ReadAloud
@@ -25,10 +27,10 @@ import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.utils.GSON
 import io.legado.app.utils.StringUtils
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.setEdgeEffectColor
-import io.legado.app.utils.setLayout
 import io.legado.app.utils.showDialogFragment
 
 class ReadAloudConfigDialog : BasePrefDialogFragment() {
@@ -37,8 +39,15 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
     override fun onStart() {
         super.onStart()
         dialog?.window?.run {
-            setBackgroundDrawableResource(R.color.transparent)
-            setLayout(0.9f, ViewGroup.LayoutParams.WRAP_CONTENT)
+            val bg = requireContext().backgroundColor
+            UiStyleHelper.applyZeroBorderSheetWindow(this, bg, dimAmount = 0.24f)
+            val attr = attributes
+            attr.gravity = Gravity.BOTTOM
+            attributes = attr
+            if (!AppConfig.isEInkMode) {
+                setWindowAnimations(R.style.AppleSheetWindowAnimation)
+            }
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, 420.dpToPx())
         }
     }
 
@@ -47,11 +56,37 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        val view = LinearLayout(requireContext())
-        view.setBackgroundColor(requireContext().backgroundColor)
-        view.id = R.id.tag1
-        container?.addView(view)
-        return view
+        val ctx = requireContext()
+        val sheetBg = ctx.backgroundColor
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = if (AppConfig.isEInkMode) {
+                android.graphics.drawable.ColorDrawable(sheetBg)
+            } else {
+                UiStyleHelper.createTopRoundedSheetDrawable(sheetBg, 24f)
+            }
+            val handle = UiStyleHelper.createDragHandleView(ctx, sheetBg)
+            addView(
+                handle,
+                LinearLayout.LayoutParams(36.dpToPx(), 4.dpToPx()).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    topMargin = 10.dpToPx()
+                    bottomMargin = 6.dpToPx()
+                }
+            )
+            val contentContainer = LinearLayout(ctx).apply {
+                id = R.id.tag1
+                orientation = LinearLayout.VERTICAL
+            }
+            addView(
+                contentContainer,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
+            )
+        }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -59,7 +94,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         var preferenceFragment = childFragmentManager.findFragmentByTag(readAloudPreferTag)
         if (preferenceFragment == null) preferenceFragment = ReadAloudPreferenceFragment()
         childFragmentManager.beginTransaction()
-            .replace(view.id, preferenceFragment, readAloudPreferTag)
+            .replace(R.id.tag1, preferenceFragment, readAloudPreferTag)
             .commit()
     }
 

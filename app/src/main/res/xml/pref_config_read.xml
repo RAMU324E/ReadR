@@ -131,6 +131,14 @@
 
     <io.legado.app.lib.prefs.SwitchPreference
         android:defaultValue="true"
+        android:key="rubySoftColor"
+        android:summary="@string/ruby_soft_color_summary"
+        android:title="@string/ruby_soft_color_title"
+        app:iconSpaceReserved="false"
+        app:isBottomBackground="true" />
+
+    <io.legado.app.lib.prefs.SwitchPreference
+        android:defaultValue="true"
         android:key="autoChangeSource"
         android:title="@string/auto_change_source"
         app:iconSpaceReserved="false"

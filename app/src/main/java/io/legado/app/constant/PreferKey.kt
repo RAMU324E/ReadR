@@ -164,6 +164,7 @@ object PreferKey {
     const val streamReadAloudAudio = "streamReadAloudAudio"
     const val readAloudUseRuby = "readAloudUseRuby"
     const val rubyFontScale = "rubyFontScale"
+    const val rubySoftColor = "rubySoftColor"
     const val pauseReadAloudWhilePhoneCalls = "pauseReadAloudWhilePhoneCalls"
     const val readAloudByMediaButton = "readAloudByMediaButton"
     const val showMangaUi = "showMangaUi"

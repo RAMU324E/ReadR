@@ -37,6 +37,13 @@ import java.io.File
 @Keep
 object ThemeConfig {
     const val configFileName = "themeConfig.json"
+    private val DEFAULT_DAY_PRIMARY = Color.parseColor("#FAF9F5")
+    private val DEFAULT_DAY_BACKGROUND = Color.parseColor("#F4F2EC")
+    private val DEFAULT_DAY_BOTTOM_BACKGROUND = Color.parseColor("#FAF9F5")
+    private val DEFAULT_NIGHT_PRIMARY = Color.parseColor("#121214")
+    private val DEFAULT_NIGHT_BACKGROUND = Color.parseColor("#121214")
+    private val DEFAULT_NIGHT_BOTTOM_BACKGROUND = Color.parseColor("#1C1C1E")
+    private val DEFAULT_ACCENT = Color.parseColor("#0A84FF")
     val configFilePath = FileUtils.getPath(appCtx.filesDir, configFileName)
 
     val configList: ArrayList<Config> by lazy {
@@ -62,8 +69,54 @@ object ThemeConfig {
     }
 
     fun applyDayNightInit(context: Context) {
+        migrateModernThemeIfNeeded(context)
         applyTheme(context)
         initNightMode()
+    }
+
+    private fun migrateModernThemeIfNeeded(context: Context) {
+        if (!LocalConfig.needUpModernTheme) return
+        runCatching {
+            val existingNames = configList.map { it.themeName }.toHashSet()
+            var changed = false
+            DefaultData.themeConfigs.forEachIndexed { idx, preset ->
+                if (preset.themeName !in existingNames) {
+                    configList.add(idx.coerceAtMost(configList.size), preset)
+                    existingNames.add(preset.themeName)
+                    changed = true
+                }
+            }
+            if (changed) save()
+
+            val legacyDayPrimaries = setOf(
+                Color.parseColor("#795548"),
+                context.getCompatColor(R.color.md_brown_500),
+                0
+            )
+            val curDayPrimary = context.getPrefInt(PreferKey.cPrimary, 0)
+            if (curDayPrimary in legacyDayPrimaries) {
+                context.putPrefInt(PreferKey.cPrimary, DEFAULT_DAY_PRIMARY)
+                context.putPrefInt(PreferKey.cAccent, DEFAULT_ACCENT)
+                context.putPrefInt(PreferKey.cBackground, DEFAULT_DAY_BACKGROUND)
+                context.putPrefInt(PreferKey.cBBackground, DEFAULT_DAY_BOTTOM_BACKGROUND)
+            }
+
+            val legacyNightPrimaries = setOf(
+                Color.BLACK,
+                Color.parseColor("#303030"),
+                context.getCompatColor(R.color.md_blue_grey_600),
+                0
+            )
+            val curNightPrimary = context.getPrefInt(PreferKey.cNPrimary, 0)
+            if (curNightPrimary in legacyNightPrimaries) {
+                context.putPrefInt(PreferKey.cNPrimary, DEFAULT_NIGHT_PRIMARY)
+                context.putPrefInt(PreferKey.cNAccent, DEFAULT_ACCENT)
+                context.putPrefInt(PreferKey.cNBackground, DEFAULT_NIGHT_BACKGROUND)
+                context.putPrefInt(PreferKey.cNBBackground, DEFAULT_NIGHT_BOTTOM_BACKGROUND)
+            }
+        }.onFailure {
+            it.printOnDebug()
+        }
     }
 
     private fun initNightMode() {
@@ -192,13 +245,13 @@ object ThemeConfig {
 
     fun saveDayTheme(context: Context, name: String) {
         val primary =
-            context.getPrefInt(PreferKey.cPrimary, context.getCompatColor(R.color.md_brown_500))
+            context.getPrefInt(PreferKey.cPrimary, DEFAULT_DAY_PRIMARY)
         val accent =
-            context.getPrefInt(PreferKey.cAccent, context.getCompatColor(R.color.md_red_600))
+            context.getPrefInt(PreferKey.cAccent, DEFAULT_ACCENT)
         val background =
-            context.getPrefInt(PreferKey.cBackground, context.getCompatColor(R.color.md_grey_100))
+            context.getPrefInt(PreferKey.cBackground, DEFAULT_DAY_BACKGROUND)
         val bBackground =
-            context.getPrefInt(PreferKey.cBBackground, context.getCompatColor(R.color.md_grey_200))
+            context.getPrefInt(PreferKey.cBBackground, DEFAULT_DAY_BOTTOM_BACKGROUND)
         val config = Config(
             themeName = name,
             isNightTheme = false,
@@ -212,19 +265,13 @@ object ThemeConfig {
 
     fun saveNightTheme(context: Context, name: String) {
         val primary =
-            context.getPrefInt(
-                PreferKey.cNPrimary,
-                context.getCompatColor(R.color.md_blue_grey_600)
-            )
+            context.getPrefInt(PreferKey.cNPrimary, DEFAULT_NIGHT_PRIMARY)
         val accent =
-            context.getPrefInt(
-                PreferKey.cNAccent,
-                context.getCompatColor(R.color.md_deep_orange_800)
-            )
+            context.getPrefInt(PreferKey.cNAccent, DEFAULT_ACCENT)
         val background =
-            context.getPrefInt(PreferKey.cNBackground, context.getCompatColor(R.color.md_grey_900))
+            context.getPrefInt(PreferKey.cNBackground, DEFAULT_NIGHT_BACKGROUND)
         val bBackground =
-            context.getPrefInt(PreferKey.cNBBackground, context.getCompatColor(R.color.md_grey_850))
+            context.getPrefInt(PreferKey.cNBBackground, DEFAULT_NIGHT_BOTTOM_BACKGROUND)
         val config = Config(
             themeName = name,
             isNightTheme = true,
@@ -252,17 +299,17 @@ object ThemeConfig {
 
             AppConfig.isNightTheme -> {
                 val primary =
-                    getPrefInt(PreferKey.cNPrimary, getCompatColor(R.color.md_blue_grey_600))
+                    getPrefInt(PreferKey.cNPrimary, DEFAULT_NIGHT_PRIMARY)
                 val accent =
-                    getPrefInt(PreferKey.cNAccent, getCompatColor(R.color.md_deep_orange_800))
+                    getPrefInt(PreferKey.cNAccent, DEFAULT_ACCENT)
                 var background =
-                    getPrefInt(PreferKey.cNBackground, getCompatColor(R.color.md_grey_900))
+                    getPrefInt(PreferKey.cNBackground, DEFAULT_NIGHT_BACKGROUND)
                 if (ColorUtils.isColorLight(background)) {
-                    background = getCompatColor(R.color.md_grey_900)
+                    background = DEFAULT_NIGHT_BACKGROUND
                     putPrefInt(PreferKey.cNBackground, background)
                 }
                 val bBackground =
-                    getPrefInt(PreferKey.cNBBackground, getCompatColor(R.color.md_grey_850))
+                    getPrefInt(PreferKey.cNBBackground, DEFAULT_NIGHT_BOTTOM_BACKGROUND)
                 ThemeStore.editTheme(this)
                     .primaryColor(ColorUtils.withAlpha(primary, 1f))
                     .accentColor(ColorUtils.withAlpha(accent, 1f))
@@ -273,17 +320,17 @@ object ThemeConfig {
 
             else -> {
                 val primary =
-                    getPrefInt(PreferKey.cPrimary, getCompatColor(R.color.md_brown_500))
+                    getPrefInt(PreferKey.cPrimary, DEFAULT_DAY_PRIMARY)
                 val accent =
-                    getPrefInt(PreferKey.cAccent, getCompatColor(R.color.md_red_600))
+                    getPrefInt(PreferKey.cAccent, DEFAULT_ACCENT)
                 var background =
-                    getPrefInt(PreferKey.cBackground, getCompatColor(R.color.md_grey_100))
+                    getPrefInt(PreferKey.cBackground, DEFAULT_DAY_BACKGROUND)
                 if (!ColorUtils.isColorLight(background)) {
-                    background = getCompatColor(R.color.md_grey_100)
+                    background = DEFAULT_DAY_BACKGROUND
                     putPrefInt(PreferKey.cBackground, background)
                 }
                 val bBackground =
-                    getPrefInt(PreferKey.cBBackground, getCompatColor(R.color.md_grey_200))
+                    getPrefInt(PreferKey.cBBackground, DEFAULT_DAY_BOTTOM_BACKGROUND)
                 ThemeStore.editTheme(this)
                     .primaryColor(ColorUtils.withAlpha(primary, 1f))
                     .accentColor(ColorUtils.withAlpha(accent, 1f))

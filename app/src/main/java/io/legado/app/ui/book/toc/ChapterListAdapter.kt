@@ -1,6 +1,8 @@
 package io.legado.app.ui.book.toc
 
 import android.content.Context
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
@@ -15,7 +17,11 @@ import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.lib.theme.ThemeUtils
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
+import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.gone
 import io.legado.app.utils.longToastOnUi
@@ -59,9 +65,11 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
         }
 
     private var upDisplayTileJob: Coroutine<*>? = null
+    private var hasVolume: Boolean = false
 
     override fun onCurrentListChanged() {
         super.onCurrentListChanged()
+        hasVolume = getItems().any { it.isVolume }
         callback.onListChanged()
     }
 
@@ -128,17 +136,63 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
                     || item.isVolume
                     || cacheFileNames.contains(item.getFileName())
             if (payloads.isEmpty()) {
-                if (isDur) {
-                    tvChapterName.setTextColor(context.accentColor)
+                val baseBg = context.backgroundColor
+                val accent = context.accentColor
+                tvChapterName.text = getDisplayTitle(item)
+
+                val lp = tvChapterItem.layoutParams as? ViewGroup.MarginLayoutParams
+                if (lp != null) {
+                    val topMargin = if (item.isVolume && holder.layoutPosition > 0) 10.dpToPx() else 2.dpToPx()
+                    if (lp.topMargin != topMargin) {
+                        lp.topMargin = topMargin
+                        tvChapterItem.layoutParams = lp
+                    }
+                }
+
+                val startPad = if (hasVolume && !item.isVolume && !isDur) 24.dpToPx() else 14.dpToPx()
+                tvChapterItem.setPaddingRelative(startPad, 11.dpToPx(), 14.dpToPx(), 11.dpToPx())
+
+                if (item.isVolume) {
+                    tvChapterName.setTextColor(context.getCompatColor(R.color.primaryText))
+                    tvChapterName.setTypeface(null, Typeface.BOLD)
+                    tvChapterName.textSize = 13.5f
+                    vActiveIndicator.gone()
+                    tvVolumeBadge.visible()
+                    tvChapterItem.background = if (AppConfig.isEInkMode) {
+                        context.getDrawable(R.drawable.bg_eink_border_bottom)
+                    } else {
+                        UiStyleHelper.createRoundedCardDrawable(
+                            UiStyleHelper.tonalSurfaceColor(baseBg),
+                            radiusDp = 12f,
+                            withStroke = false
+                        )
+                    }
+                } else if (isDur) {
+                    tvChapterName.setTextColor(accent)
+                    tvChapterName.setTypeface(null, Typeface.BOLD)
+                    tvChapterName.textSize = 14.5f
+                    tvVolumeBadge.gone()
+                    vActiveIndicator.visible()
+                    vActiveIndicator.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 2f.dpToPx()
+                        setColor(accent)
+                    }
+                    tvChapterItem.background = if (AppConfig.isEInkMode) {
+                        ThemeUtils.resolveDrawable(context, android.R.attr.selectableItemBackground)
+                    } else {
+                        GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 12f.dpToPx()
+                            setColor(ColorUtils.withAlpha(accent, 0.11f))
+                        }
+                    }
                 } else {
                     tvChapterName.setTextColor(context.getCompatColor(R.color.primaryText))
-                }
-                tvChapterName.text = getDisplayTitle(item)
-                if (item.isVolume) {
-                    //卷名，如第一卷 突出显示
-                    tvChapterItem.setBackgroundColor(context.getCompatColor(R.color.btn_bg_press))
-                } else {
-                    //普通章节 保持不变
+                    tvChapterName.setTypeface(null, Typeface.NORMAL)
+                    tvChapterName.textSize = 14.5f
+                    vActiveIndicator.gone()
+                    tvVolumeBadge.gone()
                     tvChapterItem.background =
                         ThemeUtils.resolveDrawable(context, android.R.attr.selectableItemBackground)
                 }

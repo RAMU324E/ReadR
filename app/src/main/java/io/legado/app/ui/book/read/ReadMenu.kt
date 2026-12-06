@@ -26,6 +26,7 @@ import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.source.getSourceType
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.Selector
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.buttonDisabledColor
@@ -170,28 +171,44 @@ class ReadMenu @JvmOverloads constructor(
         if (immersiveMenu) {
             val lightTextColor = ColorUtils.withAlpha(ColorUtils.lightenColor(textColor), 0.75f)
             titleBar.setTextColor(textColor)
-            titleBar.setBackgroundColor(bgColor)
+            titleBar.background = if (AppConfig.isEInkMode) {
+                titleBar.background
+            } else {
+                UiStyleHelper.createHairlineBottomBarDrawable(bgColor)
+            }
             titleBar.setColorFilter(textColor)
             tvChapterName.setTextColor(lightTextColor)
             tvChapterUrl.setTextColor(lightTextColor)
         } else if (reset) {
-            val bgColor = context.primaryColor
-            val textColor = context.primaryTextColor
-            titleBar.setTextColor(textColor)
-            titleBar.setBackgroundColor(bgColor)
-            titleBar.setColorFilter(textColor)
-            tvChapterName.setTextColor(textColor)
-            tvChapterUrl.setTextColor(textColor)
+            val topBg = context.primaryColor
+            val topText = context.primaryTextColor
+            titleBar.setTextColor(topText)
+            titleBar.background = if (AppConfig.isEInkMode) {
+                titleBar.background
+            } else {
+                UiStyleHelper.createHairlineBottomBarDrawable(topBg)
+            }
+            titleBar.setColorFilter(topText)
+            tvChapterName.setTextColor(topText)
+            tvChapterUrl.setTextColor(topText)
         }
-        val brightnessBackground = GradientDrawable()
-        brightnessBackground.cornerRadius = 5F.dpToPx()
-        brightnessBackground.setColor(ColorUtils.adjustAlpha(bgColor, 0.5f))
-        llBrightness.background = brightnessBackground
+        llBrightness.background = if (AppConfig.isEInkMode) {
+            GradientDrawable().apply {
+                cornerRadius = 16F.dpToPx()
+                setColor(Color.WHITE)
+                setStroke(1, Color.BLACK)
+            }
+        } else {
+            UiStyleHelper.createRoundedCardDrawable(ColorUtils.withAlpha(bgColor, 0.94f), 20f)
+        }
+        llBrightness.elevation = if (AppConfig.isEInkMode) 0f else 4f.dpToPx()
         if (AppConfig.isEInkMode) {
             titleBar.setBackgroundResource(R.drawable.bg_eink_border_bottom)
             llBottomBg.setBackgroundResource(R.drawable.bg_eink_border_top)
+            llBottomBg.elevation = 0f
         } else {
-            llBottomBg.setBackgroundColor(bgColor)
+            llBottomBg.background = UiStyleHelper.createRoundedCardDrawable(bgColor, 22f)
+            llBottomBg.elevation = 6f.dpToPx()
         }
         fabSearch.backgroundTintList = bottomBackgroundList
         fabSearch.setColorFilter(textColor)
@@ -201,6 +218,14 @@ class ReadMenu @JvmOverloads constructor(
         fabReplaceRule.setColorFilter(textColor)
         fabNightTheme.backgroundTintList = bottomBackgroundList
         fabNightTheme.setColorFilter(textColor)
+        UiStyleHelper.applyPressFeedback(fabSearch, 0.92f)
+        UiStyleHelper.applyPressFeedback(fabAutoPage, 0.92f)
+        UiStyleHelper.applyPressFeedback(fabReplaceRule, 0.92f)
+        UiStyleHelper.applyPressFeedback(fabNightTheme, 0.92f)
+        UiStyleHelper.applyPressFeedback(llCatalog, 0.94f)
+        UiStyleHelper.applyPressFeedback(llReadAloud, 0.94f)
+        UiStyleHelper.applyPressFeedback(llFont, 0.94f)
+        UiStyleHelper.applyPressFeedback(llSetting, 0.94f)
         tvPre.setTextColor(textColor)
         tvNext.setTextColor(textColor)
         ivCatalog.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
@@ -468,15 +493,15 @@ class ReadMenu @JvmOverloads constructor(
             }
         }
 
-        //朗读
+        //朗读：单击先打开朗读控制面板（不直接开播，便于先切换 TTS/调语速）；长按直接开始/暂停朗读
         llReadAloud.setOnClickListener {
             runMenuOut {
-                callBack.onClickReadAloud()
+                callBack.showReadAloudDialog()
             }
         }
         llReadAloud.onLongClick {
             runMenuOut {
-                callBack.showReadAloudDialog()
+                callBack.onClickReadAloud()
             }
         }
         //界面
