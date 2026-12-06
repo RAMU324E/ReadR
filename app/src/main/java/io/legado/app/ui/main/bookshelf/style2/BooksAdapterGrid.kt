@@ -84,7 +84,7 @@ class BooksAdapterGrid(context: Context, callBack: CallBack) :
 
         fun registerListener(item: Any) {
             binding.root.setOnClickListener {
-                callBack.onItemClick(item, binding.ivCover)
+                callBack.onItemClick(item)
             }
             binding.root.onLongClick {
                 callBack.onItemLongClick(item)

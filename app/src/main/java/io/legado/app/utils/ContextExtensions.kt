@@ -29,7 +29,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
-import android.view.View
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.core.app.ActivityOptionsCompat
@@ -67,7 +66,6 @@ inline fun <reified A : Activity> Context.startActivity(configIntent: Intent.() 
 
 fun Context.startActivityForBook(
     book: Book,
-    sourceView: View? = null,
     configIntent: Intent.() -> Unit = {},
 ) {
     val cls = when {
@@ -81,19 +79,8 @@ fun Context.startActivityForBook(
     }
     intent.putExtra("bookUrl", book.bookUrl)
     intent.apply(configIntent)
-    val options = when {
-        AppConfig.isEInkMode -> ActivityOptionsCompat.makeCustomAnimation(this, 0, 0).toBundle()
-        sourceView != null && sourceView.width > 0 && sourceView.height > 0 ->
-            ActivityOptionsCompat.makeClipRevealAnimation(
-                sourceView,
-                0,
-                0,
-                sourceView.width,
-                sourceView.height
-            ).toBundle()
-        else -> null
-    }
-    if (options != null) {
+    if (AppConfig.isEInkMode) {
+        val options = ActivityOptionsCompat.makeCustomAnimation(this, 0, 0).toBundle()
         startActivity(intent, options)
     } else {
         startActivity(intent)

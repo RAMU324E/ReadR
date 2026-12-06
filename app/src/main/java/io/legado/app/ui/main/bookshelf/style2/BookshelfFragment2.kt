@@ -217,9 +217,9 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
         }
     }
 
-    override fun onItemClick(item: Any, sourceView: View?) {
+    override fun onItemClick(item: Any) {
         when (item) {
-            is Book -> startActivityForBook(item, sourceView)
+            is Book -> startActivityForBook(item)
 
             is BookGroup -> {
                 groupId = item.groupId

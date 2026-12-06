@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
 import android.os.Bundle
-import android.view.View
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.core.app.ActivityOptionsCompat
@@ -93,7 +92,6 @@ inline fun <reified T : Activity> Fragment.startActivity(
 
 fun Fragment.startActivityForBook(
     book: Book,
-    sourceView: View? = null,
     configIntent: Intent.() -> Unit = {},
 ) {
     val cls = when {
@@ -105,19 +103,8 @@ fun Fragment.startActivityForBook(
     val intent = Intent(activity, cls)
     intent.putExtra("bookUrl", book.bookUrl)
     intent.apply(configIntent)
-    val options = when {
-        AppConfig.isEInkMode -> ActivityOptionsCompat.makeCustomAnimation(activity, 0, 0).toBundle()
-        sourceView != null && sourceView.width > 0 && sourceView.height > 0 ->
-            ActivityOptionsCompat.makeClipRevealAnimation(
-                sourceView,
-                0,
-                0,
-                sourceView.width,
-                sourceView.height
-            ).toBundle()
-        else -> null
-    }
-    if (options != null) {
+    if (AppConfig.isEInkMode) {
+        val options = ActivityOptionsCompat.makeCustomAnimation(activity, 0, 0).toBundle()
         startActivity(intent, options)
     } else {
         startActivity(intent)
