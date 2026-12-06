@@ -75,6 +75,29 @@ class HttpTtsFormCodecTest {
     }
 
     @Test
+    fun parseAndBuild_unquotedJsonStringifyExpression_roundTripsCleanly() {
+        val rawUrl = """https://api.x.ai/v1/tts,{"method":"POST","body":{"text":{{JSON.stringify(speakText)}},"voice_id":"eve","language":"auto"}}"""
+        val rawHeader = """{"Authorization":"Bearer sk-xyz","Content-Type":"application/json"}"""
+
+        val form = HttpTtsFormCodec.parse(rawUrl, rawHeader, "audio/mpeg")
+        assertFalse(form.isComplexRaw)
+        assertEquals("https://api.x.ai/v1/tts", form.endpoint)
+        assertEquals(HttpTtsFormCodec.AuthMode.BEARER, form.authMode)
+        assertEquals("sk-xyz", form.apiKey)
+        assertTrue(form.body.contains(""""text": {{JSON.stringify(speakText)}}"""))
+
+        val (builtUrl, builtHeader) = HttpTtsFormCodec.build(form)
+        assertEquals(rawUrl, builtUrl)
+        val hdr = JsonParser.parseString(builtHeader).asJsonObject
+        assertEquals("Bearer sk-xyz", hdr.get("Authorization").asString)
+        assertEquals("application/json", hdr.get("Content-Type").asString)
+
+        val pretty = HttpTtsFormCodec.formatJsonPretty("""{"text":{{JSON.stringify(speakText)}},"voice":"a"}""")
+        assertTrue(pretty.contains("\n"))
+        assertTrue(pretty.contains("{{JSON.stringify(speakText)}}"))
+    }
+
+    @Test
     fun parse_stringifiedJsonBody_prettyPrintsBody() {
         val rawUrl = """http://192.168.1.2:8000/v1/tts,{"method":"POST","body":"{\"text\":\"{{speakText}}\",\"voice_id\":\"ryza\"}"}"""
         val form = HttpTtsFormCodec.parse(rawUrl, """{"Content-Type":"application/json"}""", "audio/wav")

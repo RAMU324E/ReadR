@@ -55,7 +55,7 @@ object HttpTtsFormCodec {
                 method = HttpMethod.POST,
                 body = """
                     {
-                      "text": "{{speakText}}",
+                      "text": {{JSON.stringify(speakText)}},
                       "voice_id": "default",
                       "language": "zh",
                       "response_format": "wav"
@@ -74,14 +74,9 @@ object HttpTtsFormCodec {
                 method = HttpMethod.POST,
                 body = """
                     {
-                      "text": "{{speakText}}",
+                      "text": {{JSON.stringify(speakText)}},
                       "voice_id": "eve",
-                      "language": "zh",
-                      "output_format": {
-                        "codec": "mp3",
-                        "sample_rate": 24000,
-                        "bit_rate": 128000
-                      }
+                      "language": "auto"
                     }
                 """.trimIndent(),
                 authMode = AuthMode.BEARER,
@@ -98,7 +93,7 @@ object HttpTtsFormCodec {
                 body = """
                     {
                       "model": "gpt-4o-mini-tts",
-                      "input": "{{speakText}}",
+                      "input": {{JSON.stringify(speakText)}},
                       "voice": "alloy",
                       "response_format": "mp3"
                     }
@@ -116,11 +111,11 @@ object HttpTtsFormCodec {
                 method = HttpMethod.POST,
                 body = """
                     {
-                      "model": "mimo-v2-tts",
+                      "model": "mimo-v2.5-tts",
                       "messages": [
                         {
                           "role": "assistant",
-                          "content": "{{speakText}}"
+                          "content": {{JSON.stringify(speakText)}}
                         }
                       ],
                       "audio": {
@@ -172,7 +167,8 @@ object HttpTtsFormCodec {
         if (splitIdx >= 0) {
             endpoint = rawUrl.substring(0, splitIdx).trim()
             val optText = rawUrl.substring(splitIdx + 1).trim()
-            val parsedOpt = runCatching { JsonParser.parseString(optText) }.getOrNull()
+            val shielded = shieldUnquotedPlaceholders(optText)
+            val parsedOpt = runCatching { JsonParser.parseString(shielded.text) }.getOrNull()
             if (parsedOpt == null || !parsedOpt.isJsonObject) {
                 return TtsFormState(
                     endpoint = rawUrl,
@@ -192,7 +188,7 @@ object HttpTtsFormCodec {
             }
             if (hasBody) {
                 val bodyElem = optObj.get("body")
-                body = formatBodyElement(bodyElem)
+                body = unshieldPlaceholders(formatBodyElement(bodyElem), shielded.tokens)
             }
             val extraOpts = JsonObject()
             for ((k, v) in optObj.entrySet()) {
@@ -201,7 +197,7 @@ object HttpTtsFormCodec {
                 }
             }
             if (extraOpts.size() > 0) {
-                extraOptionsJson = prettyGson.toJson(extraOpts)
+                extraOptionsJson = unshieldPlaceholders(prettyGson.toJson(extraOpts), shielded.tokens)
             }
         } else if (rawUrl.isEmpty()) {
             // Default new engine to POST for modern TTS APIs
@@ -275,9 +271,12 @@ object HttpTtsFormCodec {
         val bodyTrim = state.body.trim()
         val extraOptTrim = state.extraOptionsJson.trim()
 
+        val allTokens = linkedMapOf<String, String>()
         val optObj = JsonObject()
         if (extraOptTrim.isNotEmpty()) {
-            val parsed = runCatching { JsonParser.parseString(extraOptTrim) }.getOrNull()
+            val shieldedOpt = shieldUnquotedPlaceholders(extraOptTrim, startIndex = allTokens.size)
+            allTokens.putAll(shieldedOpt.tokens)
+            val parsed = runCatching { JsonParser.parseString(shieldedOpt.text) }.getOrNull()
             if (parsed != null && parsed.isJsonObject) {
                 for ((k, v) in parsed.asJsonObject.entrySet()) {
                     optObj.add(k, v)
@@ -292,8 +291,10 @@ object HttpTtsFormCodec {
             val ordered = JsonObject()
             ordered.addProperty("method", state.method.name)
             if (bodyTrim.isNotEmpty()) {
-                val parsedBody = runCatching { JsonParser.parseString(bodyTrim) }.getOrNull()
+                val shieldedBody = shieldUnquotedPlaceholders(bodyTrim, startIndex = allTokens.size)
+                val parsedBody = runCatching { JsonParser.parseString(shieldedBody.text) }.getOrNull()
                 if (parsedBody != null && (parsedBody.isJsonObject || parsedBody.isJsonArray)) {
+                    allTokens.putAll(shieldedBody.tokens)
                     ordered.add("body", parsedBody)
                 } else {
                     ordered.addProperty("body", bodyTrim)
@@ -304,7 +305,7 @@ object HttpTtsFormCodec {
                     ordered.add(k, v)
                 }
             }
-            if (ep.isEmpty()) "" else "$ep,${compactGson.toJson(ordered)}"
+            if (ep.isEmpty()) "" else "$ep,${unshieldPlaceholders(compactGson.toJson(ordered), allTokens)}"
         }
 
         val hdrObj = JsonObject()
@@ -344,12 +345,77 @@ object HttpTtsFormCodec {
     fun formatJsonPretty(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
-        val parsed = runCatching { JsonParser.parseString(trimmed) }.getOrNull()
+        val shielded = shieldUnquotedPlaceholders(trimmed)
+        val parsed = runCatching { JsonParser.parseString(shielded.text) }.getOrNull()
         return if (parsed != null && (parsed.isJsonObject || parsed.isJsonArray)) {
-            prettyGson.toJson(parsed)
+            unshieldPlaceholders(prettyGson.toJson(parsed), shielded.tokens)
         } else {
             raw
         }
+    }
+
+    private data class ShieldedJson(
+        val text: String,
+        val tokens: Map<String, String>
+    )
+
+    /**
+     * Temporarily replaces unquoted `{{...}}` template expressions (such as
+     * `"text": {{JSON.stringify(speakText)}}`) outside JSON string literals with valid JSON string
+     * sentinels so Gson can parse and pretty-print them without loss.
+     */
+    private fun shieldUnquotedPlaceholders(input: String, startIndex: Int = 0): ShieldedJson {
+        val sb = StringBuilder(input.length + 32)
+        val tokens = linkedMapOf<String, String>()
+        var idx = startIndex
+        var inString = false
+        var escaped = false
+        var i = 0
+        val n = input.length
+        while (i < n) {
+            val ch = input[i]
+            if (inString) {
+                sb.append(ch)
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                i++
+                continue
+            }
+            if (ch == '"') {
+                inString = true
+                sb.append(ch)
+                i++
+                continue
+            }
+            if (ch == '{' && i + 1 < n && input[i + 1] == '{') {
+                val end = input.indexOf("}}", i + 2)
+                if (end != -1) {
+                    val expr = input.substring(i, end + 2)
+                    val key = "__READR_EXPR_${idx++}__"
+                    tokens[key] = expr
+                    sb.append('"').append(key).append('"')
+                    i = end + 2
+                    continue
+                }
+            }
+            sb.append(ch)
+            i++
+        }
+        return ShieldedJson(sb.toString(), tokens)
+    }
+
+    private fun unshieldPlaceholders(json: String, tokens: Map<String, String>): String {
+        if (tokens.isEmpty()) return json
+        var result = json
+        for ((key, expr) in tokens) {
+            result = result.replace("\"$key\"", expr)
+        }
+        return result
     }
 
     private fun formatBodyElement(elem: JsonElement): String {

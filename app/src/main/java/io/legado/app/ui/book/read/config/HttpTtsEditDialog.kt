@@ -254,7 +254,7 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
 
         chipInsertText.setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
-            insertAtCursor(etBody, "{{speakText}}")
+            insertAtCursor(etBody, "{{JSON.stringify(speakText)}}")
         }
         chipInsertSpeed.setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
