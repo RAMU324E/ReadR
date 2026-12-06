@@ -192,16 +192,8 @@ class ReadMenu @JvmOverloads constructor(
             tvChapterName.setTextColor(topText)
             tvChapterUrl.setTextColor(topText)
         }
-        llBrightness.background = if (AppConfig.isEInkMode) {
-            GradientDrawable().apply {
-                cornerRadius = 16F.dpToPx()
-                setColor(Color.WHITE)
-                setStroke(1, Color.BLACK)
-            }
-        } else {
-            UiStyleHelper.createRoundedCardDrawable(ColorUtils.withAlpha(bgColor, 0.94f), 20f)
-        }
-        llBrightness.elevation = if (AppConfig.isEInkMode) 0f else 4f.dpToPx()
+        llBrightness.background = null
+        llBrightness.elevation = 0f
         if (AppConfig.isEInkMode) {
             titleBar.setBackgroundResource(R.drawable.bg_eink_border_bottom)
             llBottomBg.setBackgroundResource(R.drawable.bg_eink_border_top)
@@ -242,7 +234,7 @@ class ReadMenu @JvmOverloads constructor(
         tvFont.setTextColor(textColor)
         ivSetting.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvSetting.setTextColor(textColor)
-        vwBrightnessPosAdjust.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
+        vwBrightnessPosAdjust.setColorFilter(ColorUtils.withAlpha(textColor, 0.72f), PorterDuff.Mode.SRC_IN)
         llBrightness.setOnClickListener(null)
         seekBrightness.post {
             seekBrightness.progress = AppConfig.readBrightness
@@ -290,13 +282,14 @@ class ReadMenu @JvmOverloads constructor(
     }
 
     fun upBrightnessState() {
-        if (brightnessAuto()) {
+        val isAuto = brightnessAuto()
+        if (isAuto) {
             binding.ivBrightnessAuto.setColorFilter(context.accentColor)
-            binding.seekBrightness.isEnabled = false
         } else {
             binding.ivBrightnessAuto.setColorFilter(context.buttonDisabledColor)
-            binding.seekBrightness.isEnabled = true
         }
+        binding.seekBrightness.isEnabled = true
+        binding.seekBrightness.alpha = if (isAuto) 0.55f else 1.0f
         setScreenBrightness(AppConfig.readBrightness.toFloat())
     }
 
@@ -411,11 +404,16 @@ class ReadMenu @JvmOverloads constructor(
             context.putPrefBoolean("brightnessAuto", !brightnessAuto())
             upBrightnessState()
         }
-        //亮度调节
+        //亮度调节：拖动滑块自动切为手动亮度，无需先点关闭 A 图标
         seekBrightness.setOnSeekBarChangeListener(object : SeekBarChangeListener {
 
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
+                    if (brightnessAuto()) {
+                        context.putPrefBoolean("brightnessAuto", false)
+                        binding.ivBrightnessAuto.setColorFilter(context.buttonDisabledColor)
+                        binding.seekBrightness.alpha = 1.0f
+                    }
                     setScreenBrightness(progress.toFloat())
                 }
             }
@@ -425,10 +423,7 @@ class ReadMenu @JvmOverloads constructor(
             }
 
         })
-        vwBrightnessPosAdjust.setOnClickListener {
-            AppConfig.brightnessVwPos = !AppConfig.brightnessVwPos
-            upBrightnessVwPos()
-        }
+        vwBrightnessPosAdjust.setOnClickListener(null)
         //阅读进度
         seekReadPage.setOnSeekBarChangeListener(object : SeekBarChangeListener {
 
@@ -584,17 +579,7 @@ class ReadMenu @JvmOverloads constructor(
     }
 
     private fun upBrightnessVwPos() {
-        if (AppConfig.brightnessVwPos) {
-            binding.root.modifyBegin()
-                .clear(R.id.ll_brightness, ConstraintModify.Anchor.LEFT)
-                .rightToRightOf(R.id.ll_brightness, R.id.vw_menu_root)
-                .commit()
-        } else {
-            binding.root.modifyBegin()
-                .clear(R.id.ll_brightness, ConstraintModify.Anchor.RIGHT)
-                .leftToLeftOf(R.id.ll_brightness, R.id.vw_menu_root)
-                .commit()
-        }
+        // Brightness control is integrated cleanly inside the bottom card.
     }
 
     interface CallBack {
