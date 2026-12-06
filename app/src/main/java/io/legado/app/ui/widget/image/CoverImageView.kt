@@ -79,6 +79,21 @@ class CoverImageView @JvmOverloads constructor(
         }
     }
 
+    private var cachedLayoutDirty = true
+    private var cachedWidth = 0f
+    private var cachedHeight = 0f
+    private var cachedEInk = false
+    private var cachedPalette: CoverPalette? = null
+    private var cachedTitleLayout: StaticLayout? = null
+    private var cachedAuthorText: String? = null
+    private var cachedPadStart = 0f
+    private var cachedTagTop = 0f
+    private var cachedTitleTop = 0f
+    private var cachedRuleY = 0f
+    private var cachedRuleW = 0f
+    private var cachedRuleH = 1.5f.dpToPx()
+    private var cachedAuthorY = 0f
+
     init {
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -86,13 +101,9 @@ class CoverImageView @JvmOverloads constructor(
             }
         }
         clipToOutline = true
-        if (!AppConfig.isEInkMode) {
-            elevation = 3.5f.dpToPx()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                outlineAmbientShadowColor = Color.argb(46, 30, 24, 18)
-                outlineSpotShadowColor = Color.argb(56, 30, 24, 18)
-            }
-        }
+        // Avoid per-item dynamic elevation shadows inside scrolling RecyclerViews;
+        // crisp hairline border + subtle spine highlight provide depth at zero GPU shadow cost.
+        elevation = 0f
     }
 
     override fun setLayoutParams(params: ViewGroup.LayoutParams?) {
@@ -118,8 +129,14 @@ class CoverImageView @JvmOverloads constructor(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        viewWidth = width.toFloat()
-        viewHeight = height.toFloat()
+        val newW = width.toFloat()
+        val newH = height.toFloat()
+        if (newW == viewWidth && newH == viewHeight && spinePaint.shader != null) {
+            return
+        }
+        viewWidth = newW
+        viewHeight = newH
+        cachedLayoutDirty = true
         val halfStroke = borderPaint.strokeWidth / 2f
         borderRect.set(halfStroke, halfStroke, viewWidth - halfStroke, viewHeight - halfStroke)
         val spineWidth = (viewWidth * 0.085f).coerceIn(5.dpToPx().toFloat(), 10.dpToPx().toFloat())
@@ -150,10 +167,19 @@ class CoverImageView @JvmOverloads constructor(
         }
     }
 
-    private fun drawEditorialHardcover(canvas: Canvas) {
-        val title = name ?: return
+    private fun ensureHardcoverCache(title: String) {
+        val isEInk = AppConfig.isEInkMode
+        if (!cachedLayoutDirty && cachedWidth == viewWidth && cachedHeight == viewHeight && cachedEInk == isEInk) {
+            return
+        }
+        cachedLayoutDirty = false
+        cachedWidth = viewWidth
+        cachedHeight = viewHeight
+        cachedEInk = isEInk
+
         val palette = PALETTES[abs(title.hashCode()) % PALETTES.size]
-        bgPaint.shader = if (AppConfig.isEInkMode) {
+        cachedPalette = palette
+        bgPaint.shader = if (isEInk) {
             null
         } else {
             LinearGradient(
@@ -162,46 +188,68 @@ class CoverImageView @JvmOverloads constructor(
                 Shader.TileMode.CLAMP
             )
         }
-        bgPaint.color = if (AppConfig.isEInkMode) Color.WHITE else palette.topBg
-        canvas.drawRect(0f, 0f, viewWidth, viewHeight, bgPaint)
+        bgPaint.color = if (isEInk) Color.WHITE else palette.topBg
 
         val padStart = (viewWidth * 0.135f).coerceAtLeast(8.dpToPx().toFloat())
         val padEnd = (viewWidth * 0.11f).coerceAtLeast(7.dpToPx().toFloat())
         val contentWidth = (viewWidth - padStart - padEnd).toInt().coerceAtLeast(1)
+        cachedPadStart = padStart
+        cachedTagTop = viewHeight * 0.135f
 
-        // Format micro-tag at top
         tagPaint.textSize = (viewWidth * 0.088f).coerceIn(7.5f.dpToPx(), 11f.dpToPx())
-        tagPaint.color = if (AppConfig.isEInkMode) Color.DKGRAY else palette.tagColor
-        val tagTop = viewHeight * 0.135f
-        canvas.drawText(formatTag, padStart, tagTop, tagPaint)
+        tagPaint.color = if (isEInk) Color.DKGRAY else palette.tagColor
 
-        // Editorial title wrapped up to 3 lines
         namePaint.textSize = (viewWidth * 0.145f).coerceIn(10f.dpToPx(), 18f.dpToPx())
-        namePaint.color = if (AppConfig.isEInkMode) Color.BLACK else palette.inkColor
+        namePaint.color = if (isEInk) Color.BLACK else palette.inkColor
         val titleLayout = buildStaticLayout(title, namePaint, contentWidth, 3)
-        val titleTop = viewHeight * 0.25f
-        canvas.save()
-        canvas.translate(padStart, titleTop)
-        titleLayout.draw(canvas)
-        canvas.restore()
+        cachedTitleLayout = titleLayout
+        cachedTitleTop = viewHeight * 0.25f
 
-        // Short accent hairline rule below title
-        val ruleY = (titleTop + titleLayout.height + viewHeight * 0.055f)
+        cachedRuleY = (cachedTitleTop + titleLayout.height + viewHeight * 0.055f)
             .coerceAtMost(viewHeight * 0.74f)
-        rulePaint.color = if (AppConfig.isEInkMode) Color.BLACK else palette.accentRule
-        val ruleW = (viewWidth * 0.22f).coerceAtLeast(14.dpToPx().toFloat())
-        val ruleH = 1.5f.dpToPx()
-        canvas.drawRoundRect(padStart, ruleY, padStart + ruleW, ruleY + ruleH, ruleH, ruleH, rulePaint)
+        rulePaint.color = if (isEInk) Color.BLACK else palette.accentRule
+        cachedRuleW = (viewWidth * 0.22f).coerceAtLeast(14.dpToPx().toFloat())
 
-        // Subtle author subtitle near bottom
         val auth = author
         if (BookCover.drawBookAuthor && !auth.isNullOrBlank()) {
             authorPaint.textSize = (viewWidth * 0.095f).coerceIn(8f.dpToPx(), 12f.dpToPx())
-            authorPaint.color = if (AppConfig.isEInkMode) Color.DKGRAY else palette.tagColor
-            val ellipsized = TextUtils.ellipsize(
+            authorPaint.color = if (isEInk) Color.DKGRAY else palette.tagColor
+            cachedAuthorText = TextUtils.ellipsize(
                 auth, authorPaint, contentWidth.toFloat(), TextUtils.TruncateAt.END
             ).toString()
-            canvas.drawText(ellipsized, padStart, viewHeight * 0.89f, authorPaint)
+            cachedAuthorY = viewHeight * 0.89f
+        } else {
+            cachedAuthorText = null
+        }
+    }
+
+    private fun drawEditorialHardcover(canvas: Canvas) {
+        val title = name ?: return
+        if (viewWidth <= 0f || viewHeight <= 0f) return
+        ensureHardcoverCache(title)
+
+        canvas.drawRect(0f, 0f, viewWidth, viewHeight, bgPaint)
+        canvas.drawText(formatTag, cachedPadStart, cachedTagTop, tagPaint)
+
+        cachedTitleLayout?.let { titleLayout ->
+            canvas.save()
+            canvas.translate(cachedPadStart, cachedTitleTop)
+            titleLayout.draw(canvas)
+            canvas.restore()
+        }
+
+        canvas.drawRoundRect(
+            cachedPadStart,
+            cachedRuleY,
+            cachedPadStart + cachedRuleW,
+            cachedRuleY + cachedRuleH,
+            cachedRuleH,
+            cachedRuleH,
+            rulePaint
+        )
+
+        cachedAuthorText?.let { authText ->
+            canvas.drawText(authText, cachedPadStart, cachedAuthorY, authorPaint)
         }
     }
 
@@ -286,14 +334,27 @@ class CoverImageView @JvmOverloads constructor(
         onLoadFinish: (() -> Unit)? = null
     ) {
         this.bitmapPath = path
-        this.name = name?.replace(AppPattern.bdRegex, "")?.trim()
-        this.author = author?.replace(AppPattern.bdRegex, "")?.trim()
-        this.formatTag = when {
+        val cleanName = name?.replace(AppPattern.bdRegex, "")?.trim()
+        val cleanAuthor = author?.replace(AppPattern.bdRegex, "")?.trim()
+        val nextTag = when {
             path?.contains(".epub", ignoreCase = true) == true -> "EPUB"
             sourceOrigin?.startsWith("loc_book") == true -> "LOCAL"
             else -> "READ"
         }
+        if (this.name != cleanName || this.author != cleanAuthor || this.formatTag != nextTag) {
+            this.name = cleanName
+            this.author = cleanAuthor
+            this.formatTag = nextTag
+            cachedLayoutDirty = true
+        }
         defaultCover = true
+        if (AppConfig.useDefaultCover || (path.isNullOrBlank() && BookCover.drawBookName && !cleanName.isNullOrBlank())) {
+            com.bumptech.glide.Glide.with(context).clear(this)
+            setImageDrawable(if (BookCover.drawBookName && !cleanName.isNullOrBlank()) null else BookCover.defaultDrawable)
+            invalidate()
+            onLoadFinish?.invoke()
+            return
+        }
         invalidate()
         if (AppConfig.useDefaultCover) {
             ImageLoader.load(context, BookCover.defaultDrawable)

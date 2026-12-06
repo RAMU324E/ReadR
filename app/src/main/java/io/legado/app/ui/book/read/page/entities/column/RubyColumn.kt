@@ -21,6 +21,15 @@ data class RubyColumn(
 
     override var textLine: TextLine = emptyTextLine
 
+    @Transient
+    private var cachedTextSize: Float = -1f
+
+    @Transient
+    private var cachedRubyWidth: Float = 0f
+
+    @Transient
+    private var cachedExactCenterX: Float = 0f
+
     override fun draw(view: ContentTextView, canvas: Canvas) {
         if (ruby.isBlank() || textLine.rubyTopPadding <= 0f) {
             return
@@ -45,10 +54,15 @@ data class RubyColumn(
         }
         val centerX = (start + end) / 2f
         val baseline = textLine.rubyTopPadding - rubyPaint.fontMetrics.descent
-        val rubyWidth = rubyPaint.measureText(ruby)
+        val currentSize = rubyPaint.textSize
+        if (cachedTextSize != currentSize) {
+            cachedTextSize = currentSize
+            cachedRubyWidth = rubyPaint.measureText(ruby)
+            rubyPaint.getTextBounds(ruby, 0, ruby.length, TMP_RECT)
+            cachedExactCenterX = TMP_RECT.exactCenterX()
+        }
+        val rubyWidth = cachedRubyWidth
         val maxWidth = end - start
-        val bounds = Rect()
-        rubyPaint.getTextBounds(ruby, 0, ruby.length, bounds)
 
         val scaleX = if (rubyWidth > 0f && maxWidth > 0f && rubyWidth > maxWidth) {
             (maxWidth / rubyWidth).coerceAtLeast(MIN_SCALE_X)
@@ -69,7 +83,7 @@ data class RubyColumn(
         } else {
             centerX
         }
-        val drawX = drawCenterX - bounds.exactCenterX()
+        val drawX = drawCenterX - cachedExactCenterX
         if (scaleX < 1f) {
             canvas.save()
             canvas.scale(scaleX, 1f, drawCenterX, 0f)
@@ -82,5 +96,6 @@ data class RubyColumn(
 
     companion object {
         private const val MIN_SCALE_X = 0.72f
+        private val TMP_RECT = Rect()
     }
 }

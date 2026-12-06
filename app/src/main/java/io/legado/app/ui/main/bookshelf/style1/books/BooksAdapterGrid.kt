@@ -8,7 +8,6 @@ import io.legado.app.data.entities.Book
 import io.legado.app.databinding.ItemBookshelfGridBinding
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.config.AppConfig
-import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.utils.invisible
 import splitties.views.onLongClick
 
@@ -75,7 +74,6 @@ class BooksAdapterGrid(context: Context, private val callBack: CallBack) :
 
     override fun registerListener(holder: ItemViewHolder, binding: ItemBookshelfGridBinding) {
         holder.itemView.apply {
-            UiStyleHelper.applyPressFeedback(this, 0.965f)
             setOnClickListener {
                 getItem(holder.layoutPosition)?.let {
                     callBack.open(it)

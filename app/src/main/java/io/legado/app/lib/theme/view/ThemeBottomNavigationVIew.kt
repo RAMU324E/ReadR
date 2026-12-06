@@ -55,12 +55,12 @@ class ThemeBottomNavigationVIew(context: Context, attrs: AttributeSet) :
                 }
             }
             clipToOutline = true
-            elevation = 8f.dpToPx()
+            elevation = 2f.dpToPx()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val shadowColor = if (textIsDark) {
-                    Color.argb(48, 28, 22, 16)
+                    Color.argb(32, 28, 22, 16)
                 } else {
-                    Color.argb(150, 0, 0, 0)
+                    Color.argb(90, 0, 0, 0)
                 }
                 outlineAmbientShadowColor = shadowColor
                 outlineSpotShadowColor = shadowColor

@@ -75,6 +75,8 @@ abstract class PreferenceFragment : PreferenceFragmentCompat() {
         }
         private val rect = RectF()
         private val path = Path()
+        private val cornerRadii = FloatArray(8)
+        private val dividerH = 0.6f.dpToPx().coerceAtLeast(1f)
 
         private fun isCategory(adapter: RecyclerView.Adapter<*>?, pos: Int): Boolean {
             if (adapter !is PreferenceGroupAdapter) return false
@@ -142,16 +144,23 @@ abstract class PreferenceFragment : PreferenceFragmentCompat() {
                 val bottom = lastView.bottom.toFloat()
                 if (right > left && bottom > top) {
                     rect.set(left, top, right, bottom)
-                    val tr = if (roundTop) radius else 0f
-                    val br = if (roundBottom) radius else 0f
-                    val radii = floatArrayOf(tr, tr, tr, tr, br, br, br, br)
-                    path.reset()
-                    path.addRoundRect(rect, radii, Path.Direction.CW)
-                    c.drawPath(path, fillPaint)
-                    c.drawPath(path, strokePaint)
+                    if (roundTop && roundBottom) {
+                        c.drawRoundRect(rect, radius, radius, fillPaint)
+                        c.drawRoundRect(rect, radius, radius, strokePaint)
+                    } else {
+                        val tr = if (roundTop) radius else 0f
+                        val br = if (roundBottom) radius else 0f
+                        cornerRadii[0] = tr; cornerRadii[1] = tr
+                        cornerRadii[2] = tr; cornerRadii[3] = tr
+                        cornerRadii[4] = br; cornerRadii[5] = br
+                        cornerRadii[6] = br; cornerRadii[7] = br
+                        path.reset()
+                        path.addRoundRect(rect, cornerRadii, Path.Direction.CW)
+                        c.drawPath(path, fillPaint)
+                        c.drawPath(path, strokePaint)
+                    }
 
                     // Indented hairline dividers between items inside the same group
-                    val dividerH = 0.6f.dpToPx().coerceAtLeast(1f)
                     for (j in startIdx until endIdx) {
                         val itemView = parent.getChildAt(j)
                         val y = itemView.bottom.toFloat()

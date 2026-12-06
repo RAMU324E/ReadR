@@ -200,7 +200,7 @@ class ReadMenu @JvmOverloads constructor(
             llBottomBg.elevation = 0f
         } else {
             llBottomBg.background = UiStyleHelper.createRoundedCardDrawable(bgColor, 22f)
-            llBottomBg.elevation = 6f.dpToPx()
+            llBottomBg.elevation = 2f.dpToPx()
         }
         val pillFill = UiStyleHelper.tonalSurfaceColor(bgColor)
         val nightPillFill = if (AppConfig.isEInkMode) {
@@ -286,7 +286,7 @@ class ReadMenu @JvmOverloads constructor(
         if (isAuto) {
             binding.ivBrightnessAuto.setColorFilter(context.accentColor)
         } else {
-            binding.ivBrightnessAuto.setColorFilter(context.buttonDisabledColor)
+            binding.ivBrightnessAuto.setColorFilter(ColorUtils.withAlpha(textColor, 0.45f))
         }
         binding.seekBrightness.isEnabled = true
         binding.seekBrightness.alpha = if (isAuto) 0.55f else 1.0f
