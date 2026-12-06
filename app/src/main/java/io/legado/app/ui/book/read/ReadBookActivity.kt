@@ -3,6 +3,7 @@ package io.legado.app.ui.book.read
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
@@ -57,6 +58,7 @@ import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.model.analyzeRule.AnalyzeRule
@@ -262,7 +264,8 @@ class ReadBookActivity : BaseReadBookActivity(),
         binding.cursorRight.setColorFilter(accentColor)
         binding.cursorLeft.setOnTouchListener(this)
         binding.cursorRight.setOnTouchListener(this)
-        window.setBackgroundDrawable(null)
+        val initialBg = ReadBookConfig.bgMeanColor.takeIf { it != 0 } ?: backgroundColor
+        window.setBackgroundDrawable(ColorDrawable(initialBg))
         upScreenTimeOut()
         ReadBook.register(this)
         onBackPressedDispatcher.addCallback(this) {
@@ -295,10 +298,13 @@ class ReadBookActivity : BaseReadBookActivity(),
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
         viewModel.initReadBookConfig(intent)
-        Looper.myQueue().addIdleHandler {
-            viewModel.initData(intent)
-            false
+        val targetBookUrl = intent.getStringExtra("bookUrl")
+        if (!targetBookUrl.isNullOrEmpty() && ReadBook.book?.bookUrl != targetBookUrl) {
+            ReadBook.clearTextChapter()
         }
+        val readerBg = ReadBookConfig.bgMeanColor.takeIf { it != 0 } ?: backgroundColor
+        window.setBackgroundDrawable(ColorDrawable(readerBg))
+        viewModel.initData(intent)
         justInitData = true
     }
 

@@ -96,7 +96,6 @@ class DictRuleAdapter(context: Context, var callBack: CallBack) :
     ) {
         binding.run {
             if (payloads.isEmpty()) {
-                root.setBackgroundColor(ColorUtils.withAlpha(context.backgroundColor, 0.5f))
                 cbName.text = item.name
                 swtEnabled.isChecked = item.enabled
                 cbName.isChecked = selected.contains(item)
