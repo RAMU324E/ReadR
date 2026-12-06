@@ -78,12 +78,21 @@ class ReadStyleDialog : BaseDialogFragment(R.layout.dialog_read_book_style),
         } else {
             UiStyleHelper.createTopRoundedSheetDrawable(bg, 24f)
         }
-        val handle = UiStyleHelper.createDragHandleView(requireContext(), bg)
-        val handleLp = android.widget.LinearLayout.LayoutParams(36.dpToPx(), 4.dpToPx()).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = 10.dpToPx()
-        }
-        rootView.addView(handle, 0, handleLp)
+        val handleBar = UiStyleHelper.createDraggableHandleBar(
+            requireContext(),
+            bg,
+            rootView,
+            windowProvider = { dialog?.window },
+            onDismiss = { dismissAllowingStateLoss() }
+        )
+        rootView.addView(
+            handleBar,
+            0,
+            android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                28.dpToPx()
+            )
+        )
         tvPageAnim.setTextColor(textColor)
         tvBgTs.setTextColor(textColor)
         tvShareLayout.setTextColor(textColor)

@@ -7,11 +7,14 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
 import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
 import androidx.annotation.ColorInt
 import androidx.core.graphics.ColorUtils as AndroidColorUtils
 import io.legado.app.help.config.AppConfig
@@ -245,5 +248,110 @@ object UiStyleHelper {
                 setColor(handleColor)
             }
         }
+    }
+
+    /**
+     * Creates a full-width touchable top drag bar (28dp hit target) containing the visual pill handle.
+     * Dragging downward tracks the finger 1:1 and dismisses smoothly past threshold or downward fling;
+     * releasing early springs back smoothly. E-Ink mode skips animation for zero ghosting.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    fun createDraggableHandleBar(
+        context: Context,
+        @ColorInt sheetColor: Int,
+        sheetView: View,
+        windowProvider: () -> Window? = { null },
+        onDismiss: () -> Unit
+    ): View {
+        val bar = FrameLayout(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                28.dpToPx()
+            )
+            isClickable = true
+            val pill = createDragHandleView(context, sheetColor)
+            addView(
+                pill,
+                FrameLayout.LayoutParams(36.dpToPx(), 4.dpToPx(), Gravity.CENTER)
+            )
+        }
+        val minDragDismissPx = 64.dpToPx().toFloat()
+        val flingVelocityPx = 650f
+        var startRawY = 0f
+        var prevRawY = 0f
+        var prevTimeMs = 0L
+        var velocityY = 0f
+        var lastDy = 0f
+        var dismissed = false
+
+        bar.setOnTouchListener { v, event ->
+            if (dismissed) return@setOnTouchListener true
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    sheetView.animate().cancel()
+                    startRawY = event.rawY
+                    prevRawY = event.rawY
+                    prevTimeMs = event.eventTime
+                    velocityY = 0f
+                    lastDy = 0f
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val now = event.eventTime
+                    val dt = now - prevTimeMs
+                    if (dt > 0L) {
+                        val instantV = (event.rawY - prevRawY) * 1000f / dt
+                        velocityY = velocityY * 0.4f + instantV * 0.6f
+                        prevRawY = event.rawY
+                        prevTimeMs = now
+                    }
+                    val dy = (event.rawY - startRawY).coerceAtLeast(0f)
+                    lastDy = dy
+                    if (!AppConfig.isEInkMode) {
+                        sheetView.translationY = dy
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    val sheetHeight = sheetView.height.takeIf { it > 0 }?.toFloat() ?: 320.dpToPx().toFloat()
+                    val threshold = minOf(sheetHeight * 0.25f, minDragDismissPx)
+                    val shouldDismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                        (lastDy >= threshold || (lastDy > 18.dpToPx() && velocityY >= flingVelocityPx))
+
+                    if (shouldDismiss) {
+                        dismissed = true
+                        performLightHaptic(v)
+                        if (AppConfig.isEInkMode) {
+                            onDismiss()
+                        } else {
+                            sheetView.animate()
+                                .translationY(sheetHeight)
+                                .alpha(0f)
+                                .setDuration(150L)
+                                .setInterpolator(easeInInterpolator)
+                                .withEndAction {
+                                    windowProvider()?.setWindowAnimations(0)
+                                    onDismiss()
+                                }
+                                .start()
+                        }
+                    } else if (!AppConfig.isEInkMode && sheetView.translationY > 0f) {
+                        sheetView.animate()
+                            .translationY(0f)
+                            .setDuration(175L)
+                            .setInterpolator(easeOutInterpolator)
+                            .start()
+                    }
+                    true
+                }
+
+                else -> false
+            }
+        }
+        return bar
     }
 }

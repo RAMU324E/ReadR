@@ -65,13 +65,21 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
             } else {
                 UiStyleHelper.createTopRoundedSheetDrawable(bg, 24f)
             }
-            val handle = UiStyleHelper.createDragHandleView(requireContext(), bg)
-            val handleLp = android.widget.LinearLayout.LayoutParams(36.dpToPx(), 4.dpToPx()).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = 6.dpToPx()
-                bottomMargin = 6.dpToPx()
-            }
-            rootView.addView(handle, 0, handleLp)
+            val handleBar = UiStyleHelper.createDraggableHandleBar(
+                requireContext(),
+                bg,
+                rootView,
+                windowProvider = { dialog?.window },
+                onDismiss = { dismissAllowingStateLoss() }
+            )
+            rootView.addView(
+                handleBar,
+                0,
+                android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    28.dpToPx()
+                )
+            )
             tvPre.setTextColor(textColor)
             tvNext.setTextColor(textColor)
             ivPlayPrev.setColorFilter(textColor)

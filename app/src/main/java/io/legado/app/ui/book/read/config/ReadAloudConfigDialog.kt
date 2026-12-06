@@ -65,14 +65,19 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             } else {
                 UiStyleHelper.createTopRoundedSheetDrawable(sheetBg, 24f)
             }
-            val handle = UiStyleHelper.createDragHandleView(ctx, sheetBg)
+            val handleBar = UiStyleHelper.createDraggableHandleBar(
+                ctx,
+                sheetBg,
+                this,
+                windowProvider = { dialog?.window },
+                onDismiss = { dismissAllowingStateLoss() }
+            )
             addView(
-                handle,
-                LinearLayout.LayoutParams(36.dpToPx(), 4.dpToPx()).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    topMargin = 10.dpToPx()
-                    bottomMargin = 6.dpToPx()
-                }
+                handleBar,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    28.dpToPx()
+                )
             )
             val contentContainer = LinearLayout(ctx).apply {
                 id = R.id.tag1

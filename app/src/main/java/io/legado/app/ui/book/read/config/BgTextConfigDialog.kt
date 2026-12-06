@@ -48,6 +48,7 @@ import io.legado.app.utils.createFileIfNotExist
 import io.legado.app.utils.createFileReplace
 import io.legado.app.utils.createFolderReplace
 import io.legado.app.utils.delete
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.externalCache
 import io.legado.app.utils.externalFiles
 import io.legado.app.utils.find
@@ -139,6 +140,27 @@ class BgTextConfigDialog : BaseDialogFragment(R.layout.dialog_read_bg_text) {
         } else {
             UiStyleHelper.createTopRoundedSheetDrawable(bg, 24f)
         }
+        rootView.setPadding(
+            rootView.paddingLeft,
+            0,
+            rootView.paddingRight,
+            rootView.paddingBottom
+        )
+        val handleBar = UiStyleHelper.createDraggableHandleBar(
+            requireContext(),
+            bg,
+            rootView,
+            windowProvider = { dialog?.window },
+            onDismiss = { dismissAllowingStateLoss() }
+        )
+        rootView.addView(
+            handleBar,
+            0,
+            android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                28.dpToPx()
+            )
+        )
         tvNameTitle.setTextColor(primaryTextColor)
         tvName.setTextColor(secondaryTextColor)
         ivEdit.setColorFilter(secondaryTextColor, PorterDuff.Mode.SRC_IN)

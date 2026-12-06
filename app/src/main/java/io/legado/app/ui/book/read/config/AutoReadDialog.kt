@@ -23,6 +23,7 @@ import io.legado.app.ui.book.read.BaseReadBookActivity
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.widget.seekbar.SeekBarChangeListener
 import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import java.util.Locale
 
@@ -66,6 +67,21 @@ class AutoReadDialog : BaseDialogFragment(R.layout.dialog_auto_read) {
         } else {
             UiStyleHelper.createTopRoundedSheetDrawable(bg, 24f)
         }
+        val handleBar = UiStyleHelper.createDraggableHandleBar(
+            requireContext(),
+            bg,
+            root,
+            windowProvider = { dialog?.window },
+            onDismiss = { dismissAllowingStateLoss() }
+        )
+        root.addView(
+            handleBar,
+            0,
+            android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                28.dpToPx()
+            )
+        )
         tvReadSpeedTitle.setTextColor(textColor)
         tvReadSpeed.setTextColor(textColor)
         ivCatalog.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
