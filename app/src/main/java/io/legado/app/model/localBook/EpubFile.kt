@@ -11,7 +11,6 @@ import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.RubyText
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.HtmlFormatter
-import io.legado.app.utils.encodeURI
 import io.legado.app.utils.isXml
 import io.legado.app.utils.printOnDebug
 import me.ag2s.epublib.domain.EpubBook
@@ -24,12 +23,11 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
 import org.jsoup.select.Elements
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.URI
-import java.net.URLDecoder
 import java.nio.charset.Charset
 
 class EpubFile(var book: Book) {
@@ -251,38 +249,87 @@ class EpubFile(var book: Book) {
             if (rawSrc.isEmpty() || rawSrc.startsWith("data:", ignoreCase = true)) {
                 return@forEach
             }
-            val resolvedHref = kotlin.runCatching {
-                val src = rawSrc.encodeURI()
-                val href = res.href.encodeURI()
-                URLDecoder.decode(URI(href).resolve(src).toString(), "UTF-8")
-            }.getOrDefault(rawSrc)
+            val resolvedHref = EpubDomHelper.resolveRelativeHref(res.href, rawSrc)
             it.attr("src", resolvedHref)
         }
         return bodyElement
     }
 
     private fun getImage(href: String): InputStream? {
-        if (href == "cover.jpeg") return epubBook?.coverImage?.inputStream
-        val abHref = URLDecoder.decode(href, "UTF-8")
-        return epubBook?.resources?.getByHref(abHref)?.inputStream
+        if (href == "cover.jpeg") {
+            return (epubBook?.coverImage ?: epubBook?.let { findFallbackCoverResource(it) })?.inputStream
+        }
+        if (href.startsWith("data:image/", ignoreCase = true)) {
+            val bytes = EpubDomHelper.decodeDataImageUri(href)
+            if (bytes != null) return ByteArrayInputStream(bytes)
+        }
+        val resources = epubBook?.resources ?: return null
+        val decoded = EpubDomHelper.decodeUriPath(href)
+        val trimmed = decoded.trimStart('/')
+        resources.getByHref(decoded)?.let { return it.inputStream }
+        if (trimmed != decoded) {
+            resources.getByHref(trimmed)?.let { return it.inputStream }
+        }
+        if (href != decoded) {
+            resources.getByHref(href)?.let { return it.inputStream }
+        }
+        val match = resources.all.firstOrNull { res ->
+            val resHref = EpubDomHelper.decodeUriPath(res.href).trimStart('/')
+            resHref.equals(trimmed, ignoreCase = true)
+        }
+        return match?.inputStream
+    }
+
+    private fun findFallbackCoverResource(eBook: EpubBook): Resource? {
+        // 1. Inspect the first 2 spine HTML pages for an explicit cover image
+        val spineHtmls = eBook.contents.orEmpty()
+            .filter { it.mediaType.toString().contains("htm", ignoreCase = true) }
+            .take(2)
+        for ((idx, res) in spineHtmls.withIndex()) {
+            val body = runCatching {
+                Jsoup.parse(String(res.data, mCharset)).body()
+            }.getOrNull() ?: continue
+            if (idx > 0 && !EpubDomHelper.isCoverPage(res.href, body)) continue
+            val imgEl = body.selectFirst("img[src], image[xlink|href], image[href]") ?: continue
+            val rawSrc = imgEl.attr("src")
+                .ifBlank { imgEl.attr("xlink:href") }
+                .ifBlank { imgEl.attr("href") }
+                .trim()
+            if (rawSrc.isEmpty() || rawSrc.startsWith("data:", ignoreCase = true)) continue
+            val resolved = EpubDomHelper.resolveRelativeHref(res.href, rawSrc).trimStart('/')
+            val found = eBook.resources.getByHref(resolved)
+                ?: eBook.resources.all.firstOrNull {
+                    EpubDomHelper.decodeUriPath(it.href).trimStart('/').equals(resolved, ignoreCase = true)
+                }
+            if (found != null) return found
+        }
+        // 2. Fallback to any image resource named like "cover"
+        return eBook.resources.all.firstOrNull { res ->
+            val mt = res.mediaType?.name.orEmpty()
+            val fileName = res.href.substringAfterLast('/').lowercase()
+            mt.startsWith("image/", ignoreCase = true) && fileName.contains("cover")
+        }
     }
 
     private fun upBookCover(fastCheck: Boolean = false) {
         try {
-            epubBook?.let {
+            epubBook?.let { eBook ->
                 if (book.coverUrl.isNullOrEmpty()) {
                     book.coverUrl = LocalBook.getCoverPath(book)
                 }
                 if (fastCheck && File(book.coverUrl!!).exists()) {
                     return
                 }
-                /*部分书籍DRM处理后，封面获取异常，待优化*/
-                it.coverImage?.inputStream?.use { input ->
+                val coverRes = eBook.coverImage ?: findFallbackCoverResource(eBook)
+                coverRes?.inputStream?.use { input ->
                     val cover = BitmapFactory.decodeStream(input)
-                    val out = FileOutputStream(FileUtils.createFileIfNotExist(book.coverUrl!!))
-                    cover.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                    out.flush()
-                    out.close()
+                    if (cover != null) {
+                        FileOutputStream(FileUtils.createFileIfNotExist(book.coverUrl!!)).use { out ->
+                            cover.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                            out.flush()
+                        }
+                        cover.recycle()
+                    }
                 } ?: AppLog.putDebug("Epub: 封面获取为空. path: ${book.bookUrl}")
             }
         } catch (e: Exception) {

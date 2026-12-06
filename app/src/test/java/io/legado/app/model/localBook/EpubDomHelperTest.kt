@@ -133,4 +133,34 @@ class EpubDomHelperTest {
         assertTrue(range.text().contains("第一段"))
         assertFalse(range.text().contains("第二段"))
     }
+
+    @Test
+    fun resolveRelativeHrefPreservesPlusAndDecodesPercent() {
+        assertEquals(
+            "Images/illust+01 彩插.jpg",
+            EpubDomHelper.resolveRelativeHref("Text/ch01.xhtml", "../Images/illust+01%20%E5%BD%A9%E6%8F%92.jpg")
+        )
+        assertEquals(
+            "OEBPS/img/a+b.png",
+            EpubDomHelper.resolveRelativeHref("OEBPS/text/p1.xhtml", "../img/a+b.png")
+        )
+        assertEquals(
+            "images/cover+1.jpg",
+            EpubDomHelper.decodeUriPath("images/cover+1.jpg")
+        )
+        assertEquals(
+            "images/cover+1 2.jpg",
+            EpubDomHelper.decodeUriPath("images/cover+1%202.jpg")
+        )
+    }
+
+    @Test
+    fun decodeDataImageUriHandlesInlineBase64() {
+        // 1x1 PNG header bytes "PNG"
+        val dataUri = "data:image/png;base64,iVBORw0K"
+        val bytes = EpubDomHelper.decodeDataImageUri(dataUri)
+        assertTrue(bytes != null && bytes.size == 6)
+        assertEquals(0x89.toByte(), bytes!![0])
+        assertEquals(null, EpubDomHelper.decodeDataImageUri("Images/normal.png"))
+    }
 }

@@ -1,10 +1,12 @@
 package io.legado.app.model.localBook
 
 import io.legado.app.help.book.RubyText
+import okio.ByteString.Companion.decodeBase64
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
+import java.net.URLDecoder
 import java.util.Locale
 
 /**
@@ -399,5 +401,63 @@ object EpubDomHelper {
         val clone = el.clone()
         clone.select("rt, rp").remove()
         return cleanTocTitle(clone.text())
+    }
+
+    /**
+     * Decodes a URI path segment safely while preserving literal `+` signs
+     * (unlike `URLDecoder.decode`, which converts `+` into spaces).
+     */
+    fun decodeUriPath(href: String): String {
+        if (!href.contains('%')) return href
+        return runCatching {
+            URLDecoder.decode(href.replace("+", "%2B"), "UTF-8")
+        }.getOrDefault(href)
+    }
+
+    /**
+     * Resolves an EPUB image `src` relative to the containing XHTML resource `baseHref`,
+     * preserving literal `+` characters and normalizing `..` / `.` segments.
+     */
+    fun resolveRelativeHref(baseHref: String, rawSrc: String): String {
+        val src = rawSrc.trim()
+        if (src.isEmpty() || src.startsWith("data:", ignoreCase = true)
+            || src.startsWith("http://", ignoreCase = true)
+            || src.startsWith("https://", ignoreCase = true)
+        ) {
+            return src
+        }
+        val cleanSrc = decodeUriPath(src.substringBefore('#').substringBefore('?'))
+        val cleanBase = decodeUriPath(baseHref.substringBefore('#').substringBefore('?'))
+        val segments = ArrayDeque<String>()
+        if (!cleanSrc.startsWith("/")) {
+            val baseDir = cleanBase.substringBeforeLast('/', "")
+            if (baseDir.isNotEmpty()) {
+                baseDir.split('/').forEach { seg ->
+                    if (seg.isNotEmpty() && seg != ".") segments.addLast(seg)
+                }
+            }
+        }
+        for (seg in cleanSrc.split('/')) {
+            when {
+                seg.isEmpty() || seg == "." -> continue
+                seg == ".." -> if (segments.isNotEmpty()) segments.removeLast()
+                else -> segments.addLast(seg)
+            }
+        }
+        return segments.joinToString("/")
+    }
+
+    /**
+     * Decodes an inline `data:image/...;base64,...` URI into raw image bytes, or null if invalid.
+     */
+    fun decodeDataImageUri(href: String): ByteArray? {
+        if (!href.startsWith("data:image/", ignoreCase = true)) return null
+        val commaIdx = href.indexOf(',')
+        if (commaIdx <= 0 || commaIdx >= href.lastIndex) return null
+        val meta = href.substring(0, commaIdx)
+        if (!meta.contains(";base64", ignoreCase = true)) return null
+        val payload = href.substring(commaIdx + 1).filterNot { it.isWhitespace() }
+        if (payload.isEmpty()) return null
+        return payload.decodeBase64()?.toByteArray()
     }
 }
