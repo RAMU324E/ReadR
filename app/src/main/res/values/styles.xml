@@ -28,19 +28,12 @@
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryDark">@color/primaryDark</item>
         <item name="colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/background</item>
         <item name="actionOverflowMenuStyle">@style/Style.PopupMenu</item>
         <item name="android:itemTextAppearance">@style/Style.MenuItemText</item>
         <item name="android:popupMenuStyle">@style/Style.PopupMenu</item>
         <item name="android:statusBarColor">@color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
-        <item name="android:windowAnimationStyle">@style/Style.ActivityAnimation</item>
-    </style>
-
-    <style name="Style.ActivityAnimation" parent="@android:style/Animation.Activity">
-        <item name="android:activityOpenEnterAnimation">@anim/anim_activity_open_enter</item>
-        <item name="android:activityOpenExitAnimation">@anim/anim_activity_open_exit</item>
-        <item name="android:activityCloseEnterAnimation">@anim/anim_activity_close_enter</item>
-        <item name="android:activityCloseExitAnimation">@anim/anim_activity_close_exit</item>
     </style>
 
     <style name="AppTheme.AppBarOverlay.Light" parent="ThemeOverlay.AppCompat.Light">
