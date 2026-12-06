@@ -3,11 +3,14 @@ package io.legado.app.ui.book.read.page.delegate
 import android.content.Context
 import android.graphics.Canvas
 import android.view.MotionEvent
+import android.view.animation.Interpolator
 import android.view.animation.LinearInterpolator
 import android.widget.Scroller
 import androidx.annotation.CallSuper
 import com.google.android.material.snackbar.Snackbar
 import io.legado.app.R
+import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.ui.book.read.page.PageView
 import io.legado.app.ui.book.read.page.ReadView
 import io.legado.app.ui.book.read.page.entities.PageDirection
@@ -36,8 +39,12 @@ abstract class PageDelegate(protected val readView: ReadView) {
     protected var viewWidth: Int = readView.width
     protected var viewHeight: Int = readView.height
 
+    protected open fun createScrollInterpolator(): Interpolator {
+        return if (AppConfig.isEInkMode) LinearInterpolator() else UiStyleHelper.easeOutInterpolator
+    }
+
     protected val scroller: Scroller by lazy {
-        Scroller(readView.context, LinearInterpolator())
+        Scroller(readView.context, createScrollInterpolator())
     }
 
     private val snackBar: Snackbar by lazy {
@@ -70,10 +77,15 @@ abstract class PageDelegate(protected val readView: ReadView) {
     }
 
     protected fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int, animationSpeed: Int) {
-        val duration = if (dx != 0) {
-            (animationSpeed * abs(dx)) / viewWidth
+        val rawDuration = if (dx != 0) {
+            (animationSpeed * abs(dx)) / viewWidth.coerceAtLeast(1)
         } else {
-            (animationSpeed * abs(dy)) / viewHeight
+            (animationSpeed * abs(dy)) / viewHeight.coerceAtLeast(1)
+        }
+        val duration = if (!AppConfig.isEInkMode && dx != 0 && rawDuration > 0) {
+            rawDuration.coerceIn(140, 420)
+        } else {
+            rawDuration
         }
         scroller.startScroll(startX, startY, dx, dy, duration)
         isRunning = true

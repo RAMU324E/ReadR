@@ -5,6 +5,12 @@
     tools:ignore="AlwaysShowAction">
 
     <item
+        android:id="@+id/menu_progress_filter"
+        android:icon="@drawable/ic_filter_list"
+        android:title="进度筛选"
+        app:showAsAction="always" />
+
+    <item
         android:id="@+id/menu_search"
         android:icon="@drawable/ic_search"
         android:title="@string/search"

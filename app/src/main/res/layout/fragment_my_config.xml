@@ -13,6 +13,120 @@
         app:title="@string/my" />
 
     <LinearLayout
+        android:id="@+id/card_read_stats"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="4dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="18dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="14dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1.35"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="累计阅读"
+                android:textColor="@color/secondaryText"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/tv_stat_read_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:fontFamily="sans-serif-medium"
+                android:singleLine="true"
+                android:text="--"
+                android:textColor="@color/primaryText"
+                android:textSize="18sp" />
+        </LinearLayout>
+
+        <View
+            android:id="@+id/vw_stat_divider1"
+            android:layout_width="1dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="14dp" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="0.85"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="读过"
+                android:textColor="@color/secondaryText"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/tv_stat_read_books"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:fontFamily="sans-serif-medium"
+                android:singleLine="true"
+                android:text="--"
+                android:textColor="@color/primaryText"
+                android:textSize="17sp" />
+        </LinearLayout>
+
+        <View
+            android:id="@+id/vw_stat_divider2"
+            android:layout_width="1dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="14dp" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="0.85"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="书架"
+                android:textColor="@color/secondaryText"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/tv_stat_shelf_books"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:fontFamily="sans-serif-medium"
+                android:singleLine="true"
+                android:text="--"
+                android:textColor="@color/primaryText"
+                android:textSize="17sp" />
+        </LinearLayout>
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:alpha="0.45"
+            android:contentDescription="@string/read_record"
+            android:src="@drawable/ic_arrow_right"
+            app:tint="@color/secondaryText" />
+
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/pre_fragment"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

@@ -86,6 +86,8 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
 
     abstract fun gotoTop()
 
+    open fun toggleProgressFilter() = Unit
+
     override fun onCompatCreateOptionsMenu(menu: Menu) {
         menuInflater.inflate(R.menu.main_bookshelf, menu)
     }
@@ -94,6 +96,7 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
         super.onCompatOptionsItemSelected(item)
         when (item.itemId) {
             R.id.menu_remote -> startActivity<RemoteBookActivity>()
+            R.id.menu_progress_filter -> toggleProgressFilter()
             R.id.menu_search -> startActivity<SearchActivity>()
             R.id.menu_update_toc -> activityViewModel.upToc(books)
             R.id.menu_update_local_toc -> activityViewModel.upLocalBookToc(books)

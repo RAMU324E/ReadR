@@ -5,17 +5,23 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import io.legado.app.R
 import io.legado.app.base.BaseFragment
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
+import io.legado.app.data.appDb
 import io.legado.app.databinding.FragmentMyConfigBinding
+import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.prefs.NameListPreference
 import io.legado.app.lib.prefs.SwitchPreference
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
+import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.service.WebService
 import io.legado.app.ui.about.AboutActivity
@@ -39,6 +45,9 @@ import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showHelp
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.viewbindingdelegate.viewBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MyFragment() : BaseFragment(R.layout.fragment_my_config), MainFragmentInterface {
 
@@ -54,11 +63,58 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config), MainFragmentInte
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
         setSupportToolbar(binding.titleBar.toolbar)
+        initStatsCard()
         val fragmentTag = "prefFragment"
         var preferenceFragment = childFragmentManager.findFragmentByTag(fragmentTag)
         if (preferenceFragment == null) preferenceFragment = MyPreferenceFragment()
         childFragmentManager.beginTransaction()
             .replace(R.id.pre_fragment, preferenceFragment, fragmentTag).commit()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshReadStats()
+    }
+
+    private fun initStatsCard() = binding.run {
+        val cardSurface = UiStyleHelper.cardSurfaceColor(requireContext().backgroundColor)
+        val hairline = UiStyleHelper.hairlineColor(cardSurface)
+        if (!AppConfig.isEInkMode) {
+            cardReadStats.background = UiStyleHelper.createRoundedCardDrawable(cardSurface, 15f, withStroke = true)
+            tvStatReadTime.setTextColor(requireContext().accentColor)
+        }
+        vwStatDivider1.setBackgroundColor(hairline)
+        vwStatDivider2.setBackgroundColor(hairline)
+        cardReadStats.setOnClickListener {
+            UiStyleHelper.performLightHaptic(it)
+            startActivity<ReadRecordActivity>()
+        }
+    }
+
+    private fun refreshReadStats() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val (totalMs, readBooks, shelfBooks) = withContext(Dispatchers.IO) {
+                val time = runCatching { appDb.readRecordDao.allTime }.getOrDefault(0L)
+                val read = runCatching { appDb.readRecordDao.allShow.size }.getOrDefault(0)
+                val shelf = runCatching { appDb.bookDao.allBookCount }.getOrDefault(0)
+                Triple(time, read, shelf)
+            }
+            binding.tvStatReadTime.text = formatReadDuration(totalMs)
+            binding.tvStatReadBooks.text = "${readBooks}本"
+            binding.tvStatShelfBooks.text = "${shelfBooks}本"
+        }
+    }
+
+    private fun formatReadDuration(ms: Long): String {
+        val totalMinutes = (ms / 60_000L).coerceAtLeast(0L)
+        val hours = totalMinutes / 60L
+        val mins = totalMinutes % 60L
+        return when {
+            hours >= 100 -> "${hours}小时"
+            hours > 0 -> "${hours}h ${mins}m"
+            totalMinutes > 0 -> "${totalMinutes}分钟"
+            else -> "0分钟"
+        }
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu) {

@@ -144,6 +144,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     override fun onNavigationItemSelected(item: MenuItem): Boolean = binding.run {
+        UiStyleHelper.performLightHaptic(bottomNavigationView)
         when (item.itemId) {
             R.id.menu_bookshelf ->
                 viewPagerMain.setCurrentItem(0, false)

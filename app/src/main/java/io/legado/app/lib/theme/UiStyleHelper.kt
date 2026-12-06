@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.Window
@@ -198,6 +199,36 @@ object UiStyleHelper {
                 }
             }
             false
+        }
+    }
+
+    /**
+     * Subtle physical click haptic feedback for tactile confirmations (skipped on E-Ink).
+     */
+    fun performLightHaptic(view: View?) {
+        if (view == null || AppConfig.isEInkMode) return
+        val flag = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+            HapticFeedbackConstants.TEXT_HANDLE_MOVE
+        } else {
+            HapticFeedbackConstants.CLOCK_TICK
+        }
+        view.performHapticFeedback(flag, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING)
+    }
+
+    /**
+     * Creates a circular paper-color swatch dot with a crisp selection ring.
+     */
+    fun createColorDotDrawable(
+        @ColorInt fillColor: Int,
+        selected: Boolean,
+        @ColorInt accentColor: Int,
+        @ColorInt borderColor: Int
+    ): Drawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(fillColor)
+            val strokePx = if (selected) 2.2f.dpToPx().toInt().coerceAtLeast(2) else 1f.dpToPx().toInt().coerceAtLeast(1)
+            setStroke(strokePx, if (selected) accentColor else borderColor)
         }
     }
 

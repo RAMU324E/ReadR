@@ -77,6 +77,7 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
         private set
     var bookSort = 0
         private set
+    private var progressFilter = FILTER_ALL
     private var upLastUpdateTimeJob: Job? = null
     private var enableRefresh = true
 
@@ -116,6 +117,8 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
         } else {
             binding.rvBookshelf.setRecycledViewPool(activityViewModel.booksGridRecycledViewPool)
         }
+        binding.rvBookshelf.setHasFixedSize(true)
+        binding.rvBookshelf.setItemViewCacheSize(10)
         booksAdapter.stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
         binding.rvBookshelf.adapter = booksAdapter
         booksAdapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
@@ -157,6 +160,14 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
         }
     }
 
+    fun upProgressFilter(filter: Int) {
+        if (progressFilter == filter) return
+        progressFilter = filter
+        if (isAdded && view != null) {
+            upRecyclerData()
+        }
+    }
+
     fun setEnableRefresh(enable: Boolean) {
         enableRefresh = enable
         binding.refreshLayout.isEnabled = enable
@@ -168,7 +179,24 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
     private fun upRecyclerData() {
         booksFlowJob?.cancel()
         booksFlowJob = viewLifecycleOwner.lifecycleScope.launch {
-            appDb.bookDao.flowByGroup(groupId).map { list ->
+            appDb.bookDao.flowByGroup(groupId).map { rawList ->
+                val list = when (progressFilter) {
+                    FILTER_READING -> rawList.filter { book ->
+                        val started = book.durChapterIndex > 0 || book.durChapterPos > 0
+                        val finished = book.totalChapterNum > 0 && book.durChapterIndex >= book.totalChapterNum - 1
+                        started && !finished
+                    }
+
+                    FILTER_UNREAD -> rawList.filter { book ->
+                        book.durChapterIndex == 0 && book.durChapterPos == 0
+                    }
+
+                    FILTER_FINISHED -> rawList.filter { book ->
+                        book.totalChapterNum > 0 && book.durChapterIndex >= book.totalChapterNum - 1
+                    }
+
+                    else -> rawList
+                }
                 //排序
                 when (bookSort) {
                     1 -> list.sortedByDescending { it.latestChapterTime }
@@ -270,5 +298,12 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
             startLastUpdateTimeJob()
             upFastScrollerBar()
         }
+    }
+
+    companion object {
+        const val FILTER_ALL = 0
+        const val FILTER_READING = 1
+        const val FILTER_UNREAD = 2
+        const val FILTER_FINISHED = 3
     }
 }

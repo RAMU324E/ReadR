@@ -6,8 +6,11 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.widget.SearchView
+import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentManager
+import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentStatePagerAdapter
 import com.google.android.material.tabs.TabLayout
 import io.legado.app.R
@@ -16,7 +19,9 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.FragmentBookshelf1Binding
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.book.group.GroupEditDialog
 import io.legado.app.ui.book.search.SearchActivity
@@ -51,6 +56,7 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
     }
     private val bookGroups = mutableListOf<BookGroup>()
     private val fragmentMap = hashMapOf<Long, BooksFragment>()
+    private var progressFilter = BooksFragment.FILTER_ALL
     override val groupId: Long get() = selectedGroup?.groupId ?: 0
 
     override val books: List<Book>
@@ -84,6 +90,64 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
         tabLayout.setupWithViewPager(binding.viewPagerBookshelf)
         binding.viewPagerBookshelf.offscreenPageLimit = 1
         binding.viewPagerBookshelf.adapter = adapter
+        initProgressFilterBar()
+    }
+
+    private fun initProgressFilterBar() = binding.run {
+        val chips = listOf(
+            chipFilterAll to BooksFragment.FILTER_ALL,
+            chipFilterReading to BooksFragment.FILTER_READING,
+            chipFilterUnread to BooksFragment.FILTER_UNREAD,
+            chipFilterFinished to BooksFragment.FILTER_FINISHED
+        )
+        chips.forEach { (chip, filter) ->
+            chip.setOnClickListener {
+                UiStyleHelper.performLightHaptic(it)
+                progressFilter = filter
+                upProgressFilterChips()
+                fragmentMap.values.forEach { frag -> frag.upProgressFilter(filter) }
+            }
+        }
+        upProgressFilterChips()
+    }
+
+    private fun upProgressFilterChips() = binding.run {
+        val accent = requireContext().accentColor
+        val normalBg = UiStyleHelper.tonalSurfaceColor(requireContext().backgroundColor)
+        val activeBg = ColorUtils.withAlpha(accent, 0.16f)
+        val normalText = requireContext().getCompatColor(R.color.secondaryText)
+        val chips = listOf(
+            chipFilterAll to BooksFragment.FILTER_ALL,
+            chipFilterReading to BooksFragment.FILTER_READING,
+            chipFilterUnread to BooksFragment.FILTER_UNREAD,
+            chipFilterFinished to BooksFragment.FILTER_FINISHED
+        )
+        chips.forEach { (chip, filter) ->
+            val selected = progressFilter == filter
+            chip.background = UiStyleHelper.createRoundedCardDrawable(
+                if (selected) activeBg else normalBg,
+                14f,
+                withStroke = false
+            )
+            chip.setTextColor(if (selected) accent else normalText)
+        }
+    }
+
+    override fun toggleProgressFilter() {
+        UiStyleHelper.performLightHaptic(binding.titleBar)
+        val bar = binding.llProgressFilter
+        if (bar.isVisible) {
+            bar.visibility = View.GONE
+            if (progressFilter != BooksFragment.FILTER_ALL) {
+                progressFilter = BooksFragment.FILTER_ALL
+                upProgressFilterChips()
+                fragmentMap.values.forEach { it.upProgressFilter(progressFilter) }
+            }
+        } else {
+            bar.alpha = 0f
+            bar.visibility = View.VISIBLE
+            bar.animate().alpha(1f).setDuration(150L).start()
+        }
     }
 
     override fun onQueryTextSubmit(query: String?): Boolean {
@@ -191,6 +255,7 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
                 fragment = super.instantiateItem(container, position) as BooksFragment
             }
             fragmentMap[group.groupId] = fragment
+            fragment.upProgressFilter(progressFilter)
             return fragment
         }
 

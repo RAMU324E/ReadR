@@ -9,13 +9,13 @@ import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-import android.view.animation.Animation
 import android.widget.FrameLayout
 import android.widget.SeekBar
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import io.legado.app.R
+import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.databinding.ViewReadMenuBinding
 import io.legado.app.help.config.AppConfig
@@ -29,7 +29,6 @@ import io.legado.app.lib.theme.Selector
 import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
-import io.legado.app.lib.theme.buttonDisabledColor
 import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.lib.theme.primaryTextColor
@@ -44,9 +43,9 @@ import io.legado.app.utils.dpToPx
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.gone
 import io.legado.app.utils.invisible
-import io.legado.app.utils.loadAnimation
 import io.legado.app.utils.modifyBegin
 import io.legado.app.utils.openUrl
+import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.visible
@@ -65,18 +64,6 @@ class ReadMenu @JvmOverloads constructor(
     private val binding = ViewReadMenuBinding.inflate(LayoutInflater.from(context), this, true)
     private var confirmSkipToChapter: Boolean = false
     private var isMenuOutAnimating = false
-    private val menuTopIn: Animation by lazy {
-        loadAnimation(context, R.anim.anim_readbook_top_in)
-    }
-    private val menuTopOut: Animation by lazy {
-        loadAnimation(context, R.anim.anim_readbook_top_out)
-    }
-    private val menuBottomIn: Animation by lazy {
-        loadAnimation(context, R.anim.anim_readbook_bottom_in)
-    }
-    private val menuBottomOut: Animation by lazy {
-        loadAnimation(context, R.anim.anim_readbook_bottom_out)
-    }
     private val immersiveMenu: Boolean
         get() = AppConfig.readBarStyleFollowPage && ReadBookConfig.durConfig.curBgType() == 0
     private var bgColor: Int = if (immersiveMenu) {
@@ -116,44 +103,6 @@ class ReadMenu @JvmOverloads constructor(
             }
         }
     }
-    private val menuInListener = object : Animation.AnimationListener {
-        override fun onAnimationStart(animation: Animation) {
-            binding.tvSourceAction.text =
-                ReadBook.bookSource?.bookSourceName ?: context.getString(R.string.book_source)
-            binding.tvSourceAction.isGone = ReadBook.isLocalBook
-            callBack.upSystemUiVisibility()
-            binding.llBrightness.visible(showBrightnessView)
-        }
-
-        @SuppressLint("RtlHardcoded")
-        override fun onAnimationEnd(animation: Animation) {
-            binding.vwMenuBg.setOnClickListener { runMenuOut() }
-            callBack.upSystemUiVisibility()
-            if (!LocalConfig.readMenuHelpVersionIsLast) {
-                callBack.showHelp()
-            }
-        }
-
-        override fun onAnimationRepeat(animation: Animation) = Unit
-    }
-    private val menuOutListener = object : Animation.AnimationListener {
-        override fun onAnimationStart(animation: Animation) {
-            isMenuOutAnimating = true
-            binding.vwMenuBg.setOnClickListener(null)
-        }
-
-        override fun onAnimationEnd(animation: Animation) {
-            this@ReadMenu.invisible()
-            binding.titleBar.invisible()
-            binding.bottomMenu.invisible()
-            canShowMenu = false
-            isMenuOutAnimating = false
-            onMenuOutEnd?.invoke()
-            callBack.upSystemUiVisibility()
-        }
-
-        override fun onAnimationRepeat(animation: Animation) = Unit
-    }
 
     init {
         initView()
@@ -167,7 +116,6 @@ class ReadMenu @JvmOverloads constructor(
         } else {
             fabNightTheme.setImageResource(R.drawable.ic_brightness)
         }
-        initAnimation()
         if (immersiveMenu) {
             val lightTextColor = ColorUtils.withAlpha(ColorUtils.lightenColor(textColor), 0.75f)
             titleBar.setTextColor(textColor)
@@ -235,6 +183,9 @@ class ReadMenu @JvmOverloads constructor(
         ivSetting.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvSetting.setTextColor(textColor)
         vwBrightnessPosAdjust.setColorFilter(ColorUtils.withAlpha(textColor, 0.72f), PorterDuff.Mode.SRC_IN)
+        tvPaperLabel.setTextColor(ColorUtils.withAlpha(textColor, 0.68f))
+        llPaperSwatches.isGone = AppConfig.isEInkMode
+        upPaperSwatches()
         llBrightness.setOnClickListener(null)
         seekBrightness.post {
             seekBrightness.progress = AppConfig.readBrightness
@@ -312,15 +263,41 @@ class ReadMenu @JvmOverloads constructor(
 
     fun runMenuIn(anim: Boolean = !AppConfig.isEInkMode) {
         callBack.onMenuShow()
+        isMenuOutAnimating = false
+        binding.titleBar.animate().cancel()
+        binding.bottomMenu.animate().cancel()
         this.visible()
         binding.titleBar.visible()
         binding.bottomMenu.visible()
+        upPaperSwatches()
+        UiStyleHelper.performLightHaptic(this)
+        onMenuInStart()
         if (anim) {
-            binding.titleBar.startAnimation(menuTopIn)
-            binding.bottomMenu.startAnimation(menuBottomIn)
+            val topSlide = -(binding.titleBar.height.takeIf { it > 0 }?.toFloat() ?: 140f)
+            val bottomSlide = (binding.bottomMenu.height.takeIf { it > 0 }?.toFloat() ?: 260f) * 0.28f
+            binding.titleBar.translationY = topSlide
+            binding.titleBar.alpha = 0f
+            binding.bottomMenu.translationY = bottomSlide
+            binding.bottomMenu.alpha = 0f
+            binding.titleBar.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(175L)
+                .setInterpolator(UiStyleHelper.easeOutInterpolator)
+                .withEndAction { onMenuInEnd() }
+                .start()
+            binding.bottomMenu.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(185L)
+                .setInterpolator(UiStyleHelper.easeOutInterpolator)
+                .start()
         } else {
-            menuInListener.onAnimationStart(menuBottomIn)
-            menuInListener.onAnimationEnd(menuBottomIn)
+            binding.titleBar.translationY = 0f
+            binding.titleBar.alpha = 1f
+            binding.bottomMenu.translationY = 0f
+            binding.bottomMenu.alpha = 1f
+            onMenuInEnd()
         }
     }
 
@@ -331,13 +308,108 @@ class ReadMenu @JvmOverloads constructor(
         callBack.onMenuHide()
         this.onMenuOutEnd = onMenuOutEnd
         if (this.isVisible) {
+            isMenuOutAnimating = true
+            binding.vwMenuBg.setOnClickListener(null)
+            binding.titleBar.animate().cancel()
+            binding.bottomMenu.animate().cancel()
             if (anim) {
-                binding.titleBar.startAnimation(menuTopOut)
-                binding.bottomMenu.startAnimation(menuBottomOut)
+                val topSlide = -(binding.titleBar.height.takeIf { it > 0 }?.toFloat() ?: 140f)
+                val bottomSlide = (binding.bottomMenu.height.takeIf { it > 0 }?.toFloat() ?: 260f) * 0.26f
+                binding.titleBar.animate()
+                    .translationY(topSlide)
+                    .alpha(0f)
+                    .setDuration(135L)
+                    .setInterpolator(UiStyleHelper.easeInInterpolator)
+                    .start()
+                binding.bottomMenu.animate()
+                    .translationY(bottomSlide)
+                    .alpha(0f)
+                    .setDuration(140L)
+                    .setInterpolator(UiStyleHelper.easeInInterpolator)
+                    .withEndAction { finishMenuOut() }
+                    .start()
             } else {
-                menuOutListener.onAnimationStart(menuBottomOut)
-                menuOutListener.onAnimationEnd(menuBottomOut)
+                finishMenuOut()
             }
+        }
+    }
+
+    private fun onMenuInStart() {
+        binding.tvSourceAction.text =
+            ReadBook.bookSource?.bookSourceName ?: context.getString(R.string.book_source)
+        binding.tvSourceAction.isGone = ReadBook.isLocalBook
+        callBack.upSystemUiVisibility()
+        binding.llBrightness.visible(showBrightnessView)
+    }
+
+    private fun onMenuInEnd() {
+        binding.vwMenuBg.setOnClickListener { runMenuOut() }
+        callBack.upSystemUiVisibility()
+        if (!LocalConfig.readMenuHelpVersionIsLast) {
+            callBack.showHelp()
+        }
+    }
+
+    private fun finishMenuOut() {
+        this@ReadMenu.invisible()
+        binding.titleBar.invisible()
+        binding.bottomMenu.invisible()
+        binding.titleBar.translationY = 0f
+        binding.titleBar.alpha = 1f
+        binding.bottomMenu.translationY = 0f
+        binding.bottomMenu.alpha = 1f
+        canShowMenu = false
+        isMenuOutAnimating = false
+        onMenuOutEnd?.invoke()
+        callBack.upSystemUiVisibility()
+    }
+
+    private fun upPaperSwatches() = binding.run {
+        if (AppConfig.isEInkMode) return@run
+        val isNight = AppConfig.isNightTheme
+        val curBg = ReadBookConfig.durConfig.curBgStr().uppercase()
+        val accent = context.accentColor
+        val ringBorder = UiStyleHelper.hairlineColor(bgColor)
+        dotPaperWarm.background = UiStyleHelper.createColorDotDrawable(
+            Color.parseColor("#F6F3EC"),
+            !isNight && curBg == "#F6F3EC",
+            accent,
+            ringBorder
+        )
+        dotPaperWhite.background = UiStyleHelper.createColorDotDrawable(
+            Color.parseColor("#FFFFFF"),
+            !isNight && curBg == "#FFFFFF",
+            accent,
+            ringBorder
+        )
+        dotPaperParchment.background = UiStyleHelper.createColorDotDrawable(
+            Color.parseColor("#EFE5CF"),
+            !isNight && curBg == "#EFE5CF",
+            accent,
+            ringBorder
+        )
+        dotPaperNight.background = UiStyleHelper.createColorDotDrawable(
+            Color.parseColor("#141416"),
+            isNight,
+            accent,
+            ringBorder
+        )
+    }
+
+    private fun applyQuickPaperPreset(bgHex: String, textHex: String, night: Boolean) {
+        UiStyleHelper.performLightHaptic(this)
+        val needToggleNight = AppConfig.isNightTheme != night
+        if (needToggleNight) {
+            AppConfig.isNightTheme = night
+        }
+        ReadBookConfig.durConfig.setCurBg(0, bgHex)
+        ReadBookConfig.durConfig.setCurTextColor(Color.parseColor(textHex))
+        ReadBookConfig.save()
+        if (needToggleNight) {
+            ThemeConfig.applyDayNight(context)
+        } else {
+            postEvent(EventBus.UP_CONFIG, arrayListOf(1, 2, 5))
+            upPaperSwatches()
         }
     }
 
@@ -411,7 +483,7 @@ class ReadMenu @JvmOverloads constructor(
                 if (fromUser) {
                     if (brightnessAuto()) {
                         context.putPrefBoolean("brightnessAuto", false)
-                        binding.ivBrightnessAuto.setColorFilter(context.buttonDisabledColor)
+                        binding.ivBrightnessAuto.setColorFilter(ColorUtils.withAlpha(textColor, 0.45f))
                         binding.seekBrightness.alpha = 1.0f
                     }
                     setScreenBrightness(progress.toFloat())
@@ -475,8 +547,23 @@ class ReadMenu @JvmOverloads constructor(
         //替换
         fabReplaceRule.setOnClickListener { callBack.openReplaceRule() }
 
+        //快捷纸色预设圆点
+        dotPaperWarm.setOnClickListener {
+            applyQuickPaperPreset("#F6F3EC", "#1F1D1A", night = false)
+        }
+        dotPaperWhite.setOnClickListener {
+            applyQuickPaperPreset("#FFFFFF", "#1A1A1A", night = false)
+        }
+        dotPaperParchment.setOnClickListener {
+            applyQuickPaperPreset("#EFE5CF", "#352B1E", night = false)
+        }
+        dotPaperNight.setOnClickListener {
+            applyQuickPaperPreset("#0F0F11", "#C8C4BC", night = true)
+        }
+
         //夜间模式
         fabNightTheme.setOnClickListener {
+            UiStyleHelper.performLightHaptic(it)
             AppConfig.isNightTheme = !AppConfig.isNightTheme
             ThemeConfig.applyDayNight(context)
         }
@@ -518,11 +605,6 @@ class ReadMenu @JvmOverloads constructor(
                 callBack.showMoreSetting()
             }
         }
-    }
-
-    private fun initAnimation() {
-        menuTopIn.setAnimationListener(menuInListener)
-        menuTopOut.setAnimationListener(menuOutListener)
     }
 
     fun upBookView() {
