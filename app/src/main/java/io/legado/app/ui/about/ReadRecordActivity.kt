@@ -18,8 +18,12 @@ import io.legado.app.databinding.ItemReadRecordBinding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.lib.dialogs.alert
+import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.ui.book.search.SearchActivity
+import io.legado.app.ui.widget.recycler.InsetCardListDecoration
 import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.applyTint
 import io.legado.app.utils.cnCompare
@@ -97,18 +101,34 @@ class ReadRecordActivity : BaseActivity<ActivityReadRecordBinding>() {
 
     private fun initView() {
         initSearchView()
+        val cardSurface = UiStyleHelper.cardSurfaceColor(backgroundColor)
+        binding.cardSummary.background = UiStyleHelper.createRoundedCardDrawable(
+            cardSurface,
+            if (AppConfig.isEInkMode) 8f else 15f,
+            withStroke = true
+        )
+        if (!AppConfig.isEInkMode) {
+            binding.tvReadingTime.setTextColor(accentColor)
+        }
+        binding.tvRemove.background = UiStyleHelper.createRoundedCardDrawable(
+            UiStyleHelper.tonalSurfaceColor(cardSurface),
+            16f,
+            withStroke = AppConfig.isEInkMode
+        )
         binding.tvBookName.setText(R.string.all_read_time)
         binding.tvRemove.setOnClickListener {
             alert(R.string.delete, R.string.sure_del) {
                 yesButton {
                     appDb.readRecordDao.clear()
+                    initAllTime()
                     initData()
                 }
                 noButton()
             }
         }
+        binding.recyclerView.addItemDecoration(InsetCardListDecoration(this))
         binding.recyclerView.adapter = adapter
-        binding.recyclerView.applyNavigationBarPadding()
+        binding.recyclerView.applyNavigationBarPadding(withInitialPadding = true)
     }
 
     private fun initSearchView() {

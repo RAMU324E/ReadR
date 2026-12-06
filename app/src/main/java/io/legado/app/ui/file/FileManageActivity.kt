@@ -19,9 +19,11 @@ import io.legado.app.constant.AppConst
 import io.legado.app.databinding.ActivityFileManageBinding
 import io.legado.app.databinding.ItemFileBinding
 import io.legado.app.databinding.ItemPathPickerBinding
+import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.ui.file.utils.FilePickerIcon
-import io.legado.app.ui.widget.recycler.VerticalDivider
+import io.legado.app.ui.widget.recycler.InsetCardListDecoration
 import io.legado.app.utils.ConvertUtils
 import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.applyTint
@@ -52,12 +54,15 @@ class FileManageActivity : VMBaseActivity<ActivityFileManageBinding, FileManageV
     }
 
     private fun initView() {
+        val barBg = UiStyleHelper.tonalSurfaceColor(backgroundColor)
+        binding.rvPath.setBackgroundColor(barBg)
+        binding.vwPathDivider.setBackgroundColor(UiStyleHelper.hairlineColor(barBg))
         binding.rvPath.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
         binding.rvPath.adapter = pathAdapter
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
-        binding.recyclerView.addItemDecoration(VerticalDivider(this))
+        binding.recyclerView.addItemDecoration(InsetCardListDecoration(this))
         binding.recyclerView.adapter = fileAdapter
-        binding.recyclerView.applyNavigationBarPadding()
+        binding.recyclerView.applyNavigationBarPadding(withInitialPadding = true)
         onBackPressedDispatcher.addCallback(this) {
             if (viewModel.lastDir != viewModel.rootDoc) {
                 gotoLastDir()

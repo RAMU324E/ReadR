@@ -5,30 +5,36 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
-    android:paddingLeft="10dp"
-    android:paddingRight="10dp">
+    android:paddingStart="16dp"
+    android:paddingTop="13dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="13dp">
 
     <TextView
         android:id="@+id/tv_book_name"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:padding="6dp"
-        android:textColor="@color/primaryText"
+        android:layout_marginEnd="10dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
         android:singleLine="true"
+        android:textColor="@color/primaryText"
+        android:textSize="15sp"
         app:layout_constraintLeft_toLeftOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintRight_toLeftOf="@+id/tv_remove"
-        tools:text="name"
-        tools:ignore="RtlHardcoded" />
+        app:layout_constraintTop_toTopOf="parent"
+        tools:ignore="RtlHardcoded"
+        tools:text="Book Name" />
 
     <TextView
         android:id="@+id/tv_reading_time_tag"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:padding="6dp"
+        android:layout_marginTop="6dp"
         android:singleLine="true"
         android:text="@string/reading_time_tag"
         android:textColor="@color/secondaryText"
+        android:textSize="12sp"
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintTop_toBottomOf="@id/tv_book_name" />
 
@@ -36,22 +42,26 @@
         android:id="@+id/tv_reading_time"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:padding="6dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="10dp"
         android:singleLine="true"
         android:textColor="@color/secondaryText"
+        android:textSize="12sp"
         app:layout_constraintLeft_toRightOf="@+id/tv_reading_time_tag"
-        app:layout_constraintTop_toBottomOf="@id/tv_book_name"
         app:layout_constraintRight_toLeftOf="@+id/tv_remove"
-        tools:text="readingTime" />
+        app:layout_constraintTop_toBottomOf="@id/tv_book_name"
+        tools:text="3小时 20分钟" />
 
     <TextView
         android:id="@+id/tv_last_read_time_tag"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:padding="6dp"
+        android:layout_marginTop="3dp"
         android:singleLine="true"
         android:text="@string/last_read_time_tag"
         android:textColor="@color/secondaryText"
+        android:textSize="12sp"
         app:layout_constraintLeft_toLeftOf="parent"
         app:layout_constraintTop_toBottomOf="@id/tv_reading_time_tag" />
 
@@ -59,24 +69,30 @@
         android:id="@+id/tv_last_read_time"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:padding="6dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="3dp"
+        android:layout_marginEnd="10dp"
         android:singleLine="true"
         android:textColor="@color/secondaryText"
+        android:textSize="12sp"
         app:layout_constraintLeft_toRightOf="@+id/tv_last_read_time_tag"
-        app:layout_constraintTop_toBottomOf="@id/tv_reading_time_tag"
         app:layout_constraintRight_toLeftOf="@+id/tv_remove"
-        tools:text="readingTime" />
+        app:layout_constraintTop_toBottomOf="@id/tv_reading_time_tag"
+        tools:text="2026-12-06 22:00" />
 
     <TextView
         android:id="@+id/tv_remove"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:padding="6dp"
+        android:layout_height="30dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:gravity="center"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
         android:text="@string/clear"
-        android:textColor="@color/primaryText"
-        android:background="?attr/selectableItemBackground"
+        android:textColor="@color/secondaryText"
+        android:textSize="12.5sp"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintRight_toRightOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toBottomOf="parent" />
+        app:layout_constraintTop_toTopOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
