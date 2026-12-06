@@ -1,15 +1,15 @@
 <div align="center">
-  <img src="docs/images/icon_read_r.png" width="112" alt="阅读R 图标" />
-  <h1>阅读R</h1>
-  <p>基于 <a href="https://github.com/gedoor/legado">gedoor/legado</a> 的本地阅读与在线 TTS 增强版</p>
+  <img src="docs/images/icon_read_r.png" width="112" alt="ReadR 图标" />
+  <h1>ReadR</h1>
+  <p>极简纸感 Android 本地电子书阅读器 · 专注 EPUB 振假名排版、本地 TXT 分章与自定义在线 TTS</p>
   <p>
-    <a href="https://github.com/RAMU324E/legado-r/releases/latest">
-      <img src="https://img.shields.io/github/v/release/RAMU324E/legado-r?style=flat-square&color=A84432&label=Release" alt="Latest Release" />
+    <a href="https://github.com/RAMU324E/ReadR/releases/latest">
+      <img src="https://img.shields.io/github/v/release/RAMU324E/ReadR?style=flat-square&color=A84432&label=Release" alt="Latest Release" />
     </a>
     <img src="https://img.shields.io/badge/Android-5.0%2B-34A853?style=flat-square" alt="Android 5.0+" />
     <img src="https://img.shields.io/badge/Kotlin-JVM-7F52FF?style=flat-square" alt="Kotlin" />
     <a href="LICENSE">
-      <img src="https://img.shields.io/github/license/RAMU324E/legado-r?style=flat-square&color=555555" alt="License" />
+      <img src="https://img.shields.io/github/license/RAMU324E/ReadR?style=flat-square&color=555555" alt="License" />
     </a>
   </p>
 </div>
@@ -91,9 +91,9 @@ audio/mpeg
 
 ## 下载
 
-- 最新安装包请前往右侧 [Releases](https://github.com/RAMU324E/legado-r/releases/latest) 页面下载。
+- 最新安装包请前往右侧 [Releases](https://github.com/RAMU324E/ReadR/releases/latest) 页面下载。
 
 ## 免责声明
 
-- 本项目仅供本地阅读器相关的 UI 设计与技术学习交流，请勿用于任何违法犯罪行为。
-- 由使用者造成的任何违法犯罪活动均与作者无关，请于下载后 24 小时内删除。
+- ReadR 仅为本地电子书阅读与语音朗读工具，不内置、不存储也不提供任何书籍内容或第三方书源。
+- 本项目仅供本地阅读器相关的 UI 设计与技术学习交流，请仅用于阅读合法持有的本地文档与公版书籍，切勿用于任何侵权或违法行为。
