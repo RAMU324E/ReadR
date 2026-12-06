@@ -16,8 +16,8 @@ plugins {
 apply from: 'download.gradle'
 
 def name = "阅读R"
-def version = "3.26.042001"
-def fixedVersionCode = 10001
+def version = "3.26.120608"
+def fixedVersionCode = 10009
 
 android {
     compileSdk = compile_sdk_version
@@ -141,6 +141,9 @@ android {
     }
     lint {
         checkDependencies = true
+    }
+    testOptions {
+        unitTests.returnDefaultValues = true
     }
     tasks.withType(JavaCompile).tap {
         configureEach {

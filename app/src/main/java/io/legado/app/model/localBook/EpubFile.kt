@@ -123,10 +123,15 @@ class EpubFile(var book: Book) {
     }
 
     private fun getContent(chapter: BookChapter): String? {
+        if (chapter.isVolume && chapter.url.startsWith("skip:")) {
+            return ""
+        }
         /*获取当前章节文本*/
         val contents = epubBookContents ?: return null
         val nextChapterFirstResourceHref = chapter.getVariable("nextUrl").substringBeforeLast("#")
         val currentChapterFirstResourceHref = chapter.url.substringBeforeLast("#")
+        val splitStart = chapter.getVariable("splitStart").toIntOrNull()
+        val splitEnd = chapter.getVariable("splitEnd").toIntOrNull()
         val isLastChapter = nextChapterFirstResourceHref.isBlank()
         val startFragmentId = chapter.startFragmentId
         val endFragmentId = chapter.endFragmentId
@@ -139,12 +144,17 @@ class EpubFile(var book: Book) {
             if (!findChapterFirstSource) {
                 if (currentChapterFirstResourceHref != res.href) continue
                 findChapterFirstSource = true
-                // 第一个xhtml文件
+                // 第一个xhtml文件：仅当下一章仍在同一文件内时才传入 endFragmentId
+                val firstEndFragmentId = if (!isLastChapter && res.href == nextChapterFirstResourceHref) {
+                    endFragmentId
+                } else {
+                    null
+                }
                 elements.add(
-                    getBody(res, startFragmentId, endFragmentId)
+                    getBody(res, startFragmentId, firstEndFragmentId, splitStart, splitEnd)
                 )
-                // 不是最后章节 且 已经遍历到下一章节的内容时停止
-                if (!isLastChapter && res.href == nextChapterFirstResourceHref) break
+                // 二次拆章仅读取当前单个资源，或者已经遍历到下一章节的内容时停止
+                if (splitStart != null || (!isLastChapter && res.href == nextChapterFirstResourceHref)) break
                 continue
             }
             if (nextChapterFirstResourceHref != res.href) {
@@ -178,69 +188,49 @@ class EpubFile(var book: Book) {
             elements.select("rp, rt").remove()
         } else {
             elements.select("ruby").forEach { rubyElement ->
-                val ruby = rubyElement.select("rt").joinToString("") { it.text() }.trim()
-                if (ruby.isBlank()) {
+                if (rubyElement.parent() == null) {
                     return@forEach
                 }
-                val base = rubyElement.clone().apply {
-                    select("rt, rp").remove()
-                }.text()
-                rubyElement.replaceWith(TextNode(RubyText.encode(base, ruby)))
+                val encoded = EpubDomHelper.encodeRubyElement(rubyElement)
+                if (encoded.isNotEmpty()) {
+                    rubyElement.replaceWith(TextNode(encoded))
+                }
             }
         }
         val html = elements.outerHtml()
-        return HtmlFormatter.formatKeepImg(html)
+        return EpubDomHelper.unescapeTextKeepingImgTags(HtmlFormatter.formatKeepImg(html))
     }
 
-    private fun getBody(res: Resource, startFragmentId: String?, endFragmentId: String?): Element {
+    private fun getBody(
+        res: Resource,
+        startFragmentId: String?,
+        endFragmentId: String?,
+        splitStart: Int? = null,
+        splitEnd: Int? = null,
+    ): Element {
+        // Jsoup可能会修复不规范的xhtml文件 解析处理后再获取
+        var bodyElement = Jsoup.parse(String(res.data, mCharset)).body()
+        bodyElement.select("script, style").remove()
+
         /**
-         * <image width="1038" height="670" xlink:href="..."/>
-         * ...titlepage.xhtml
-         * 大多数epub文件的封面页都会带有cover，可以一定程度上解决封面读取问题
+         * 仅在确认为封面/扉页且正文无大段文字时替换为 cover.jpeg，
+         * 避免路径中恰好包含 cover（如 discovery.xhtml）的正文章节被误替换。
          */
-        if (res.href.contains("titlepage.xhtml") ||
-            res.href.contains("cover")
+        if (startFragmentId.isNullOrBlank()
+            && endFragmentId.isNullOrBlank()
+            && splitStart == null
+            && epubBook?.coverImage != null
+            && EpubDomHelper.isCoverPage(res.href, bodyElement)
         ) {
             return Jsoup.parseBodyFragment("<img src=\"cover.jpeg\" />")
         }
 
-        // Jsoup可能会修复不规范的xhtml文件 解析处理后再获取
-        var bodyElement = Jsoup.parse(String(res.data, mCharset)).body()
-        bodyElement.children().run {
-            select("script").remove()
-            select("style").remove()
+        bodyElement = if (splitStart != null && splitEnd != null) {
+            EpubDomHelper.extractBlockIndexRange(bodyElement, splitStart, splitEnd)
+        } else {
+            EpubDomHelper.extractBodyRange(bodyElement, startFragmentId, endFragmentId)
         }
-        // 获取body对应的文本
-        var bodyString = bodyElement.outerHtml()
-        val originBodyString = bodyString
-        /**
-         * 某些xhtml文件 章节标题和内容不在一个节点或者不是兄弟节点
-         * <div>
-         *    <a class="mulu1>目录1</a>
-         * </div>
-         * <p>....</p>
-         * <div>
-         *    <a class="mulu2>目录2</a>
-         * </div>
-         * <p>....</p>
-         * 先找到FragmentId对应的Element 然后直接截取之间的html
-         */
-        if (!startFragmentId.isNullOrBlank()) {
-            bodyElement.getElementById(startFragmentId)?.outerHtml()?.let {
-                val tagStart = it.substringBefore("\n")
-                bodyString = tagStart + bodyString.substringAfter(tagStart)
-            }
-        }
-        if (!endFragmentId.isNullOrBlank() && endFragmentId != startFragmentId) {
-            bodyElement.getElementById(endFragmentId)?.outerHtml()?.let {
-                val tagStart = it.substringBefore("\n")
-                bodyString = bodyString.substringBefore(tagStart)
-            }
-        }
-        //截取过再重新解析
-        if (bodyString != originBodyString) {
-            bodyElement = Jsoup.parse(bodyString).body()
-        }
+
         /*选择去除正文中的H标签，部分书籍标题与阅读标题重复待优化*/
         val tag = Book.hTag
         if (book.getDelTag(tag)) {
@@ -250,13 +240,22 @@ class EpubFile(var book: Book) {
             }
         }
         bodyElement.select("image").forEach {
+            val imgHref = it.attr("xlink:href").ifBlank { it.attr("href") }
             it.tagName("img", Parser.NamespaceHtml)
-            it.attr("src", it.attr("xlink:href"))
+            if (imgHref.isNotBlank()) {
+                it.attr("src", imgHref)
+            }
         }
         bodyElement.select("img").forEach {
-            val src = it.attr("src").trim().encodeURI()
-            val href = res.href.encodeURI()
-            val resolvedHref = URLDecoder.decode(URI(href).resolve(src).toString(), "UTF-8")
+            val rawSrc = it.attr("src").trim()
+            if (rawSrc.isEmpty() || rawSrc.startsWith("data:", ignoreCase = true)) {
+                return@forEach
+            }
+            val resolvedHref = kotlin.runCatching {
+                val src = rawSrc.encodeURI()
+                val href = res.href.encodeURI()
+                URLDecoder.decode(URI(href).resolve(src).toString(), "UTF-8")
+            }.getOrDefault(rawSrc)
             it.attr("src", resolvedHref)
         }
         return bodyElement
@@ -358,26 +357,145 @@ class EpubFile(var book: Book) {
                     i++
                 }
             } else {
+                lastContentChapter = null
                 parseFirstPage(chapterList, refs)
                 parseMenu(chapterList, refs, 0)
-                for (i in chapterList.indices) {
-                    chapterList[i].index = i
-                }
+                deduplicateSameUrlVolumeHeaders(chapterList)
+            }
+            if (book.getSplitLongChapter()) {
+                expandOversizedSingleResourceChapters(chapterList)
+            }
+            for (i in chapterList.indices) {
+                chapterList[i].index = i
             }
         }
         return chapterList
     }
 
+    /**
+     * 兼容平级或多层卷标题与首话指向同一 xhtml 的 EPUB（避免 LocalBook LinkedHashSet 因 url 重复吞掉第一话）。
+     */
+    private fun deduplicateSameUrlVolumeHeaders(chapterList: ArrayList<BookChapter>) {
+        if (chapterList.size < 2) return
+        var changed = false
+        for (i in 0 until chapterList.lastIndex) {
+            val cur = chapterList[i]
+            val next = chapterList[i + 1]
+            if (!cur.url.startsWith("skip:") && !next.url.startsWith("skip:") && cur.url == next.url) {
+                cur.isVolume = true
+                cur.url = "skip:vol:$i:${cur.url}"
+                cur.startFragmentId = null
+                cur.endFragmentId = null
+                cur.putVariable("nextUrl", "")
+                changed = true
+            }
+        }
+        if (changed) {
+            var prevContent: BookChapter? = null
+            for (ch in chapterList) {
+                if (ch.isVolume && ch.url.startsWith("skip:")) continue
+                prevContent?.endFragmentId = ch.startFragmentId
+                prevContent?.putVariable("nextUrl", ch.url)
+                prevContent = ch
+            }
+            prevContent?.endFragmentId = null
+            prevContent?.putVariable("nextUrl", "")
+        }
+    }
+
+    /**
+     * 对超大单 XHTML 章节（如无细目录的合并 EPUB）按正文标题做二次拆章兜底。
+     */
+    private fun expandOversizedSingleResourceChapters(chapterList: ArrayList<BookChapter>) {
+        val contents = epubBookContents ?: return
+        if (chapterList.isEmpty()) return
+
+        val hrefCounts = HashMap<String, Int>()
+        val spineIndexByHref = HashMap<String, Int>(contents.size)
+        contents.forEachIndexed { idx, res -> spineIndexByHref[res.href] = idx }
+        for (ch in chapterList) {
+            if (ch.isVolume && ch.url.startsWith("skip:")) continue
+            val href = ch.url.substringBeforeLast("#")
+            hrefCounts[href] = (hrefCounts[href] ?: 0) + 1
+        }
+
+        val expanded = ArrayList<BookChapter>(chapterList.size)
+        var changed = false
+        for (ch in chapterList) {
+            if (ch.isVolume
+                || !ch.startFragmentId.isNullOrBlank()
+                || !ch.endFragmentId.isNullOrBlank()
+            ) {
+                expanded.add(ch)
+                continue
+            }
+            val href = ch.url.substringBeforeLast("#")
+            val nextUrl = ch.getVariable("nextUrl")
+            val nextHref = nextUrl.substringBeforeLast("#")
+            val spineIdx = spineIndexByHref[href]
+            val nextSpineIdx = if (nextHref.isNotBlank()) spineIndexByHref[nextHref] else contents.size
+            val spansSingleSpineResource = spineIdx != null && nextSpineIdx != null && (nextSpineIdx - spineIdx) == 1
+            if (hrefCounts[href] != 1 || !spansSingleSpineResource) {
+                expanded.add(ch)
+                continue
+            }
+            val res = contents[spineIdx]
+            if (res.data.size < 45_000) {
+                expanded.add(ch)
+                continue
+            }
+            val body = kotlin.runCatching {
+                Jsoup.parse(String(res.data, mCharset)).body().apply {
+                    select("script, style").remove()
+                }
+            }.getOrNull()
+            val subChapters = body?.let { EpubDomHelper.detectOversizedSubChapters(it) }.orEmpty()
+            if (subChapters.size < 2) {
+                expanded.add(ch)
+                continue
+            }
+            changed = true
+            subChapters.forEachIndexed { subIdx, sub ->
+                val subChapter = BookChapter()
+                subChapter.bookUrl = book.bookUrl
+                subChapter.title = sub.title
+                subChapter.url = "$href#__split_$subIdx"
+                subChapter.putVariable("splitStart", sub.startBlockIndex.toString())
+                subChapter.putVariable("splitEnd", sub.endBlockIndex.toString())
+                if (subIdx == subChapters.lastIndex && nextUrl.isNotBlank()) {
+                    subChapter.putVariable("nextUrl", nextUrl)
+                } else if (subIdx < subChapters.lastIndex) {
+                    subChapter.putVariable("nextUrl", "$href#__split_${subIdx + 1}")
+                }
+                expanded.add(subChapter)
+            }
+        }
+        if (changed) {
+            chapterList.clear()
+            chapterList.addAll(expanded)
+        }
+    }
+
     /*获取书籍起始页内容。部分书籍第一章之前存在封面，引言，扉页等内容*/
     /*tile获取不同书籍风格杂乱，格式化处理待优化*/
     private var durIndex = 0
+    private var lastContentChapter: BookChapter? = null
+
+    private fun findFirstResourceRef(refs: List<TOCReference>?): TOCReference? {
+        refs?.forEach { ref ->
+            if (ref.resource != null) return ref
+            findFirstResourceRef(ref.children)?.let { return it }
+        }
+        return null
+    }
+
     private fun parseFirstPage(
         chapterList: ArrayList<BookChapter>,
         refs: List<TOCReference>?
     ) {
         val contents = epubBook?.contents
         if (epubBook == null || contents == null || refs == null) return
-        val firstRef = refs.firstOrNull { it.resource != null } ?: return
+        val firstRef = findFirstResourceRef(refs) ?: return
         var i = 0
         durIndex = 0
         while (i < contents.size) {
@@ -393,14 +511,14 @@ class EpubFile(var book: Book) {
              */
             if (firstRef.completeHref.substringBeforeLast("#") == content.href) break
             val chapter = BookChapter()
-            var title = content.title
+            var title = EpubDomHelper.cleanTocTitle(content.title)
             if (TextUtils.isEmpty(title)) {
                 val elements = Jsoup.parse(
                     String(epubBook!!.resources.getByHref(content.href).data, mCharset)
                 ).getElementsByTag("title")
                 title =
                     if (elements.isNotEmpty() && elements[0].text().isNotBlank())
-                        elements[0].text()
+                        EpubDomHelper.cleanTocTitle(elements[0].text())
                     else
                         "--卷首--"
             }
@@ -411,9 +529,10 @@ class EpubFile(var book: Book) {
                 if (content.href.substringAfter("#") == content.href) null
                 else content.href.substringAfter("#")
 
-            chapterList.lastOrNull()?.endFragmentId = chapter.startFragmentId
-            chapterList.lastOrNull()?.putVariable("nextUrl", chapter.url)
+            lastContentChapter?.endFragmentId = chapter.startFragmentId
+            lastContentChapter?.putVariable("nextUrl", chapter.url)
             chapterList.add(chapter)
+            lastContentChapter = chapter
             durIndex++
             i++
         }
@@ -425,19 +544,47 @@ class EpubFile(var book: Book) {
         level: Int
     ) {
         refs?.forEach { ref ->
+            val hasChildren = !ref.children.isNullOrEmpty()
+            val cleanTitle = EpubDomHelper.cleanTocTitle(ref.title)
             if (ref.resource != null) {
-                val chapter = BookChapter()
-                chapter.bookUrl = book.bookUrl
-                chapter.title = ref.title
-                chapter.url = ref.completeHref
-                chapter.startFragmentId = ref.fragmentId
-                chapterList.lastOrNull()?.endFragmentId = chapter.startFragmentId
-                chapterList.lastOrNull()?.putVariable("nextUrl", chapter.url)
-                chapterList.add(chapter)
+                val firstChildHref = if (hasChildren) {
+                    findFirstResourceRef(ref.children)?.completeHref
+                } else {
+                    null
+                }
+                if (hasChildren && firstChildHref == ref.completeHref) {
+                    // 卷名与首个子章节指向同一位置，仅作为卷标题展示，不重复正文内容
+                    val volumeChapter = BookChapter()
+                    volumeChapter.bookUrl = book.bookUrl
+                    volumeChapter.title = cleanTitle.ifEmpty { ref.title.orEmpty() }
+                    volumeChapter.url = "skip:vol:$durIndex:${ref.completeHref}"
+                    volumeChapter.isVolume = true
+                    chapterList.add(volumeChapter)
+                    durIndex++
+                } else {
+                    val chapter = BookChapter()
+                    chapter.bookUrl = book.bookUrl
+                    chapter.title = cleanTitle.ifEmpty { ref.title.orEmpty() }
+                    chapter.url = ref.completeHref
+                    chapter.startFragmentId = ref.fragmentId
+                    chapter.isVolume = hasChildren
+                    lastContentChapter?.endFragmentId = chapter.startFragmentId
+                    lastContentChapter?.putVariable("nextUrl", chapter.url)
+                    chapterList.add(chapter)
+                    lastContentChapter = chapter
+                    durIndex++
+                }
+            } else if (hasChildren && cleanTitle.isNotEmpty()) {
+                // 无链接的纯卷标题节点，单独建卷章，避免误改上一章的 isVolume
+                val volumeChapter = BookChapter()
+                volumeChapter.bookUrl = book.bookUrl
+                volumeChapter.title = cleanTitle
+                volumeChapter.url = "skip:vol:$durIndex"
+                volumeChapter.isVolume = true
+                chapterList.add(volumeChapter)
                 durIndex++
             }
-            if (ref.children != null && ref.children.isNotEmpty()) {
-                chapterList.lastOrNull()?.isVolume = true
+            if (hasChildren) {
                 parseMenu(chapterList, ref.children, level + 1)
             }
         }

@@ -30,6 +30,12 @@ object DefaultData {
                 if (LocalConfig.needUpTxtTocRule) {
                     importDefaultTocRules()
                 }
+                if (LocalConfig.needUpLocalBookToc) {
+                    val (ok, fail) = io.legado.app.model.localBook.LocalBook.refreshAllLocalBookToc()
+                    io.legado.app.constant.AppLog.put(
+                        "升级后自动刷新本地书籍目录完成：成功 $ok 本，跳过/失败 $fail 本"
+                    )
+                }
                 if (LocalConfig.needUpRssSources) {
                     importDefaultRssSources()
                 }

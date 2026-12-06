@@ -975,8 +975,9 @@ object ChapterProvider {
     }
 
     private fun createRubyPaint(basePaint: TextPaint): TextPaint {
+        val scale = AppConfig.rubyFontScale / 100f
         return TextPaint(basePaint).apply {
-            textSize = basePaint.textSize * 0.45f
+            textSize = basePaint.textSize * scale
             textAlign = Paint.Align.LEFT
             if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q && AppConfig.optimizeRender) {
                 isLinearText = true

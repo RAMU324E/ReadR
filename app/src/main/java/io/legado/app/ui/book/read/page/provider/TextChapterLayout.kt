@@ -247,16 +247,24 @@ class TextChapterLayout(
                 //图片样式为文字嵌入类型
                 var text = content.replace(ChapterProvider.srcReplaceChar, "▣")
                 val srcList = LinkedList<String>()
+                val replacements = arrayListOf<Triple<Int, Int, Int>>()
                 sb.setLength(0)
                 val matcher = AppPattern.imgPattern.matcher(text)
                 while (matcher.find()) {
                     matcher.group(1)?.let { src ->
                         srcList.add(src)
+                        replacements.add(
+                            Triple(matcher.start(), matcher.end(), ChapterProvider.srcReplaceChar.length)
+                        )
                         matcher.appendReplacement(sb, ChapterProvider.srcReplaceChar)
                     }
                 }
                 matcher.appendTail(sb)
                 text = sb.toString()
+                val remappedRuby = RubyLayoutHelper.remapSpansAfterReplacements(
+                    paragraphRuby,
+                    replacements
+                )
                 setTypeText(
                     book,
                     text,
@@ -265,7 +273,7 @@ class TextChapterLayout(
                     contentPaintFontMetrics,
                     imageStyle,
                     srcList = srcList,
-                    rubySpans = paragraphRuby
+                    rubySpans = remappedRuby
                 )
             } else {
                 if (isSingleImageStyle && isSetTypedImage) {
@@ -277,8 +285,14 @@ class TextChapterLayout(
                     val matcher = AppPattern.imgPattern.matcher(content)
                     while (matcher.find()) {
                         currentCoroutineContext().ensureActive()
-                        val text = content.substring(start, matcher.start())
+                        val sliceEnd = matcher.start()
+                        val text = content.substring(start, sliceEnd)
                         if (text.isNotBlank()) {
+                            val sliceRuby = RubyLayoutHelper.sliceParagraphSpans(
+                                paragraphRuby,
+                                start,
+                                sliceEnd
+                            )
                             setTypeText(
                                 book,
                                 text,
@@ -287,7 +301,7 @@ class TextChapterLayout(
                                 contentPaintFontMetrics,
                                 imageStyle,
                                 isFirstLine = start == 0,
-                                rubySpans = paragraphRuby
+                                rubySpans = sliceRuby
                             )
                         }
                         setTypeImage(
@@ -307,6 +321,11 @@ class TextChapterLayout(
                     }
                     val text = content.substring(start, content.length)
                     if (text.isNotBlank()) {
+                        val sliceRuby = if (start == 0) {
+                            paragraphRuby
+                        } else {
+                            RubyLayoutHelper.sliceParagraphSpans(paragraphRuby, start, content.length)
+                        }
                         setTypeText(
                             book,
                             if (AppConfig.enableReview) text + ChapterProvider.reviewChar else text,
@@ -315,7 +334,7 @@ class TextChapterLayout(
                             contentPaintFontMetrics,
                             imageStyle,
                             isFirstLine = start == 0,
-                            rubySpans = paragraphRuby
+                            rubySpans = sliceRuby
                         )
                     }
                 }
@@ -767,7 +786,7 @@ class TextChapterLayout(
         lineEnd: Int,
         isTitle: Boolean
     ): Float {
-        if (rubySpans.none { it.start >= lineStart && it.end <= lineEnd }) {
+        if (RubyLayoutHelper.sliceLineSpans(rubySpans, lineStart, lineEnd).isEmpty()) {
             return 0f
         }
         return ChapterProvider.getRubyPadding(isTitle)
@@ -779,22 +798,20 @@ class TextChapterLayout(
         lineStart: Int,
         lineEnd: Int
     ) {
-        if (rubySpans.isEmpty()) {
+        val lineSpans = RubyLayoutHelper.sliceLineSpans(rubySpans, lineStart, lineEnd)
+        if (lineSpans.isEmpty()) {
             return
         }
-        val textColumns = textLine.columns.filterIsInstance<TextColumn>()
-        if (textColumns.isEmpty()) {
+        val positionalColumns = textLine.columns
+        if (positionalColumns.isEmpty()) {
             return
         }
-        rubySpans.forEach { span ->
-            if (span.start < lineStart || span.end > lineEnd) {
-                return@forEach
-            }
+        lineSpans.forEach { span ->
             val relativeStart = span.start - lineStart
             val relativeEnd = span.end - lineStart
-            val startColumn = findTextColumnByOffset(textColumns, relativeStart, false)
+            val startColumn = findPositionalColumnByOffset(positionalColumns, relativeStart, false)
                 ?: return@forEach
-            val endColumn = findTextColumnByOffset(textColumns, relativeEnd, true)
+            val endColumn = findPositionalColumnByOffset(positionalColumns, relativeEnd, true)
                 ?: return@forEach
             if (endColumn.end <= startColumn.start) {
                 return@forEach
@@ -803,7 +820,7 @@ class TextChapterLayout(
                 textLine.rubyTopPadding,
                 ChapterProvider.getRubyPadding(textLine.isTitle)
             )
-            textLine.addColumn(
+            textLine.addRubyColumn(
                 RubyColumn(
                     start = startColumn.start,
                     end = endColumn.end,
@@ -907,14 +924,20 @@ class TextChapterLayout(
         return code == 8203 || code == 8204 || code == 8205 || code == 8288
     }
 
-    private fun findTextColumnByOffset(
-        columns: List<TextColumn>,
+    private fun findPositionalColumnByOffset(
+        columns: List<io.legado.app.ui.book.read.page.entities.column.BaseColumn>,
         offset: Int,
         usePreviousWhenBoundary: Boolean
-    ): TextColumn? {
+    ): io.legado.app.ui.book.read.page.entities.column.BaseColumn? {
         var position = 0
         columns.forEach { column ->
-            val next = position + column.charData.length
+            val charLen = when (column) {
+                is TextColumn -> column.charData.length
+                is ImageColumn -> ChapterProvider.srcReplaceChar.length
+                else -> 0
+            }
+            if (charLen <= 0) return@forEach
+            val next = position + charLen
             if (offset < next) {
                 return column
             }
@@ -937,9 +960,12 @@ class TextChapterLayout(
         if (displayLength == 0) {
             return ReadAloudLineData("", intArrayOf(0), intArrayOf(0))
         }
-        val lineRubySpans = rubySpans
-            .filter { it.start >= lineStart && it.end <= lineEnd }
-            .sortedBy { it.start }
+        val lineRubySpans = if (AppConfig.readAloudUseRuby) {
+            RubyLayoutHelper.sliceLineSpans(rubySpans, lineStart, lineEnd)
+                .sortedBy { it.start }
+        } else {
+            emptyList()
+        }
         if (lineRubySpans.isEmpty()) {
             val speakToDisplayMap = IntArray(displayLength + 1) { it }
             val displayToSpeakMap = IntArray(displayLength + 1) { it }

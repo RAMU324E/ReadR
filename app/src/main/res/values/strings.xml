@@ -1233,4 +1233,10 @@
     <string name="auto_check_new_backup_t">自动检查新备份</string>
     <string name="auto_check_new_backup_s">打开软件时检查是否有新备份，有新备份时提示是否更新</string>
     <string name="sys_image_picker">系统图片选择器</string>
+    <string name="read_aloud_use_ruby">朗读优先使用注音</string>
+    <string name="read_aloud_use_ruby_summary">日语 EPUB 朗读时优先朗读假名注音，关闭则朗读原汉字</string>
+    <string name="ruby_font_scale_title">注音字号比例</string>
+    <string name="ruby_font_scale_summary">当前：%1$s%%（默认 45%%）</string>
+    <string name="ruby_font_scale_dialog_title">注音字号比例（30%-70%）</string>
+    <string name="update_local_toc">刷新本地目录</string>
 </resources>

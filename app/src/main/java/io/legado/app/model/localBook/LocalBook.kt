@@ -27,6 +27,8 @@ import io.legado.app.help.book.getLocalUri
 import io.legado.app.help.book.getRemoteUrl
 import io.legado.app.help.book.isArchive
 import io.legado.app.help.book.isEpub
+import io.legado.app.help.book.isLocal
+import io.legado.app.help.book.isLocalTxt
 import io.legado.app.help.book.isMobi
 import io.legado.app.help.book.isPdf
 import io.legado.app.help.book.isUmd
@@ -35,6 +37,7 @@ import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.webdav.WebDav
 import io.legado.app.lib.webdav.WebDavException
+import io.legado.app.model.ReadBook
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.utils.ArchiveUtils
 import io.legado.app.utils.FileDoc
@@ -157,6 +160,82 @@ object LocalBook {
         book.totalChapterNum = list.size
         book.latestChapterTime = System.currentTimeMillis()
         return list
+    }
+
+    /**
+     * Re-parses a single local book's TOC while preserving the user's current chapter position.
+     */
+    fun refreshLocalBookToc(book: Book, resetTxtRule: Boolean = true): Boolean {
+        if (!book.isLocal) return false
+        return kotlin.runCatching {
+            val oldChapter = appDb.bookChapterDao.getChapter(book.bookUrl, book.durChapterIndex)
+            if (book.isEpub) {
+                EpubFile.clear()
+            } else if (book.isLocalTxt) {
+                if (resetTxtRule) {
+                    book.tocUrl = ""
+                }
+                TextFile.clear()
+            }
+            val chapters = getChapterList(book)
+            if (oldChapter != null) {
+                val matchedIdx = matchOldChapterIndex(book, oldChapter, chapters)
+                if (matchedIdx >= 0) {
+                    book.durChapterIndex = matchedIdx
+                    book.durChapterTitle = chapters[matchedIdx].title
+                }
+            }
+            appDb.bookChapterDao.delByBook(book.bookUrl)
+            appDb.bookChapterDao.insert(*chapters.toTypedArray())
+            appDb.bookDao.update(book)
+            ReadBook.onChapterListUpdated(book)
+            io.legado.app.utils.postEvent(io.legado.app.constant.EventBus.UP_BOOKSHELF, book.bookUrl)
+            android.util.Log.i(
+                "LocalBookTocRefresh",
+                "Refreshed [${book.name}] chapters=${chapters.size} durIndex=${book.durChapterIndex}"
+            )
+            true
+        }.onFailure {
+            AppLog.put("刷新本地目录失败：${book.name}\n${it.localizedMessage}", it)
+            android.util.Log.w("LocalBookTocRefresh", "Failed [${book.name}]: ${it.localizedMessage}")
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Batch-refreshes TOC for all local books (or the provided subset) on the bookshelf.
+     */
+    fun refreshAllLocalBookToc(books: List<Book>? = null): Pair<Int, Int> {
+        val localBooks = (books ?: appDb.bookDao.all).filter { it.isLocal }
+        var ok = 0
+        var fail = 0
+        for (book in localBooks) {
+            if (refreshLocalBookToc(book, resetTxtRule = true)) {
+                ok++
+            } else {
+                fail++
+            }
+        }
+        android.util.Log.i("LocalBookTocRefresh", "Batch complete: ok=$ok fail=$fail total=${localBooks.size}")
+        return ok to fail
+    }
+
+    private fun matchOldChapterIndex(
+        book: Book,
+        oldChapter: BookChapter,
+        chapters: List<BookChapter>,
+    ): Int {
+        if (book.isLocalTxt && oldChapter.start != null) {
+            val oldStart = oldChapter.start!!
+            val byOffset = chapters.indexOfFirst { ch ->
+                val s = ch.start
+                val e = ch.end
+                s != null && oldStart >= s && (e == null || oldStart < e)
+            }
+            if (byOffset >= 0) return byOffset
+        }
+        val byUrl = chapters.indexOfFirst { !it.isVolume && it.url == oldChapter.url }
+        if (byUrl >= 0) return byUrl
+        return chapters.indexOfFirst { it.title == oldChapter.title }
     }
 
     fun getContent(book: Book, chapter: BookChapter): String? {

@@ -117,16 +117,23 @@ public class NCXDocumentV3 {
             Document ncxDocument = ResourceUtil.getAsDocument(ncxResource);
             Log.d(TAG, ncxDocument.getNodeName());
 
-            Element navMapElement = (Element) ncxDocument.getElementsByTagName(XHTMLTgs.nav).item(0);
+            Element navMapElement = findTocNavElement(ncxDocument);
             if (navMapElement == null) {
                 Log.d(TAG, "epub3目录文件未发现nav节点，尝试使用epub2的规则解析");
                 return NCXDocumentV2.read(book, epubReader);
             }
-            navMapElement = (Element) navMapElement.getElementsByTagName(XHTMLTgs.ol).item(0);
-            Log.d(TAG, navMapElement.getTagName());
+            Element olElement = findFirstDirectChild(navMapElement, XHTMLTgs.ol);
+            if (olElement == null) {
+                olElement = (Element) navMapElement.getElementsByTagName(XHTMLTgs.ol).item(0);
+            }
+            if (olElement == null) {
+                Log.d(TAG, "epub3目录文件nav节点下未发现ol节点，尝试使用epub2的规则解析");
+                return NCXDocumentV2.read(book, epubReader);
+            }
+            Log.d(TAG, olElement.getTagName());
 
             TableOfContents tableOfContents = new TableOfContents(
-                    readTOCReferences(navMapElement.getChildNodes(), book));
+                    readTOCReferences(olElement.getChildNodes(), book));
             Log.d(TAG, tableOfContents.toString());
             book.setTableOfContents(tableOfContents);
         } catch (Exception e) {
@@ -135,13 +142,78 @@ public class NCXDocumentV3 {
         return ncxResource;
     }
 
+    private static Element findTocNavElement(Document ncxDocument) {
+        NodeList navList = ncxDocument.getElementsByTagName(XHTMLTgs.nav);
+        if (navList == null || navList.getLength() == 0) {
+            return null;
+        }
+        Element fallback = null;
+        for (int i = 0; i < navList.getLength(); i++) {
+            Node node = navList.item(i);
+            if (node == null || node.getNodeType() != Document.ELEMENT_NODE) {
+                continue;
+            }
+            Element nav = (Element) node;
+            if (fallback == null) {
+                fallback = nav;
+            }
+            String epubType = nav.getAttributeNS(NAMESPACE_EPUB, "type");
+            if (StringUtil.isBlank(epubType)) {
+                epubType = nav.getAttribute(XHTMLAttributes.epub_type);
+            }
+            if (StringUtil.isBlank(epubType)) {
+                epubType = nav.getAttribute(XHTMLAttributes.type);
+            }
+            String role = nav.getAttribute(XHTMLAttributes.role);
+            if (hasToken(epubType, XHTMLAttributeValues.epub_type)
+                    || hasToken(role, XHTMLAttributeValues.role_toc)) {
+                return nav;
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean hasToken(String value, String token) {
+        if (StringUtil.isBlank(value)) {
+            return false;
+        }
+        String[] parts = value.trim().split("\\s+");
+        for (String part : parts) {
+            if (token.equalsIgnoreCase(part)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Element findFirstDirectChild(Element parent, String tagName) {
+        if (parent == null) {
+            return null;
+        }
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Document.ELEMENT_NODE) {
+                Element el = (Element) child;
+                String name = el.getLocalName() != null ? el.getLocalName() : el.getTagName();
+                if (tagName.equalsIgnoreCase(name)) {
+                    return el;
+                }
+            }
+        }
+        return null;
+    }
+
     private static List<TOCReference> doToc(Node n, EpubBook book) {
         if (n == null || n.getNodeType() != Document.ELEMENT_NODE) {
             return new ArrayList<>();
         }
 
         Element el = (Element) n;
-        Node node = el.getElementsByTagName(XHTMLTgs.ol).item(0);
+        Node node = findFirstDirectChild(el, XHTMLTgs.ol);
+        if (node == null) {
+            node = el.getElementsByTagName(XHTMLTgs.ol).item(0);
+        }
 
         if (node == null || node.getNodeType() != Document.ELEMENT_NODE) {
             return new ArrayList<>();
@@ -167,7 +239,8 @@ public class NCXDocumentV3 {
 
             Element el = (Element) node;
             //如果该Element的name为”li“,将其添加到目录结果
-            if (el.getTagName().equals(XHTMLTgs.li)) {
+            String localName = el.getLocalName() != null ? el.getLocalName() : el.getTagName();
+            if (XHTMLTgs.li.equalsIgnoreCase(localName)) {
                 result.add(readTOCReference(el, book));
             }
 
@@ -182,24 +255,29 @@ public class NCXDocumentV3 {
         //章节的名称
         String label = readNavLabel(navpointElement);
         //Log.d(TAG, "label:" + label);
-        String tocResourceRoot = StringUtil
-                .substringBeforeLast(book.getSpine().getTocResource().getHref(), '/');
-        if (tocResourceRoot.length() == book.getSpine().getTocResource().getHref()
-                .length()) {
-            tocResourceRoot = "";
-        } else {
-            tocResourceRoot = tocResourceRoot + "/";
-        }
+        String navHref = readNavReference(navpointElement);
+        Resource resource = null;
+        String fragmentId = "";
+        if (StringUtil.isNotBlank(navHref)) {
+            String tocResourceRoot = StringUtil
+                    .substringBeforeLast(book.getSpine().getTocResource().getHref(), '/');
+            if (tocResourceRoot.length() == book.getSpine().getTocResource().getHref()
+                    .length()) {
+                tocResourceRoot = "";
+            } else {
+                tocResourceRoot = tocResourceRoot + "/";
+            }
 
-        String reference = StringUtil
-                .collapsePathDots(tocResourceRoot + readNavReference(navpointElement));
-        String href = StringUtil
-                .substringBefore(reference, Constants.FRAGMENT_SEPARATOR_CHAR);
-        String fragmentId = StringUtil
-                .substringAfter(reference, Constants.FRAGMENT_SEPARATOR_CHAR);
-        Resource resource = book.getResources().getByHref(href);
-        if (resource == null) {
-            Log.e(TAG, "Resource with href " + href + " in NCX document not found");
+            String reference = StringUtil
+                    .collapsePathDots(tocResourceRoot + navHref);
+            String href = StringUtil
+                    .substringBefore(reference, Constants.FRAGMENT_SEPARATOR_CHAR);
+            fragmentId = StringUtil
+                    .substringAfter(reference, Constants.FRAGMENT_SEPARATOR_CHAR);
+            resource = book.getResources().getByHref(href);
+            if (resource == null) {
+                Log.e(TAG, "Resource with href " + href + " in NCX document not found");
+            }
         }
 //        Log.v(TAG, "label:" + label);
 //        Log.v(TAG, "href:" + href);
@@ -223,24 +301,50 @@ public class NCXDocumentV3 {
      */
     private static String readNavReference(Element navpointElement) {
         //https://www.w3.org/publishing/epub/epub-packages.html#sec-package-nav
-        //父级节点必须是 "li"
-        //Log.d(TAG, "readNavReference:" + navpointElement.getTagName());
-
-        Element contentElement = DOMUtil
-                .getFirstElementByTagNameNS(navpointElement, "", XHTMLTgs.a);
+        //父级节点必须是 "li"，在当前节点下查找首个 <a>（兼容 <li><span><a/></span></li>），但跳过嵌套 <ol>/<ul>
+        Element contentElement = findFirstDescendantSkippingLists(navpointElement, XHTMLTgs.a);
         if (contentElement == null) {
             return null;
         }
         String result = DOMUtil
                 .getAttribute(contentElement, "", XHTMLAttributes.href);
+        if (StringUtil.isBlank(result)) {
+            return null;
+        }
         try {
             result = URLDecoder.decode(result, Constants.CHARACTER_ENCODING);
-        } catch (UnsupportedEncodingException e) {
+        } catch (UnsupportedEncodingException | IllegalArgumentException e) {
             Log.e(TAG, e.getMessage());
         }
 
         return result;
 
+    }
+
+    private static Element findFirstDescendantSkippingLists(Element parent, String tagName) {
+        if (parent == null) {
+            return null;
+        }
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() != Document.ELEMENT_NODE) {
+                continue;
+            }
+            Element el = (Element) child;
+            String name = el.getLocalName() != null ? el.getLocalName() : el.getTagName();
+            if (XHTMLTgs.ol.equalsIgnoreCase(name) || "ul".equalsIgnoreCase(name)) {
+                continue;
+            }
+            if (tagName.equalsIgnoreCase(name)) {
+                return el;
+            }
+            Element nested = findFirstDescendantSkippingLists(el, tagName);
+            if (nested != null) {
+                return nested;
+            }
+        }
+        return null;
     }
 
     /**
@@ -251,22 +355,71 @@ public class NCXDocumentV3 {
      */
     private static String readNavLabel(Element navpointElement) {
         //https://www.w3.org/publishing/epub/epub-packages.html#sec-package-nav
-        //父级节点必须是 "li"
-        //Log.d(TAG, "readNavLabel:" + navpointElement.getTagName());
-        String label;
-        Element labelElement = DOMUtil.getFirstElementByTagNameNS(navpointElement, "", "a");
-        assert labelElement != null;
-        label = labelElement.getTextContent();
-        if (StringUtil.isNotBlank(label)) {
-            return label;
-        } else {
-            labelElement = DOMUtil.getFirstElementByTagNameNS(navpointElement, "", "span");
+        //父级节点必须是 "li"，优先读取当前节点直属的 <a> / <span>，跳过 <ruby> 中的 <rt>/<rp>
+        Element labelElement = findFirstDirectChild(navpointElement, XHTMLTgs.a);
+        if (labelElement != null) {
+            String label = extractCleanLabelText(labelElement);
+            if (StringUtil.isNotBlank(label)) {
+                return label;
+            }
         }
-        assert labelElement != null;
-        label = labelElement.getTextContent();
-        //如果通过 a 标签无法获取章节列表,则是无href章节名
-        return label;
+        Element spanElement = findFirstDirectChild(navpointElement, XHTMLTgs.span);
+        if (spanElement != null) {
+            String label = extractCleanLabelText(spanElement);
+            if (StringUtil.isNotBlank(label)) {
+                return label;
+            }
+        }
+        // 兜底：拼接当前 <li> 下除 <ol> 之外的直属节点文本
+        StringBuilder sb = new StringBuilder();
+        NodeList children = navpointElement.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Document.ELEMENT_NODE) {
+                Element el = (Element) child;
+                String name = el.getLocalName() != null ? el.getLocalName() : el.getTagName();
+                if (XHTMLTgs.ol.equalsIgnoreCase(name)) {
+                    continue;
+                }
+            }
+            appendTextWithoutRubyAnnotations(child, sb);
+        }
+        return normalizeLabel(sb.toString());
+    }
 
+    private static String extractCleanLabelText(Node node) {
+        StringBuilder sb = new StringBuilder();
+        appendTextWithoutRubyAnnotations(node, sb);
+        return normalizeLabel(sb.toString());
+    }
+
+    private static void appendTextWithoutRubyAnnotations(Node node, StringBuilder sb) {
+        if (node == null) {
+            return;
+        }
+        short type = node.getNodeType();
+        if (type == Document.TEXT_NODE || type == Document.CDATA_SECTION_NODE) {
+            sb.append(node.getNodeValue());
+            return;
+        }
+        if (type == Document.ELEMENT_NODE) {
+            Element el = (Element) node;
+            String name = el.getLocalName() != null ? el.getLocalName() : el.getTagName();
+            if ("rt".equalsIgnoreCase(name) || "rp".equalsIgnoreCase(name)) {
+                return;
+            }
+            NodeList children = el.getChildNodes();
+            for (int i = 0; i < children.getLength(); i++) {
+                appendTextWithoutRubyAnnotations(children.item(i), sb);
+            }
+        }
+    }
+
+    private static String normalizeLabel(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.replaceAll("\\s+", " ").trim();
     }
 
     public static Resource createNCXResource(EpubBook book)

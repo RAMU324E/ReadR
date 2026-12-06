@@ -21,6 +21,7 @@ import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.ReadAloud
+import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.utils.GSON
 import io.legado.app.utils.StringUtils
@@ -118,6 +119,10 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                     if (BaseReadAloudService.isRun) {
                         postEvent(EventBus.MEDIA_BUTTON, false)
                     }
+                }
+
+                PreferKey.readAloudUseRuby -> {
+                    ReadBook.loadContent(false)
                 }
 
                 PreferKey.ignoreAudioFocus -> {

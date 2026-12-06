@@ -221,7 +221,13 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
                 "onRangeStart nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$utteranceId start:$start end:$end frame:$frame"
             LogUtils.d(TAG, msg)
             textChapter?.let {
-                val displayOffset = mapSpeakOffset(nowSpeak, start)
+                val speakBase = if (paragraphStartPos > 0) {
+                    mapDisplayOffset(nowSpeak, paragraphStartPos)
+                } else {
+                    0
+                }
+                val displayOffset = (mapSpeakOffset(nowSpeak, speakBase + start) - paragraphStartPos)
+                    .coerceAtLeast(0)
                 if (pageIndex + 1 < it.pageSize
                     && readAloudNumber + displayOffset > it.getReadLength(pageIndex + 1)
                 ) {
@@ -250,7 +256,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
                     nextChapter()
                     return
                 }
-            } while (contentList[nowSpeak].matches(AppPattern.notReadAloudRegex))
+            } while (getSpeakText(nowSpeak).matches(AppPattern.notReadAloudRegex))
         }
 
         @Deprecated("Deprecated in Java")

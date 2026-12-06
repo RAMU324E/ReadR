@@ -15,11 +15,15 @@ import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
 import io.legado.app.data.entities.Book
 import io.legado.app.databinding.ActivityChapterListBinding
+import io.legado.app.help.book.isEpub
+import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalTxt
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.model.ReadBook
+import io.legado.app.model.localBook.EpubFile
+import io.legado.app.model.localBook.TextFile
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.book.toc.rule.TxtTocRuleDialog
 import io.legado.app.ui.file.HandleFileContract
@@ -115,6 +119,8 @@ class TocActivity : VMBaseActivity<ActivityChapterListBinding, TocViewModel>(),
             menu.setGroupVisible(R.id.menu_group_toc, true)
             menu.setGroupVisible(R.id.menu_group_text, viewModel.bookData.value?.isLocalTxt == true)
         }
+        menu.findItem(R.id.menu_refresh_toc)?.isVisible =
+            tabLayout.selectedTabPosition == 0 && viewModel.bookData.value?.isLocal == true
         menu.findItem(R.id.menu_use_replace)?.isChecked =
             AppConfig.tocUiUseReplace
         menu.findItem(R.id.menu_load_word_count)?.isChecked =
@@ -134,6 +140,18 @@ class TocActivity : VMBaseActivity<ActivityChapterListBinding, TocViewModel>(),
                 viewModel.bookData.value?.let { book ->
                     item.isChecked = !item.isChecked
                     book.setSplitLongChapter(item.isChecked)
+                    upBookAndToc(book)
+                }
+            }
+
+            R.id.menu_refresh_toc -> {
+                viewModel.bookData.value?.let { book ->
+                    if (book.isEpub) {
+                        EpubFile.clear()
+                    } else if (book.isLocalTxt) {
+                        book.tocUrl = ""
+                        TextFile.clear()
+                    }
                     upBookAndToc(book)
                 }
             }

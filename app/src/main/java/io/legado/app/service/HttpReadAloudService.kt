@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.Downloader
+import androidx.media3.exoplayer.source.ConcatenatingMediaSource2
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -41,9 +42,6 @@ import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.MD5Utils
-import io.legado.app.utils.EncoderUtils
-import io.legado.app.utils.jsonPath
-import io.legado.app.utils.readString
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUi
@@ -60,17 +58,24 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Request
 import okhttp3.Response
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import org.mozilla.javascript.WrappedException
 import splitties.init.appCtx
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.net.ConnectException
 import java.net.SocketTimeoutException
-import kotlin.time.Duration.Companion.milliseconds
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -113,6 +118,7 @@ class HttpReadAloudService : BaseReadAloudService(),
     private var playErrorNo = 0
     private val downloadTaskActiveLock = Mutex()
     private val loadingState = MutableStateFlow(false)
+    private val paragraphCacheMap = ConcurrentHashMap<String, List<String>>()
 
     override fun onCreate() {
         super.onCreate()
@@ -163,12 +169,13 @@ class HttpReadAloudService : BaseReadAloudService(),
 
     private fun downloadAndPlayAudios() {
         exoPlayer.clearMediaItems()
+        paragraphCacheMap.clear()
         downloadTask?.cancel()
         downloadTask = execute {
             downloadTaskActiveLock.withLock {
                 ensureActive()
                 val httpTts = ReadAloud.httpTTS ?: throw NoStackTraceException("tts is null")
-                contentList.forEachIndexed { index, content ->
+                contentList.forEachIndexed { index, _ ->
                     ensureActive()
                     if (index < nowSpeak) return@forEachIndexed
                     var speakText = getSpeakText(index)
@@ -176,31 +183,77 @@ class HttpReadAloudService : BaseReadAloudService(),
                         val speakStart = mapDisplayOffset(index, paragraphStartPos)
                         speakText = speakText.substring(speakStart)
                     }
-                    val fileName = md5SpeakFileName(speakText)
                     val requestText = speakText.replace(AppPattern.notReadAloudRegex, "")
                     if (requestText.isEmpty()) {
+                        val fileName = md5SpeakFileName(speakText, httpTts = httpTts)
                         AppLog.put("阅读段落内容为空，使用无声音频代替。\n朗读文本：$speakText")
                         createSilentSound(fileName)
-                    } else if (!hasSpeakFile(fileName)) {
-                        runCatching {
-                            val inputStream = getSpeakStream(httpTts, requestText)
-                            if (inputStream != null) {
-                                createSpeakFile(fileName, inputStream)
-                            } else {
-                                createSilentSound(fileName)
-                            }
-                        }.onFailure {
-                            when (it) {
-                                is CancellationException -> Unit
-                                else -> pauseReadAloud()
-                            }
-                            return@execute
+                        val file = getSpeakFileAsMd5(fileName)
+                        paragraphCacheMap[fileName] = listOf(file.absolutePath)
+                        val mediaItem = MediaItem.Builder()
+                            .setUri(Uri.fromFile(file))
+                            .setMediaId(fileName)
+                            .build()
+                        launch(Main) {
+                            exoPlayer.addMediaItem(mediaItem)
                         }
+                        return@forEachIndexed
                     }
-                    val file = getSpeakFileAsMd5(fileName)
-                    val mediaItem = MediaItem.fromUri(Uri.fromFile(file))
-                    launch(Main) {
-                        exoPlayer.addMediaItem(mediaItem)
+                    val chunks = HttpTtsHelper.splitLongSpeakText(requestText)
+                    val chunkFiles = ArrayList<File>(chunks.size)
+                    for (chunk in chunks) {
+                        ensureActive()
+                        val chunkFileName = md5SpeakFileName(chunk, httpTts = httpTts)
+                        if (!hasSpeakFile(chunkFileName)) {
+                            runCatching {
+                                val inputStream = getSpeakStream(httpTts, chunk)
+                                if (inputStream != null) {
+                                    createSpeakFile(chunkFileName, inputStream)
+                                } else {
+                                    createSilentSound(chunkFileName)
+                                }
+                            }.onFailure {
+                                when (it) {
+                                    is CancellationException -> Unit
+                                    else -> pauseReadAloud()
+                                }
+                                return@execute
+                            }
+                        }
+                        chunkFiles.add(getSpeakFileAsMd5(chunkFileName))
+                    }
+                    if (chunkFiles.size == 1) {
+                        val file = chunkFiles[0]
+                        val mediaId = file.nameWithoutExtension
+                        paragraphCacheMap[mediaId] = listOf(file.absolutePath)
+                        val mediaItem = MediaItem.Builder()
+                            .setUri(Uri.fromFile(file))
+                            .setMediaId(mediaId)
+                            .build()
+                        launch(Main) {
+                            exoPlayer.addMediaItem(mediaItem)
+                        }
+                    } else {
+                        val mediaId = "file_para_${index}_${chunkFiles.first().nameWithoutExtension}"
+                        paragraphCacheMap[mediaId] = chunkFiles.map { it.absolutePath }
+                        val mediaSourceFactory = DefaultMediaSourceFactory(this@HttpReadAloudService)
+                        val concatBuilder = ConcatenatingMediaSource2.Builder()
+                            .setMediaItem(
+                                MediaItem.Builder()
+                                    .setUri(Uri.fromFile(chunkFiles.first()))
+                                    .setMediaId(mediaId)
+                                    .build()
+                            )
+                        chunkFiles.forEach { file ->
+                            concatBuilder.add(
+                                mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.fromFile(file))),
+                                5_000L
+                            )
+                        }
+                        val concatSource = concatBuilder.build()
+                        launch(Main) {
+                            exoPlayer.addMediaSource(concatSource)
+                        }
                     }
                 }
                 preDownloadAudios(httpTts)
@@ -220,17 +273,24 @@ class HttpReadAloudService : BaseReadAloudService(),
             .toList()
         contentList.forEach { speakText ->
             currentCoroutineContext().ensureActive()
-            val fileName = md5SpeakFileName(speakText, textChapter)
             val requestText = speakText.replace(AppPattern.notReadAloudRegex, "")
             if (requestText.isEmpty()) {
+                val fileName = md5SpeakFileName(speakText, textChapter, httpTts)
                 createSilentSound(fileName)
-            } else if (!hasSpeakFile(fileName)) {
-                runCatching {
-                    val inputStream = getSpeakStream(httpTts, requestText)
-                    if (inputStream != null) {
-                        createSpeakFile(fileName, inputStream)
-                    } else {
-                        createSilentSound(fileName)
+            } else {
+                val chunks = HttpTtsHelper.splitLongSpeakText(requestText)
+                for (chunk in chunks) {
+                    currentCoroutineContext().ensureActive()
+                    val fileName = md5SpeakFileName(chunk, textChapter, httpTts)
+                    if (!hasSpeakFile(fileName)) {
+                        runCatching {
+                            val inputStream = getSpeakStream(httpTts, chunk)
+                            if (inputStream != null) {
+                                createSpeakFile(fileName, inputStream)
+                            } else {
+                                createSilentSound(fileName)
+                            }
+                        }
                     }
                 }
             }
@@ -239,6 +299,7 @@ class HttpReadAloudService : BaseReadAloudService(),
 
     private fun downloadAndPlayAudiosStream() {
         exoPlayer.clearMediaItems()
+        paragraphCacheMap.clear()
         downloadTask?.cancel()
         downloadTask = execute {
             downloadTaskActiveLock.withLock {
@@ -250,7 +311,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                         downloader.download(null)
                     }
                 }
-                contentList.forEachIndexed { index, content ->
+                contentList.forEachIndexed { index, _ ->
                     ensureActive()
                     if (index < nowSpeak) return@forEachIndexed
                     var speakText = getSpeakText(index)
@@ -261,12 +322,46 @@ class HttpReadAloudService : BaseReadAloudService(),
                     val requestText = speakText.replace(AppPattern.notReadAloudRegex, "")
                     if (requestText.isEmpty()) {
                         AppLog.put("阅读段落内容为空，使用无声音频代替。\n朗读文本：$speakText")
+                        val fileName = md5SpeakFileName(speakText, httpTts = httpTts)
+                        paragraphCacheMap[fileName] = listOf(fileName)
+                        val dataSourceFactory = createDataSourceFactory(httpTts, "")
+                        val mediaSource = createMediaSource(dataSourceFactory, fileName)
+                        launch(Main) {
+                            exoPlayer.addMediaSource(mediaSource)
+                        }
+                        return@forEachIndexed
                     }
-                    val fileName = md5SpeakFileName(speakText)
-                    val dataSourceFactory = createDataSourceFactory(httpTts, requestText)
-                    val mediaSource = createMediaSource(dataSourceFactory, fileName)
-                    launch(Main) {
-                        exoPlayer.addMediaSource(mediaSource)
+                    val chunks = HttpTtsHelper.splitLongSpeakText(requestText)
+                    if (chunks.size == 1) {
+                        val fileName = md5SpeakFileName(chunks[0], httpTts = httpTts)
+                        paragraphCacheMap[fileName] = listOf(fileName)
+                        val dataSourceFactory = createDataSourceFactory(httpTts, chunks[0])
+                        val mediaSource = createMediaSource(dataSourceFactory, fileName)
+                        launch(Main) {
+                            exoPlayer.addMediaSource(mediaSource)
+                        }
+                    } else {
+                        val chunkKeys = chunks.map { md5SpeakFileName(it, httpTts = httpTts) }
+                        val mediaId = "stream_para_${index}_${chunkKeys.first()}"
+                        paragraphCacheMap[mediaId] = chunkKeys
+                        val concatBuilder = ConcatenatingMediaSource2.Builder()
+                            .setMediaItem(
+                                MediaItem.Builder()
+                                    .setUri(chunkKeys.first())
+                                    .setMediaId(mediaId)
+                                    .build()
+                            )
+                        chunks.forEachIndexed { chunkIdx, chunk ->
+                            val dataSourceFactory = createDataSourceFactory(httpTts, chunk)
+                            concatBuilder.add(
+                                createMediaSource(dataSourceFactory, chunkKeys[chunkIdx]),
+                                5_000L
+                            )
+                        }
+                        val concatSource = concatBuilder.build()
+                        launch(Main) {
+                            exoPlayer.addMediaSource(concatSource)
+                        }
                     }
                 }
                 preDownloadAudiosStream(httpTts, downloaderChannel)
@@ -290,12 +385,21 @@ class HttpReadAloudService : BaseReadAloudService(),
         val flow = loadingState.debounce(3.seconds)
         contentList.forEach { speakText ->
             currentCoroutineContext().ensureActive()
-            val fileName = md5SpeakFileName(speakText, textChapter)
             val requestText = speakText.replace(AppPattern.notReadAloudRegex, "")
-            val dataSourceFactory = createDataSourceFactory(httpTts, requestText)
-            val downloader = createDownloader(dataSourceFactory, fileName)
-            downloaderChannel.send(downloader)
-            flow.first { !it }
+            val chunks = if (requestText.isEmpty()) {
+                listOf("")
+            } else {
+                HttpTtsHelper.splitLongSpeakText(requestText)
+            }
+            for (chunk in chunks) {
+                currentCoroutineContext().ensureActive()
+                val keySource = chunk.ifEmpty { speakText }
+                val fileName = md5SpeakFileName(keySource, textChapter, httpTts)
+                val dataSourceFactory = createDataSourceFactory(httpTts, chunk)
+                val downloader = createDownloader(dataSourceFactory, fileName)
+                downloaderChannel.send(downloader)
+                flow.first { !it }
+            }
         }
     }
 
@@ -338,56 +442,104 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
     private fun createMediaSource(factory: DataSource.Factory, fileName: String): MediaSource {
+        val mediaItem = MediaItem.Builder()
+            .setUri(fileName)
+            .setMediaId(fileName)
+            .build()
         return DefaultMediaSourceFactory(this)
             .setDataSourceFactory(factory)
             .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
-            .createMediaSource(MediaItem.fromUri(fileName))
+            .createMediaSource(mediaItem)
     }
 
     private suspend fun getSpeakStream(
         httpTts: HttpTTS,
         speakText: String
     ): InputStream? {
-        while (true) {
+        for (attempt in 0..HttpTtsHelper.MAX_RETRIES_PER_REQUEST) {
+            currentCoroutineContext().ensureActive()
+            var response: Response? = null
             try {
                 val analyzeUrl = AnalyzeUrl(
                     httpTts.url,
                     speakText = speakText,
                     speakSpeed = speechRate,
                     source = httpTts,
-                    readTimeout = 300 * 1000L,
+                    readTimeout = HttpTtsHelper.DEFAULT_READ_TIMEOUT_MS,
                     coroutineContext = currentCoroutineContext()
                 )
-                var response = analyzeUrl.getResponseAwait()
+                response = analyzeUrl.getResponseAwait()
                 currentCoroutineContext().ensureActive()
                 val checkJs = httpTts.loginCheckJs
                 if (checkJs?.isNotBlank() == true) {
                     response = analyzeUrl.evalJS(checkJs, response) as Response
                 }
-                response.headers["Content-Type"]?.let { contentType ->
-                    val contentType = contentType.substringBefore(";")
-                    val ct = httpTts.contentType
-                    if (contentType == "application/json" || contentType.startsWith("text/")) {
-                        val bodyString = response.body.string()
-                        decodeEmbeddedAudio(bodyString)?.let { stream ->
+                if (!response.isSuccessful) {
+                    val statusCode = response.code
+                    val retryAfter = response.header("Retry-After")
+                    val errSnippet = HttpTtsHelper.summarizeErrorBody(
+                        kotlin.runCatching { response.body.string() }.getOrDefault("")
+                    )
+                    response.close()
+                    response = null
+                    if (HttpTtsHelper.isRetryableStatus(statusCode)
+                        && attempt < HttpTtsHelper.MAX_RETRIES_PER_REQUEST
+                    ) {
+                        val waitMs = HttpTtsHelper.computeRetryDelayMs(attempt, retryAfter)
+                        AppLog.put(
+                            "TTS请求返回 HTTP $statusCode，${waitMs}ms 后重试" +
+                                "(${attempt + 1}/${HttpTtsHelper.MAX_RETRIES_PER_REQUEST})" +
+                                if (errSnippet.isNotEmpty()) "\n$errSnippet" else ""
+                        )
+                        delay(waitMs)
+                        continue
+                    }
+                    val detail = if (errSnippet.isNotEmpty()) "：$errSnippet" else ""
+                    throw NoStackTraceException("TTS请求失败 (HTTP $statusCode)$detail")
+                }
+
+                val rawContentType = response.headers["Content-Type"]
+                val contentType = rawContentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+                val ct = httpTts.contentType
+                if (contentType == "application/json" || contentType.startsWith("text/")) {
+                    val bodyString = response.body.string()
+                    response.close()
+                    response = null
+                    when (val payload = HttpTtsHelper.extractAudioPayload(bodyString)) {
+                        is HttpTtsHelper.AudioPayload.Base64Bytes -> {
                             downloadErrorNo = 0
-                            return stream
+                            return ByteArrayInputStream(payload.bytes)
                         }
-                        throw NoStackTraceException(bodyString)
-                    } else if (ct?.isNotBlank() == true) {
-                        if (!contentType.matches(ct.toRegex())) {
-                            throw NoStackTraceException(
-                                "TTS服务器返回错误：" + response.body.string()
-                            )
+
+                        is HttpTtsHelper.AudioPayload.AudioUrl -> {
+                            val urlStream = fetchAudioFromUrl(payload.url)
+                            downloadErrorNo = 0
+                            return urlStream
                         }
+
+                        null -> {
+                            val snippet = HttpTtsHelper.summarizeErrorBody(bodyString)
+                            throw NoStackTraceException("TTS返回非音频内容 ($contentType)：$snippet")
+                        }
+                    }
+                } else if (ct?.isNotBlank() == true && contentType.isNotEmpty()) {
+                    if (!contentType.matches(ct.toRegex())) {
+                        val errSnippet = HttpTtsHelper.summarizeErrorBody(
+                            kotlin.runCatching { response.body.string() }.getOrDefault("")
+                        )
+                        response.close()
+                        response = null
+                        throw NoStackTraceException(
+                            "TTS服务器返回类型不匹配 ($contentType)：$errSnippet"
+                        )
                     }
                 }
                 currentCoroutineContext().ensureActive()
-                response.body.byteStream().let { stream ->
-                    downloadErrorNo = 0
-                    return stream
-                }
+                val stream = response.body.byteStream()
+                downloadErrorNo = 0
+                return stream
             } catch (e: Exception) {
+                kotlin.runCatching { response?.close() }
                 when (e) {
                     is CancellationException -> throw e
                     is ScriptException, is WrappedException -> {
@@ -396,27 +548,39 @@ class HttpReadAloudService : BaseReadAloudService(),
                         throw e
                     }
 
-                    is SocketTimeoutException, is ConnectException -> {
+                    is SocketTimeoutException, is ConnectException, is IOException -> {
+                        if (attempt < HttpTtsHelper.MAX_RETRIES_PER_REQUEST) {
+                            val waitMs = HttpTtsHelper.computeRetryDelayMs(attempt)
+                            AppLog.put(
+                                "TTS网络异常(${e.javaClass.simpleName})，${waitMs}ms 后重试" +
+                                    "(${attempt + 1}/${HttpTtsHelper.MAX_RETRIES_PER_REQUEST})\n${e.localizedMessage}"
+                            )
+                            delay(waitMs)
+                            continue
+                        }
                         downloadErrorNo++
                         if (downloadErrorNo > 5) {
-                            val msg = "tts超时或连接错误超过5次\n${e.localizedMessage}"
+                            val msg = "TTS超时或连接错误超过5次\n${e.localizedMessage}"
                             AppLog.put(msg, e, true)
                             throw e
+                        } else {
+                            AppLog.put("TTS重试后仍失败，使用无声音频代替。\n${e.localizedMessage}\n朗读文本：$speakText")
+                            return null
                         }
                     }
 
                     else -> {
                         downloadErrorNo++
-                        val msg = "tts下载错误\n${e.localizedMessage}"
+                        val msg = "TTS下载错误\n${e.localizedMessage}"
                         AppLog.put(msg, e)
                         e.printOnDebug()
                         if (downloadErrorNo > 5) {
-                            val msg1 = "TTS服务器连续5次错误，已暂停阅读。"
+                            val msg1 = "TTS服务器连续5次错误，已暂停阅读。\n${e.localizedMessage}"
                             AppLog.put(msg1, e, true)
                             throw e
                         } else {
-                            AppLog.put("TTS下载音频出错，使用无声音频代替。\n朗读文本：$speakText")
-                            break
+                            AppLog.put("TTS下载音频出错，使用无声音频代替。\n${e.localizedMessage}\n朗读文本：$speakText")
+                            return null
                         }
                     }
                 }
@@ -425,35 +589,53 @@ class HttpReadAloudService : BaseReadAloudService(),
         return null
     }
 
-    /**
-     * 兼容 OpenAI / MiMo 这类把音频放在 JSON base64 字段里的 TTS 返回。
-     */
-    private fun decodeEmbeddedAudio(bodyString: String): InputStream? {
-        val doc = kotlin.runCatching { jsonPath.parse(bodyString) }.getOrNull() ?: return null
-        val candidates = listOf(
-            "$.choices[0].message.audio.data",
-            "$.choices[0].audio.data",
-            "$.choices[0].delta.audio.data",
-            "$.message.audio.data",
-            "$.audio.data",
-            "$.data"
-        )
-        val base64Audio = candidates.firstNotNullOfOrNull { path ->
-            doc.readString(path)?.takeIf { it.isNotBlank() }
-        } ?: return null
-        val payload = base64Audio.substringAfter(',', base64Audio)
-        val audioBytes = kotlin.runCatching {
-            EncoderUtils.base64DecodeToByteArray(payload.trim())
-        }.getOrNull() ?: return null
-        return ByteArrayInputStream(audioBytes)
+    private suspend fun fetchAudioFromUrl(audioUrl: String): InputStream {
+        currentCoroutineContext().ensureActive()
+        val request = Request.Builder().url(audioUrl).get().build()
+        val resp = suspendCancellableCoroutine { cont ->
+            val call = okHttpClient.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) {
+                        cont.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (cont.isActive) {
+                        cont.resume(response)
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+        }
+        if (!resp.isSuccessful) {
+            val code = resp.code
+            val snippet = HttpTtsHelper.summarizeErrorBody(
+                kotlin.runCatching { resp.body.string() }.getOrDefault("")
+            )
+            resp.close()
+            throw NoStackTraceException("TTS音频链接下载失败 (HTTP $code)：$snippet")
+        }
+        return resp.body.byteStream()
     }
 
     private fun md5SpeakFileName(
         content: String,
-        textChapter: TextChapter? = this.textChapter
+        textChapter: TextChapter? = this.textChapter,
+        httpTts: HttpTTS? = ReadAloud.httpTTS,
     ): String {
-        return MD5Utils.md5Encode16(textChapter?.title ?: "") + "_" +
-                MD5Utils.md5Encode16("${ReadAloud.httpTTS?.url}-|-$speechRate-|-$content")
+        return HttpTtsHelper.buildCacheKey(
+            chapterTitle = textChapter?.title,
+            engineId = httpTts?.id,
+            url = httpTts?.url,
+            header = httpTts?.header,
+            contentType = httpTts?.contentType,
+            speechRate = speechRate,
+            content = content
+        )
     }
 
     private fun createSilentSound(fileName: String) {
@@ -462,7 +644,8 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
     private fun hasSpeakFile(name: String): Boolean {
-        return FileUtils.exist("${ttsFolderPath}$name.mp3")
+        val file = getSpeakFileAsMd5(name)
+        return file.exists() && file.length() > 0L
     }
 
     private fun getSpeakFileAsMd5(name: String): File {
@@ -474,10 +657,29 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
     private fun createSpeakFile(name: String, inputStream: InputStream) {
-        FileUtils.createFileIfNotExist("${ttsFolderPath}$name.mp3").outputStream().use { out ->
-            inputStream.use {
-                it.copyTo(out)
+        val target = File("${ttsFolderPath}$name.mp3")
+        target.parentFile?.mkdirs()
+        val tmpFile = File("${ttsFolderPath}$name.mp3.tmp")
+        try {
+            inputStream.use { input ->
+                tmpFile.outputStream().use { out ->
+                    input.copyTo(out)
+                }
             }
+            if (tmpFile.length() == 0L) {
+                tmpFile.delete()
+                throw NoStackTraceException("TTS返回空音频流")
+            }
+            if (target.exists()) {
+                target.delete()
+            }
+            if (!tmpFile.renameTo(target)) {
+                tmpFile.copyTo(target, overwrite = true)
+                tmpFile.delete()
+            }
+        } catch (e: Throwable) {
+            tmpFile.delete()
+            throw e
         }
     }
 
@@ -526,14 +728,20 @@ class HttpReadAloudService : BaseReadAloudService(),
             if (exoPlayer.duration <= 0) {
                 return@launch
             }
-            val speakTextLength = getSpeakText(nowSpeak).length
+            val speakBase = if (paragraphStartPos > 0) {
+                mapDisplayOffset(nowSpeak, paragraphStartPos)
+            } else {
+                0
+            }
+            val speakTextLength = (getSpeakText(nowSpeak).length - speakBase).coerceAtLeast(0)
             if (speakTextLength <= 0) {
                 return@launch
             }
             val sleep = exoPlayer.duration / speakTextLength
             val start = speakTextLength * exoPlayer.currentPosition / exoPlayer.duration
             for (i in start..speakTextLength) {
-                val displayOffset = mapSpeakOffset(nowSpeak, i.toInt())
+                val displayOffset = (mapSpeakOffset(nowSpeak, speakBase + i.toInt()) - paragraphStartPos)
+                    .coerceAtLeast(0)
                 if (pageIndex + 1 < textChapter.pageSize
                     && readAloudNumber + displayOffset > textChapter.getReadLength(pageIndex + 1)
                 ) {
@@ -634,12 +842,21 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
     private fun deleteCurrentSpeakFile() {
+        val mediaItem = exoPlayer.currentMediaItem ?: return
+        val mediaId = mediaItem.mediaId
         if (AppConfig.streamReadAloudAudio) {
+            val keys = paragraphCacheMap[mediaId]
+                ?: listOfNotNull(mediaItem.localConfiguration?.uri?.toString())
+            keys.forEach { key ->
+                kotlin.runCatching { cache.removeResource(key) }
+            }
             return
         }
-        val mediaItem = exoPlayer.currentMediaItem ?: return
-        val filePath = mediaItem.localConfiguration!!.uri.path!!
-        File(filePath).delete()
+        val paths = paragraphCacheMap[mediaId]
+            ?: listOfNotNull(mediaItem.localConfiguration?.uri?.path)
+        paths.forEach { filePath ->
+            kotlin.runCatching { File(filePath).delete() }
+        }
     }
 
     override fun aloudServicePendingIntent(actionStr: String): PendingIntent? {

@@ -14,6 +14,7 @@ import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.entities.TextPage.Companion.emptyTextPage
 import io.legado.app.ui.book.read.page.entities.column.BaseColumn
+import io.legado.app.ui.book.read.page.entities.column.RubyColumn
 import io.legado.app.ui.book.read.page.entities.column.TextColumn
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
@@ -31,6 +32,7 @@ data class TextLine(
     var readAloudSpeakToDisplayMap: IntArray = intArrayOf(0),
     var readAloudDisplayToSpeakMap: IntArray = intArrayOf(0),
     private val textColumns: ArrayList<BaseColumn> = arrayListOf(),
+    private val rubyColumnsList: ArrayList<RubyColumn> = arrayListOf(),
     var lineTop: Float = 0f,
     var lineBase: Float = 0f,
     var lineBottom: Float = 0f,
@@ -52,6 +54,7 @@ data class TextLine(
 ) {
 
     val columns: List<BaseColumn> get() = textColumns
+    val rubyColumns: List<RubyColumn> get() = rubyColumnsList
     val charSize: Int get() = text.length
     val lineStart: Float get() = textColumns.firstOrNull()?.start ?: 0f
     val lineEnd: Float get() = textColumns.lastOrNull()?.end ?: 0f
@@ -78,6 +81,11 @@ data class TextLine(
         }
         column.textLine = this
         textColumns.add(column)
+    }
+
+    fun addRubyColumn(column: RubyColumn) {
+        column.textLine = this
+        rubyColumnsList.add(column)
     }
 
     fun getColumn(index: Int): BaseColumn {
@@ -163,6 +171,9 @@ data class TextLine(
             for (i in columns.indices) {
                 columns[i].draw(view, canvas)
             }
+            for (i in rubyColumnsList.indices) {
+                rubyColumnsList[i].draw(view, canvas)
+            }
         }
 
         // 墨水屏模式下的朗读和搜索下划线
@@ -231,7 +242,7 @@ data class TextLine(
     }
 
     fun checkFastDraw(): Boolean {
-        if (!AppConfig.optimizeRender || exceed || !onlyTextColumn || textPage.isMsgPage) {
+        if (!AppConfig.optimizeRender || exceed || !onlyTextColumn || rubyColumnsList.isNotEmpty() || textPage.isMsgPage) {
             return false
         }
         if (wordSpacing != 0f && (!atLeastApi26 || !wordSpacingWorking)) {

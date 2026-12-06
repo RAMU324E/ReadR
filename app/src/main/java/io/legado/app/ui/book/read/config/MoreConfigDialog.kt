@@ -85,6 +85,7 @@ class MoreConfigDialog : BasePrefDialogFragment() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             addPreferencesFromResource(R.xml.pref_config_read)
             upPreferenceSummary(PreferKey.pageTouchSlop, slopSquare.toString())
+            upPreferenceSummary(PreferKey.rubyFontScale, AppConfig.rubyFontScale.toString())
             if (!CanvasRecorderFactory.isSupport) {
                 removePref(PreferKey.optimizeRender)
                 preferenceScreen.removePreferenceRecursively(PreferKey.optimizeRender)
@@ -194,6 +195,20 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                             postEvent(EventBus.UP_CONFIG, arrayListOf(4))
                         }
                 }
+
+                PreferKey.rubyFontScale -> {
+                    NumberPickerDialog(requireContext())
+                        .setTitle(getString(R.string.ruby_font_scale_dialog_title))
+                        .setMaxValue(70)
+                        .setMinValue(30)
+                        .setValue(AppConfig.rubyFontScale)
+                        .show {
+                            AppConfig.rubyFontScale = it
+                            upPreferenceSummary(PreferKey.rubyFontScale, it.toString())
+                            ChapterProvider.upStyle()
+                            ReadBook.loadContent(false)
+                        }
+                }
             }
             return super.onPreferenceTreeClick(preference)
         }
@@ -204,6 +219,9 @@ class MoreConfigDialog : BasePrefDialogFragment() {
             when (preferenceKey) {
                 PreferKey.pageTouchSlop -> preference.summary =
                     getString(R.string.page_touch_slop_summary, value)
+
+                PreferKey.rubyFontScale -> preference.summary =
+                    getString(R.string.ruby_font_scale_summary, value)
             }
         }
 

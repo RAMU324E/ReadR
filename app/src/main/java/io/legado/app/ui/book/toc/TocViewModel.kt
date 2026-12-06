@@ -37,10 +37,22 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
 
     fun upBookTocRule(book: Book, complete: (Throwable?) -> Unit) {
         execute {
+            val oldChapter = appDb.bookChapterDao.getChapter(book.bookUrl, book.durChapterIndex)
             appDb.bookDao.update(book)
-            LocalBook.getChapterList(book).let {
+            LocalBook.getChapterList(book).let { chapters ->
+                if (oldChapter != null) {
+                    val matchedIdx = chapters.indexOfFirst {
+                        !it.isVolume && it.url == oldChapter.url
+                    }.takeIf { it >= 0 } ?: chapters.indexOfFirst {
+                        it.title == oldChapter.title
+                    }
+                    if (matchedIdx >= 0) {
+                        book.durChapterIndex = matchedIdx
+                        book.durChapterTitle = chapters[matchedIdx].title
+                    }
+                }
                 appDb.bookChapterDao.delByBook(book.bookUrl)
-                appDb.bookChapterDao.insert(*it.toTypedArray())
+                appDb.bookChapterDao.insert(*chapters.toTypedArray())
                 appDb.bookDao.update(book)
                 ReadBook.onChapterListUpdated(book)
                 bookData.postValue(book)

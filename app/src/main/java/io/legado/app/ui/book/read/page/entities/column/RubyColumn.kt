@@ -36,20 +36,44 @@ data class RubyColumn(
         if (rubyPaint.color != textColor) {
             rubyPaint.color = textColor
         }
-        val centerX = (start + end) / 2
+        val centerX = (start + end) / 2f
         val baseline = textLine.rubyTopPadding - rubyPaint.fontMetrics.descent
         val rubyWidth = rubyPaint.measureText(ruby)
         val maxWidth = end - start
         val bounds = Rect()
         rubyPaint.getTextBounds(ruby, 0, ruby.length, bounds)
-        val drawX = centerX - bounds.exactCenterX()
-        if (rubyWidth > 0f && maxWidth > 0f && rubyWidth > maxWidth) {
+
+        val scaleX = if (rubyWidth > 0f && maxWidth > 0f && rubyWidth > maxWidth) {
+            (maxWidth / rubyWidth).coerceAtLeast(MIN_SCALE_X)
+        } else {
+            1f
+        }
+        val renderedWidth = rubyWidth * scaleX
+        val leftBound = if (ChapterProvider.doublePage && !textLine.isLeftLine) {
+            ChapterProvider.viewWidth / 2f + ChapterProvider.paddingLeft
+        } else {
+            ChapterProvider.paddingLeft.toFloat()
+        }
+        val rightBound = leftBound + ChapterProvider.visibleWidth
+        val minCenter = leftBound + renderedWidth / 2f
+        val maxCenter = (rightBound - renderedWidth / 2f).coerceAtLeast(minCenter)
+        val drawCenterX = if (renderedWidth > maxWidth && rightBound > leftBound) {
+            centerX.coerceIn(minCenter, maxCenter)
+        } else {
+            centerX
+        }
+        val drawX = drawCenterX - bounds.exactCenterX()
+        if (scaleX < 1f) {
             canvas.save()
-            canvas.scale(maxWidth / rubyWidth, 1f, centerX, 0f)
+            canvas.scale(scaleX, 1f, drawCenterX, 0f)
             canvas.drawText(ruby, drawX, baseline, rubyPaint)
             canvas.restore()
         } else {
             canvas.drawText(ruby, drawX, baseline, rubyPaint)
         }
+    }
+
+    companion object {
+        private const val MIN_SCALE_X = 0.72f
     }
 }

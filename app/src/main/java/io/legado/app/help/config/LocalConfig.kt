@@ -63,7 +63,10 @@ by appCtx.getSharedPreferences("local", Context.MODE_PRIVATE) {
         get() = !isLastVersion(6, "httpTtsVersion")
 
     val needUpTxtTocRule: Boolean
-        get() = !isLastVersion(3, "txtTocRuleVersion")
+        get() = !isLastVersion(9, "txtTocRuleVersion")
+
+    val needUpLocalBookToc: Boolean
+        get() = !isLastVersion(1, "localBookTocVersion")
 
     val needUpRssSources: Boolean
         get() = !isLastVersion(6, "rssSourceVersion")

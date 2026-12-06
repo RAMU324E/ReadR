@@ -497,6 +497,14 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
 
     val streamReadAloudAudio get() = appCtx.getPrefBoolean(PreferKey.streamReadAloudAudio, false)
 
+    val readAloudUseRuby get() = appCtx.getPrefBoolean(PreferKey.readAloudUseRuby, true)
+
+    var rubyFontScale: Int
+        get() = appCtx.getPrefInt(PreferKey.rubyFontScale, 45).coerceIn(30, 70)
+        set(value) {
+            appCtx.putPrefInt(PreferKey.rubyFontScale, value.coerceIn(30, 70))
+        }
+
     val doublePageHorizontal: String?
         get() = appCtx.getPrefString(PreferKey.doublePageHorizontal)
 

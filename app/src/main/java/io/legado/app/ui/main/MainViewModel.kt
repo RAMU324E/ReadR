@@ -27,6 +27,7 @@ import io.legado.app.model.webBook.WebBook
 import io.legado.app.service.CacheBookService
 import io.legado.app.utils.onEachParallel
 import io.legado.app.utils.postEvent
+import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
@@ -100,6 +101,20 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
             }.let {
                 addToWaitUp(it)
             }
+        }
+    }
+
+    fun upLocalBookToc(books: List<Book>? = null) {
+        execute {
+            val (ok, fail) = io.legado.app.model.localBook.LocalBook.refreshAllLocalBookToc(books)
+            val msg = if (fail > 0) {
+                "本地目录刷新完成：成功 $ok 本，跳过/失败 $fail 本"
+            } else {
+                "本地目录刷新完成：共 $ok 本"
+            }
+            context.toastOnUi(msg)
+        }.onError {
+            AppLog.put("刷新本地目录出错\n${it.localizedMessage}", it, true)
         }
     }
 
