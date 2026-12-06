@@ -27,7 +27,9 @@ import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.book.info.BookInfoActivity
 import io.legado.app.ui.main.MainViewModel
+import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.cnCompare
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChangeFirst
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.setEdgeEffectColor
@@ -95,12 +97,12 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
 
     private fun initRecyclerView() {
         binding.rvBookshelf.setEdgeEffectColor(primaryColor)
-        if (!AppConfig.isEInkMode) {
-            binding.rvBookshelf.clipToPadding = false
-            val padBottom = (96 * resources.displayMetrics.density).toInt()
-            val padH = (6 * resources.displayMetrics.density).toInt()
-            binding.rvBookshelf.setPadding(padH, (4 * resources.displayMetrics.density).toInt(), padH, padBottom)
-        }
+        binding.rvBookshelf.clipToPadding = false
+        val padBottom = if (AppConfig.isEInkMode) 84.dpToPx() else 108.dpToPx()
+        val padH = if (AppConfig.isEInkMode) 0 else 6.dpToPx()
+        val padTop = if (AppConfig.isEInkMode) 0 else 4.dpToPx()
+        binding.rvBookshelf.setPadding(padH, padTop, padH, padBottom)
+        binding.rvBookshelf.applyNavigationBarPadding(withInitialPadding = true)
         upFastScrollerBar()
         binding.refreshLayout.setColorSchemeColors(accentColor)
         binding.refreshLayout.setOnRefreshListener {

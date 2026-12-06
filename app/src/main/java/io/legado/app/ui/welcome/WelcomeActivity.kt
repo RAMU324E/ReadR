@@ -3,6 +3,7 @@ package io.legado.app.ui.welcome
 import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import androidx.core.view.postDelayed
 import io.legado.app.base.BaseActivity
@@ -36,6 +37,16 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
     override val binding by viewBinding(ActivityWelcomeBinding::inflate)
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
+        // 避免从桌面启动程序后，会重新实例化入口类的activity
+        if (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0) {
+            finish()
+            return
+        }
+        // Android 12+ 已由系统 SplashScreen 承接启动过渡，非自定义欢迎页直接进入主界面，避免二次闪屏
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !getPrefBoolean(PreferKey.customWelcome)) {
+            startMainActivity(skipTransition = true)
+            return
+        }
         binding.root.setBackgroundColor(backgroundColor)
         binding.tvTitle.setTextColor(getPrimaryTextColor(ColorUtils.isColorLight(backgroundColor)))
         binding.vwTitleLine.background = GradientDrawable().apply {
@@ -57,12 +68,7 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
                 .setInterpolator(UiStyleHelper.easeOutInterpolator)
                 .start()
         }
-        // 避免从桌面启动程序后，会重新实例化入口类的activity
-        if (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0) {
-            finish()
-        } else {
-            binding.root.postDelayed(380) { startMainActivity() }
-        }
+        binding.root.postDelayed(380) { startMainActivity() }
     }
 
     override fun upNavigationBarColor() {
@@ -107,22 +113,17 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
     }
 
     @Suppress("DEPRECATION")
-    private fun startMainActivity() {
+    private fun startMainActivity(skipTransition: Boolean = false) {
         startActivity<MainActivity>()
         if (getPrefBoolean(PreferKey.defaultToRead) && appDb.bookDao.lastReadBook != null) {
             startActivity<ReadBookActivity>()
         }
-        if (!AppConfig.isEInkMode) {
+        if (skipTransition) {
+            overridePendingTransition(0, 0)
+        } else if (!AppConfig.isEInkMode) {
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }
         finish()
     }
 
 }
-
-class Launcher1 : WelcomeActivity()
-class Launcher2 : WelcomeActivity()
-class Launcher3 : WelcomeActivity()
-class Launcher4 : WelcomeActivity()
-class Launcher5 : WelcomeActivity()
-class Launcher6 : WelcomeActivity()

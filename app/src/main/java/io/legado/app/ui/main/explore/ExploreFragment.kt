@@ -28,6 +28,8 @@ import io.legado.app.ui.book.search.SearchActivity
 import io.legado.app.ui.book.search.SearchScope
 import io.legado.app.ui.book.source.edit.BookSourceEditActivity
 import io.legado.app.ui.main.MainFragmentInterface
+import io.legado.app.utils.applyNavigationBarPadding
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.applyTint
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChange
 import io.legado.app.utils.setEdgeEffectColor
@@ -109,10 +111,10 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
 
     private fun initRecyclerView() {
         binding.rvFind.setEdgeEffectColor(primaryColor)
-        if (!io.legado.app.help.config.AppConfig.isEInkMode) {
-            binding.rvFind.clipToPadding = false
-            binding.rvFind.setPadding(0, 0, 0, (96 * resources.displayMetrics.density).toInt())
-        }
+        binding.rvFind.clipToPadding = false
+        val padBottom = if (AppConfig.isEInkMode) 84.dpToPx() else 108.dpToPx()
+        binding.rvFind.setPadding(0, 0, 0, padBottom)
+        binding.rvFind.applyNavigationBarPadding(withInitialPadding = true)
         binding.rvFind.layoutManager = linearLayoutManager
         binding.rvFind.adapter = adapter
         adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {

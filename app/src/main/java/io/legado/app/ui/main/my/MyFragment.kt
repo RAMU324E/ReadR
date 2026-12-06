@@ -79,7 +79,9 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config), MainFragmentInte
     private fun initStatsCard() = binding.run {
         val cardSurface = UiStyleHelper.cardSurfaceColor(requireContext().backgroundColor)
         val hairline = UiStyleHelper.hairlineColor(cardSurface)
-        if (!AppConfig.isEInkMode) {
+        if (AppConfig.isEInkMode) {
+            cardReadStats.background = UiStyleHelper.createRoundedCardDrawable(cardSurface, 8f, withStroke = true)
+        } else {
             cardReadStats.background = UiStyleHelper.createRoundedCardDrawable(cardSurface, 15f, withStroke = true)
             tvStatReadTime.setTextColor(requireContext().accentColor)
         }

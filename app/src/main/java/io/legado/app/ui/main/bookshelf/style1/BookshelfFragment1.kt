@@ -2,15 +2,15 @@
 
 package io.legado.app.ui.main.bookshelf.style1
 
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
-import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentManager
-import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentStatePagerAdapter
 import com.google.android.material.tabs.TabLayout
 import io.legado.app.R
@@ -28,6 +28,7 @@ import io.legado.app.ui.book.search.SearchActivity
 import io.legado.app.ui.main.bookshelf.BaseBookshelfFragment
 import io.legado.app.ui.main.bookshelf.style1.books.BooksFragment
 import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.isCreated
 import io.legado.app.utils.setEdgeEffectColor
@@ -79,8 +80,15 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
         tabLayout.tabMode = TabLayout.MODE_SCROLLABLE
         val accent = requireContext().accentColor
         if (AppConfig.isEInkMode) {
+            tabLayout.setSelectedTabIndicator(GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setSize(0, 2.5f.dpToPx().toInt().coerceAtLeast(2))
+                setColor(Color.BLACK)
+            })
+            tabLayout.setSelectedTabIndicatorGravity(TabLayout.INDICATOR_GRAVITY_BOTTOM)
             tabLayout.isTabIndicatorFullWidth = false
-            tabLayout.setSelectedTabIndicatorColor(accent)
+            tabLayout.setSelectedTabIndicatorColor(Color.BLACK)
+            tabLayout.setTabTextColors(0xFF666666.toInt(), Color.BLACK)
         } else {
             tabLayout.isTabIndicatorFullWidth = true
             tabLayout.setSelectedTabIndicatorColor(ColorUtils.withAlpha(accent, 0.16f))
@@ -124,12 +132,21 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
         )
         chips.forEach { (chip, filter) ->
             val selected = progressFilter == filter
-            chip.background = UiStyleHelper.createRoundedCardDrawable(
-                if (selected) activeBg else normalBg,
-                14f,
-                withStroke = false
-            )
-            chip.setTextColor(if (selected) accent else normalText)
+            if (AppConfig.isEInkMode) {
+                chip.background = UiStyleHelper.createRoundedCardDrawable(
+                    Color.WHITE,
+                    14f,
+                    withStroke = selected
+                )
+                chip.setTextColor(if (selected) Color.BLACK else 0xFF666666.toInt())
+            } else {
+                chip.background = UiStyleHelper.createRoundedCardDrawable(
+                    if (selected) activeBg else normalBg,
+                    14f,
+                    withStroke = false
+                )
+                chip.setTextColor(if (selected) accent else normalText)
+            }
         }
     }
 

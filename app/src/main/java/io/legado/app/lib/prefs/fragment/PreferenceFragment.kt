@@ -35,17 +35,23 @@ abstract class PreferenceFragment : PreferenceFragmentCompat() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         listView.clipToPadding = false
-        listView.applyNavigationBarPadding()
+        val isMainTab = activity is io.legado.app.ui.main.MainActivity
+        val extraBottom = when {
+            isMainTab && AppConfig.isEInkMode -> 84.dpToPx()
+            isMainTab -> 108.dpToPx()
+            else -> 16.dpToPx()
+        }
+        val topPad = if (AppConfig.isEInkMode) listView.paddingTop else 6.dpToPx()
+        listView.setPadding(
+            listView.paddingLeft,
+            topPad,
+            listView.paddingRight,
+            extraBottom
+        )
+        listView.applyNavigationBarPadding(withInitialPadding = true)
         if (!AppConfig.isEInkMode) {
             setDivider(ColorDrawable(Color.TRANSPARENT))
             setDividerHeight(0)
-            val extraBottom = if (activity is io.legado.app.ui.main.MainActivity) 92.dpToPx() else 16.dpToPx()
-            listView.setPadding(
-                listView.paddingLeft,
-                6.dpToPx(),
-                listView.paddingRight,
-                listView.paddingBottom + extraBottom
-            )
             listView.addItemDecoration(InsetGroupedDecoration(requireContext().backgroundColor))
         }
     }

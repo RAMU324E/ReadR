@@ -60,16 +60,6 @@
         <item>調整章節位置</item>
     </string-array>
 
-    <string-array name="icon_names">
-        <item>iconMain</item>
-        <item>icon1</item>
-        <item>icon2</item>
-        <item>icon3</item>
-        <item>icon4</item>
-        <item>icon5</item>
-        <item>icon6</item>
-    </string-array>
-
     <string-array name="chinese_mode">
         <item>關閉</item>
         <item>繁體轉簡體</item>

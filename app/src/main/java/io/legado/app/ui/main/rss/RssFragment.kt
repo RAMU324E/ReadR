@@ -17,6 +17,7 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.RssSource
 import io.legado.app.databinding.FragmentRssBinding
 import io.legado.app.databinding.ItemRssBinding
+import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.lib.theme.primaryTextColor
@@ -27,7 +28,9 @@ import io.legado.app.ui.rss.read.ReadRssActivity
 import io.legado.app.ui.rss.source.edit.RssSourceEditActivity
 import io.legado.app.ui.rss.source.manage.RssSourceActivity
 import io.legado.app.ui.rss.subscription.RuleSubActivity
+import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.applyTint
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChange
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.setEdgeEffectColor
@@ -125,15 +128,15 @@ class RssFragment() : VMBaseFragment<RssViewModel>(R.layout.fragment_rss),
 
     private fun initRecyclerView() {
         binding.recyclerView.setEdgeEffectColor(primaryColor)
-        if (!io.legado.app.help.config.AppConfig.isEInkMode) {
-            binding.recyclerView.clipToPadding = false
-            binding.recyclerView.setPadding(0, 0, 0, (96 * resources.displayMetrics.density).toInt())
-        }
+        binding.recyclerView.clipToPadding = false
+        val padBottom = if (AppConfig.isEInkMode) 84.dpToPx() else 108.dpToPx()
+        binding.recyclerView.setPadding(0, 0, 0, padBottom)
+        binding.recyclerView.applyNavigationBarPadding(withInitialPadding = true)
         binding.recyclerView.adapter = adapter
         adapter.addHeaderView {
             ItemRssBinding.inflate(layoutInflater, it, false).apply {
                 tvName.setText(R.string.rule_subscription)
-                ivIcon.setImageResource(R.drawable.image_legado)
+                ivIcon.setImageResource(R.drawable.icon_read_book)
                 root.setOnClickListener {
                     startActivity<RuleSubActivity>()
                 }
