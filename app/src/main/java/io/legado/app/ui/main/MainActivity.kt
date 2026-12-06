@@ -429,8 +429,22 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     private inner class PageChangeCallback : ViewPager.SimpleOnPageChangeListener() {
 
         override fun onPageSelected(position: Int) {
+            val changed = pagePosition != position
             pagePosition = position
             binding.bottomNavigationView.menu[realPositions[position]].isChecked = true
+            if (changed && !AppConfig.isEInkMode) {
+                fragmentMap[getFragmentId(position)]?.view?.let { target ->
+                    target.animate().cancel()
+                    target.alpha = 0.86f
+                    target.translationY = 6f.dpToPx()
+                    target.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(135L)
+                        .setInterpolator(UiStyleHelper.easeOutInterpolator)
+                        .start()
+                }
+            }
         }
 
     }

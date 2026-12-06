@@ -96,7 +96,7 @@ class BooksAdapterList(
         holder.itemView.apply {
             setOnClickListener {
                 getItem(holder.layoutPosition)?.let {
-                    callBack.open(it)
+                    callBack.open(it, binding.ivCover)
                 }
             }
 

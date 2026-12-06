@@ -76,7 +76,7 @@ class BooksAdapterGrid(context: Context, private val callBack: CallBack) :
         holder.itemView.apply {
             setOnClickListener {
                 getItem(holder.layoutPosition)?.let {
-                    callBack.open(it)
+                    callBack.open(it, binding.ivCover)
                 }
             }
 

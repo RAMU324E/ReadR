@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.view.Gravity
@@ -263,6 +264,17 @@ class ReadBookActivity : BaseReadBookActivity(),
         binding.cursorLeft.setOnTouchListener(this)
         binding.cursorRight.setOnTouchListener(this)
         window.setBackgroundDrawable(null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (AppConfig.isEInkMode) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            } else {
+                overrideActivityTransition(
+                    OVERRIDE_TRANSITION_CLOSE,
+                    R.anim.anim_book_close_enter,
+                    R.anim.anim_book_close_exit
+                )
+            }
+        }
         upScreenTimeOut()
         ReadBook.register(this)
         onBackPressedDispatcher.addCallback(this) {
@@ -1589,15 +1601,27 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun finishWithBookTransition() {
+        super.finish()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (AppConfig.isEInkMode) {
+                overridePendingTransition(0, 0)
+            } else {
+                overridePendingTransition(R.anim.anim_book_close_enter, R.anim.anim_book_close_exit)
+            }
+        }
+    }
+
     override fun finish() {
-        val book = ReadBook.book ?: return super.finish()
+        val book = ReadBook.book ?: return finishWithBookTransition()
 
         if (ReadBook.inBookshelf) {
-            return super.finish()
+            return finishWithBookTransition()
         }
 
         if (!AppConfig.showAddToShelfAlert) {
-            viewModel.removeFromBookshelf { super.finish() }
+            viewModel.removeFromBookshelf { finishWithBookTransition() }
         } else {
             alert(title = getString(R.string.add_to_bookshelf)) {
                 setMessage(getString(R.string.check_add_bookshelf, book.name))
@@ -1607,7 +1631,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                     ReadBook.inBookshelf = true
                     setResult(RESULT_OK)
                 }
-                noButton { viewModel.removeFromBookshelf { super.finish() } }
+                noButton { viewModel.removeFromBookshelf { finishWithBookTransition() } }
             }
         }
     }

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <set xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="190"
-    android:interpolator="@android:interpolator/fast_out_slow_in">
+    android:duration="220"
+    android:interpolator="@interpolator/ease_out_emphasized">
     <translate
         android:fromXDelta="0%"
-        android:toXDelta="-4%" />
+        android:toXDelta="-3.5%" />
     <alpha
         android:fromAlpha="1.0"
         android:toAlpha="0.92" />

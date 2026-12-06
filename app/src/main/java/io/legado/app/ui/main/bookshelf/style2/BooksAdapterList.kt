@@ -89,7 +89,7 @@ class BooksAdapterList(context: Context, callBack: CallBack) :
 
         fun registerListener(item: Any) {
             binding.root.setOnClickListener {
-                callBack.onItemClick(item)
+                callBack.onItemClick(item, binding.ivCover)
             }
             binding.root.onLongClick {
                 callBack.onItemLongClick(item)

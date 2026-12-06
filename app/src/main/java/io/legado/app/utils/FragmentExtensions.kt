@@ -7,8 +7,10 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.view.View
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
+import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.edit
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
@@ -91,6 +93,7 @@ inline fun <reified T : Activity> Fragment.startActivity(
 
 fun Fragment.startActivityForBook(
     book: Book,
+    sourceView: View? = null,
     configIntent: Intent.() -> Unit = {},
 ) {
     val cls = when {
@@ -98,11 +101,27 @@ fun Fragment.startActivityForBook(
         !book.isLocal && book.isImage && AppConfig.showMangaUi -> ReadMangaActivity::class.java
         else -> ReadBookActivity::class.java
     }
-    val intent = Intent(requireActivity(), cls)
-    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val activity = requireActivity()
+    val intent = Intent(activity, cls)
     intent.putExtra("bookUrl", book.bookUrl)
     intent.apply(configIntent)
-    startActivity(intent)
+    val options = when {
+        AppConfig.isEInkMode -> ActivityOptionsCompat.makeCustomAnimation(activity, 0, 0).toBundle()
+        sourceView != null && sourceView.width > 0 && sourceView.height > 0 ->
+            ActivityOptionsCompat.makeClipRevealAnimation(
+                sourceView,
+                0,
+                0,
+                sourceView.width,
+                sourceView.height
+            ).toBundle()
+        else -> null
+    }
+    if (options != null) {
+        startActivity(intent, options)
+    } else {
+        startActivity(intent)
+    }
 }
 
 fun Fragment.showHelp(fileName: String) {

@@ -274,8 +274,8 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
         binding.rvBookshelf.adapter = null
     }
 
-    override fun open(book: Book) {
-        startActivityForBook(book)
+    override fun open(book: Book, sourceView: View?) {
+        startActivityForBook(book, sourceView)
     }
 
     override fun openBookInfo(book: Book) {

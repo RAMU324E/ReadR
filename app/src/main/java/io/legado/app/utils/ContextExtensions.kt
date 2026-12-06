@@ -29,8 +29,10 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.view.View
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
+import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
@@ -56,13 +58,16 @@ import kotlin.system.exitProcess
 
 inline fun <reified A : Activity> Context.startActivity(configIntent: Intent.() -> Unit = {}) {
     val intent = Intent(this, A::class.java)
-    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (this !is Activity) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
     intent.apply(configIntent)
     startActivity(intent)
 }
 
 fun Context.startActivityForBook(
     book: Book,
+    sourceView: View? = null,
     configIntent: Intent.() -> Unit = {},
 ) {
     val cls = when {
@@ -71,10 +76,28 @@ fun Context.startActivityForBook(
         else -> ReadBookActivity::class.java
     }
     val intent = Intent(this, cls)
-    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (this !is Activity) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
     intent.putExtra("bookUrl", book.bookUrl)
     intent.apply(configIntent)
-    startActivity(intent)
+    val options = when {
+        AppConfig.isEInkMode -> ActivityOptionsCompat.makeCustomAnimation(this, 0, 0).toBundle()
+        sourceView != null && sourceView.width > 0 && sourceView.height > 0 ->
+            ActivityOptionsCompat.makeClipRevealAnimation(
+                sourceView,
+                0,
+                0,
+                sourceView.width,
+                sourceView.height
+            ).toBundle()
+        else -> null
+    }
+    if (options != null) {
+        startActivity(intent, options)
+    } else {
+        startActivity(intent)
+    }
 }
 
 
