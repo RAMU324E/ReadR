@@ -56,36 +56,14 @@
 
 ## 在线 TTS 快速配置
 
-进入路径：`阅读页菜单 → 朗读 → 设置 → 朗读引擎 → 新建/编辑`（未提及字段留空即可）。
+进入路径：`阅读页菜单 → 朗读 → 设置 → 朗读引擎 → 新建/编辑`
 
-<details>
-<summary><b>MiMo TTS 配置示例</b></summary>
+1. 在顶部「快捷模板」直接点选 **`通用 /v1/tts`**、**`xAI TTS`**、**`OpenAI TTS`**、**`MiMo TTS`** 或 **`GET 简易`**；
+2. 粘贴自己的 **API Key**（自动生成 `Bearer` 或 `api-key` 请求头，无需手写 JSON Header）；
+3. 按需微调多行 JSON 请求体里的 `voice_id` / `voice` / `language` 等字段；
+4. 点击底部 **「试听测试」** 验证声音与延迟，满意后点 **「保存」**（同服务多音色可直接点 **「另存为新引擎」** 克隆修改）。
 
-```text
-URL：
-https://api.xiaomimimo.com/v1/chat/completions,{"method":"POST","body":{"model":"mimo-v2-tts","messages":[{"role":"assistant","content":{{JSON.stringify(speakText)}}}],"audio":{"format":"wav","voice":"default_zh"}}}
-
-请求头（Header）：
-{"Authorization":"Bearer 你的 MIMO_API_KEY","Content-Type":"application/json"}
-```
-
-</details>
-
-<details>
-<summary><b>xAI / Grok TTS 配置示例</b></summary>
-
-```text
-URL：
-https://api.x.ai/v1/tts,{"method":"POST","body":{"text":{{JSON.stringify(speakText)}},"voice_id":"eve","language":"auto"}}
-
-Content-Type：
-audio/mpeg
-
-请求头（Header）：
-{"Authorization":"Bearer 你的 xAI API Key","Content-Type":"application/json"}
-```
-
-</details>
+> 仍支持点击右上角「原始模式」查看或编辑传统 `url,{"method":...}` 与 `@js:` 脚本格式，完全兼容历史配置。
 
 ---
 
