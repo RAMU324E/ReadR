@@ -2,6 +2,7 @@ package io.legado.app.ui.welcome
 
 import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import androidx.core.view.postDelayed
 import io.legado.app.base.BaseActivity
@@ -11,14 +12,19 @@ import io.legado.app.data.appDb
 import io.legado.app.databinding.ActivityWelcomeBinding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ThemeConfig
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.backgroundColor
+import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.main.MainActivity
 import io.legado.app.utils.BitmapUtils
+import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.fullScreen
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefString
+import io.legado.app.utils.setNavigationBarColorAuto
 import io.legado.app.utils.setStatusBarColorAuto
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.viewbindingdelegate.viewBinding
@@ -30,14 +36,37 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
     override val binding by viewBinding(ActivityWelcomeBinding::inflate)
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
-        binding.ivBook.setColorFilter(accentColor)
-        binding.vwTitleLine.setBackgroundColor(accentColor)
+        binding.root.setBackgroundColor(backgroundColor)
+        binding.tvTitle.setTextColor(getPrimaryTextColor(ColorUtils.isColorLight(backgroundColor)))
+        binding.vwTitleLine.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 2f.dpToPx()
+            setColor(ColorUtils.withAlpha(accentColor, 0.72f))
+        }
+        binding.tvSubTitle.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(accentColor)
+        }
+        if (!AppConfig.isEInkMode) {
+            binding.tvLegado.alpha = 0f
+            binding.tvLegado.translationY = 10f.dpToPx()
+            binding.tvLegado.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(UiStyleHelper.easeOutInterpolator)
+                .start()
+        }
         // 避免从桌面启动程序后，会重新实例化入口类的activity
         if (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0) {
             finish()
         } else {
-            binding.root.postDelayed(600) { startMainActivity() }
+            binding.root.postDelayed(380) { startMainActivity() }
         }
+    }
+
+    override fun upNavigationBarColor() {
+        setNavigationBarColorAuto(backgroundColor)
     }
 
     override fun setupSystemBar() {
@@ -77,10 +106,14 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
         super.upBackgroundImage()
     }
 
+    @Suppress("DEPRECATION")
     private fun startMainActivity() {
         startActivity<MainActivity>()
         if (getPrefBoolean(PreferKey.defaultToRead) && appDb.bookDao.lastReadBook != null) {
             startActivity<ReadBookActivity>()
+        }
+        if (!AppConfig.isEInkMode) {
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }
         finish()
     }
