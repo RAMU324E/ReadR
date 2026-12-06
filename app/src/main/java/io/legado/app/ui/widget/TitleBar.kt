@@ -20,6 +20,7 @@ import com.google.android.material.appbar.AppBarLayout
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.elevation
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.utils.activity
@@ -180,6 +181,8 @@ class TitleBar @JvmOverloads constructor(
 
             if (AppConfig.isEInkMode) {
                 setBackgroundResource(R.drawable.bg_eink_border_bottom)
+            } else if (context.primaryColor == context.backgroundColor) {
+                setBackgroundColor(context.primaryColor)
             } else {
                 background = UiStyleHelper.createHairlineBottomBarDrawable(context.primaryColor)
             }

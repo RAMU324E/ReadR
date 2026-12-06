@@ -125,6 +125,10 @@ class RssFragment() : VMBaseFragment<RssViewModel>(R.layout.fragment_rss),
 
     private fun initRecyclerView() {
         binding.recyclerView.setEdgeEffectColor(primaryColor)
+        if (!io.legado.app.help.config.AppConfig.isEInkMode) {
+            binding.recyclerView.clipToPadding = false
+            binding.recyclerView.setPadding(0, 0, 0, (96 * resources.displayMetrics.density).toInt())
+        }
         binding.recyclerView.adapter = adapter
         adapter.addHeaderView {
             ItemRssBinding.inflate(layoutInflater, it, false).apply {

@@ -31,8 +31,12 @@ import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.storage.Backup
 import io.legado.app.lib.dialogs.alert
+import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.elevation
 import io.legado.app.lib.theme.primaryColor
+import io.legado.app.utils.dpToPx
+import io.legado.app.utils.setNavigationBarColorAuto
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.about.CrashLogsDialog
 import io.legado.app.ui.main.bookshelf.BaseBookshelfFragment
@@ -176,20 +180,36 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         }
     }
 
+    override fun upNavigationBarColor() {
+        setNavigationBarColorAuto(backgroundColor)
+    }
+
     private fun initView() = binding.run {
         viewPagerMain.setEdgeEffectColor(primaryColor)
         viewPagerMain.offscreenPageLimit = 3
         viewPagerMain.adapter = adapter
         viewPagerMain.addOnPageChangeListener(PageChangeCallback())
-        bottomNavigationView.elevation = elevation
         bottomNavigationView.setOnNavigationItemSelectedListener(this@MainActivity)
         bottomNavigationView.setOnNavigationItemReselectedListener(this@MainActivity)
         if (AppConfig.isEInkMode) {
             bottomNavigationView.setBackgroundResource(R.drawable.bg_eink_border_top)
+            (bottomNavigationView.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+                marginStart = 0
+                marginEnd = 0
+                bottomMargin = 0
+            }
         }
         bottomNavigationView.setOnApplyWindowInsetsListenerCompat { view, windowInsets ->
             val height = windowInsets.navigationBarHeight
-            view.bottomPadding = height
+            if (AppConfig.isEInkMode) {
+                view.bottomPadding = height
+            } else {
+                val lp = view.layoutParams as? ViewGroup.MarginLayoutParams
+                if (lp != null) {
+                    lp.bottomMargin = maxOf(height, 14.dpToPx()) + 8.dpToPx()
+                    view.layoutParams = lp
+                }
+            }
             windowInsets.inset(0, 0, 0, height)
         }
     }

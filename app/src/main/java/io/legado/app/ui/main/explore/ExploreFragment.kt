@@ -109,6 +109,10 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
 
     private fun initRecyclerView() {
         binding.rvFind.setEdgeEffectColor(primaryColor)
+        if (!io.legado.app.help.config.AppConfig.isEInkMode) {
+            binding.rvFind.clipToPadding = false
+            binding.rvFind.setPadding(0, 0, 0, (96 * resources.displayMetrics.density).toInt())
+        }
         binding.rvFind.layoutManager = linearLayoutManager
         binding.rvFind.adapter = adapter
         adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {

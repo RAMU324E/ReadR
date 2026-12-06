@@ -69,7 +69,7 @@ by appCtx.getSharedPreferences("local", Context.MODE_PRIVATE) {
         get() = !isLastVersion(1, "localBookTocVersion")
 
     val needUpModernTheme: Boolean
-        get() = !isLastVersion(1, "modernThemeVersion")
+        get() = !isLastVersion(2, "modernThemeVersion")
 
     val needUpRssSources: Boolean
         get() = !isLastVersion(6, "rssSourceVersion")

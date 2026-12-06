@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#121214</color>
-    <color name="primaryDark">#0C0C0E</color>
-    <color name="accent">#0A84FF</color>
+    <color name="primary">#0F0F11</color>
+    <color name="primaryDark">#0A0A0C</color>
+    <color name="accent">#C9826B</color>
 
     <color name="disabled">@color/md_dark_disabled</color>
 
-    <color name="background">#121214</color>
-    <color name="background_card">#1C1C1E</color>
-    <color name="background_menu">#1C1C1E</color>
-    <color name="background_prefs">#101C1C1E</color>
+    <color name="background">#0F0F11</color>
+    <color name="background_card">#1B1B1E</color>
+    <color name="background_menu">#242428</color>
+    <color name="background_prefs">#101B1B1E</color>
 
     <color name="night_mask">#69000000</color>
 
@@ -18,7 +18,7 @@
     <color name="transparent30">#30ffffff</color>
     <color name="transparent50">#50ffffff</color>
 
-    <color name="bg_divider_line">#18FFFFFF</color>
+    <color name="bg_divider_line">#16FFF8EC</color>
 
     <color name="btn_bg_press">#634D4D4D</color>
     <color name="btn_bg_press_2">#63686868</color>
@@ -29,14 +29,14 @@
     <color name="tv_btn_normal_black">#737373</color>
     <color name="tv_btn_press_black">#565656</color>
 
-    <color name="primaryText">#F5F5F7</color>
-    <color name="secondaryText">#8E8E93</color>
-    <color name="tv_text_summary">#A1A1A6</color>
-    <color name="menu_color_default">#B7B7BC</color>
+    <color name="primaryText">#EBE8E0</color>
+    <color name="secondaryText">#8A8780</color>
+    <color name="tv_text_summary">#9C9890</color>
+    <color name="menu_color_default">#B5B1A8</color>
 
 
     <color name="tv_text_button_nor">#242428</color>
 
     <!--statusBarBackground-->
-    <color name="navigation_bar_bag">#1C1C1E</color>
+    <color name="navigation_bar_bag">#0F0F11</color>
 </resources>

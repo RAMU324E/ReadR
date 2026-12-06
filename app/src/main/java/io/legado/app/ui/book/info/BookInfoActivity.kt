@@ -157,11 +157,35 @@ class BookInfoActivity :
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         binding.titleBar.setBackgroundResource(R.color.transparent)
         binding.refreshLayout?.setColorSchemeColors(accentColor)
-        binding.arcView.setBgColor(backgroundColor)
+        if (AppConfig.isEInkMode) {
+            binding.arcView.setBgColor(backgroundColor)
+        } else {
+            binding.arcView.setBgColor(android.graphics.Color.TRANSPARENT)
+            binding.arcView.background =
+                io.legado.app.lib.theme.UiStyleHelper.createTopRoundedSheetDrawable(
+                    backgroundColor,
+                    radiusDp = 26f,
+                    withTopStroke = false
+                )
+        }
         binding.llInfo.setBackgroundColor(backgroundColor)
-        binding.flAction.setBackgroundColor(bottomBackground)
+        binding.flAction.background = if (AppConfig.isEInkMode) {
+            android.graphics.drawable.ColorDrawable(bottomBackground)
+        } else {
+            io.legado.app.lib.theme.UiStyleHelper.createHairlineTopBarDrawable(bottomBackground)
+        }
         binding.flAction.applyNavigationBarPadding()
         binding.tvShelf.setTextColor(getPrimaryTextColor(ColorUtils.isColorLight(bottomBackground)))
+        if (!AppConfig.isEInkMode) {
+            binding.tvShelf.background =
+                io.legado.app.lib.theme.UiStyleHelper.createRoundedCardDrawable(
+                    io.legado.app.lib.theme.UiStyleHelper.tonalSurfaceColor(bottomBackground),
+                    radiusDp = 23f,
+                    withStroke = false
+                )
+            io.legado.app.lib.theme.UiStyleHelper.applyPressFeedback(binding.tvShelf, 0.96f)
+            io.legado.app.lib.theme.UiStyleHelper.applyPressFeedback(binding.tvRead, 0.96f)
+        }
         binding.tvToc.text = getString(R.string.toc_s, getString(R.string.loading))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
             binding.tvIntro.revealOnFocusHint = false

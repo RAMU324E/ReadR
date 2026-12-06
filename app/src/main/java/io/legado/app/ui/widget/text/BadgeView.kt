@@ -88,13 +88,12 @@ class BadgeView @JvmOverloads constructor(
             setLayoutParams(layoutParams)
         }
 
-        //setTypeface(Typeface.DEFAULT_BOLD);
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        setPadding(dip2Px(5f), dip2Px(1f), dip2Px(5f), dip2Px(1f))
-        radius = radios.toFloat()
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+        setPadding(dip2Px(5.5f), dip2Px(1.5f), dip2Px(5.5f), dip2Px(1.5f))
+        radius = 10f
 
         // set default background
-        setBackground(radius, context.accentColor)
+        setBackground(radius, Color.argb(185, 22, 20, 18))
 
         gravity = Gravity.CENTER
 
@@ -102,7 +101,7 @@ class BadgeView @JvmOverloads constructor(
         isHideOnNull = true
         setBadgeCount(0)
         minWidth = dip2Px(16f)
-        minHeight = dip2Px(16f)
+        minHeight = dip2Px(15f)
     }
 
     override fun setBackgroundColor(color: Int) {
@@ -154,7 +153,7 @@ class BadgeView @JvmOverloads constructor(
         if (highlight) {
             setBackgroundColor(context.accentColor)
         } else {
-            setBackgroundColor(context.getCompatColor(R.color.darker_gray))
+            setBackgroundColor(Color.argb(180, 24, 22, 20))
         }
     }
 

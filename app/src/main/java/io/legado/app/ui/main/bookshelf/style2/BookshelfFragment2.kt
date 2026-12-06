@@ -80,6 +80,12 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
 
     private fun initRecyclerView() {
         binding.rvBookshelf.setEdgeEffectColor(primaryColor)
+        if (!AppConfig.isEInkMode) {
+            binding.rvBookshelf.clipToPadding = false
+            val padBottom = (96 * resources.displayMetrics.density).toInt()
+            val padH = (6 * resources.displayMetrics.density).toInt()
+            binding.rvBookshelf.setPadding(padH, (4 * resources.displayMetrics.density).toInt(), padH, padBottom)
+        }
         binding.refreshLayout.setColorSchemeColors(accentColor)
         binding.refreshLayout.setOnRefreshListener {
             binding.refreshLayout.isRefreshing = false

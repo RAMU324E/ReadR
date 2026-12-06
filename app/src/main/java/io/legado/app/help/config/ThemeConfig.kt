@@ -37,13 +37,14 @@ import java.io.File
 @Keep
 object ThemeConfig {
     const val configFileName = "themeConfig.json"
-    private val DEFAULT_DAY_PRIMARY = Color.parseColor("#FAF9F5")
-    private val DEFAULT_DAY_BACKGROUND = Color.parseColor("#F4F2EC")
-    private val DEFAULT_DAY_BOTTOM_BACKGROUND = Color.parseColor("#FAF9F5")
-    private val DEFAULT_NIGHT_PRIMARY = Color.parseColor("#121214")
-    private val DEFAULT_NIGHT_BACKGROUND = Color.parseColor("#121214")
-    private val DEFAULT_NIGHT_BOTTOM_BACKGROUND = Color.parseColor("#1C1C1E")
-    private val DEFAULT_ACCENT = Color.parseColor("#0A84FF")
+    private val DEFAULT_DAY_PRIMARY = Color.parseColor("#F4F1EA")
+    private val DEFAULT_DAY_BACKGROUND = Color.parseColor("#F4F1EA")
+    private val DEFAULT_DAY_BOTTOM_BACKGROUND = Color.parseColor("#FCFBF8")
+    private val DEFAULT_DAY_ACCENT = Color.parseColor("#A84432")
+    private val DEFAULT_NIGHT_PRIMARY = Color.parseColor("#0F0F11")
+    private val DEFAULT_NIGHT_BACKGROUND = Color.parseColor("#0F0F11")
+    private val DEFAULT_NIGHT_BOTTOM_BACKGROUND = Color.parseColor("#242428")
+    private val DEFAULT_NIGHT_ACCENT = Color.parseColor("#C9826B")
     val configFilePath = FileUtils.getPath(appCtx.filesDir, configFileName)
 
     val configList: ArrayList<Config> by lazy {
@@ -90,13 +91,14 @@ object ThemeConfig {
 
             val legacyDayPrimaries = setOf(
                 Color.parseColor("#795548"),
+                Color.parseColor("#FAF9F5"),
                 context.getCompatColor(R.color.md_brown_500),
                 0
             )
             val curDayPrimary = context.getPrefInt(PreferKey.cPrimary, 0)
             if (curDayPrimary in legacyDayPrimaries) {
                 context.putPrefInt(PreferKey.cPrimary, DEFAULT_DAY_PRIMARY)
-                context.putPrefInt(PreferKey.cAccent, DEFAULT_ACCENT)
+                context.putPrefInt(PreferKey.cAccent, DEFAULT_DAY_ACCENT)
                 context.putPrefInt(PreferKey.cBackground, DEFAULT_DAY_BACKGROUND)
                 context.putPrefInt(PreferKey.cBBackground, DEFAULT_DAY_BOTTOM_BACKGROUND)
             }
@@ -104,13 +106,14 @@ object ThemeConfig {
             val legacyNightPrimaries = setOf(
                 Color.BLACK,
                 Color.parseColor("#303030"),
+                Color.parseColor("#121214"),
                 context.getCompatColor(R.color.md_blue_grey_600),
                 0
             )
             val curNightPrimary = context.getPrefInt(PreferKey.cNPrimary, 0)
             if (curNightPrimary in legacyNightPrimaries) {
                 context.putPrefInt(PreferKey.cNPrimary, DEFAULT_NIGHT_PRIMARY)
-                context.putPrefInt(PreferKey.cNAccent, DEFAULT_ACCENT)
+                context.putPrefInt(PreferKey.cNAccent, DEFAULT_NIGHT_ACCENT)
                 context.putPrefInt(PreferKey.cNBackground, DEFAULT_NIGHT_BACKGROUND)
                 context.putPrefInt(PreferKey.cNBBackground, DEFAULT_NIGHT_BOTTOM_BACKGROUND)
             }
@@ -247,7 +250,7 @@ object ThemeConfig {
         val primary =
             context.getPrefInt(PreferKey.cPrimary, DEFAULT_DAY_PRIMARY)
         val accent =
-            context.getPrefInt(PreferKey.cAccent, DEFAULT_ACCENT)
+            context.getPrefInt(PreferKey.cAccent, DEFAULT_DAY_ACCENT)
         val background =
             context.getPrefInt(PreferKey.cBackground, DEFAULT_DAY_BACKGROUND)
         val bBackground =
@@ -267,7 +270,7 @@ object ThemeConfig {
         val primary =
             context.getPrefInt(PreferKey.cNPrimary, DEFAULT_NIGHT_PRIMARY)
         val accent =
-            context.getPrefInt(PreferKey.cNAccent, DEFAULT_ACCENT)
+            context.getPrefInt(PreferKey.cNAccent, DEFAULT_NIGHT_ACCENT)
         val background =
             context.getPrefInt(PreferKey.cNBackground, DEFAULT_NIGHT_BACKGROUND)
         val bBackground =
@@ -301,7 +304,7 @@ object ThemeConfig {
                 val primary =
                     getPrefInt(PreferKey.cNPrimary, DEFAULT_NIGHT_PRIMARY)
                 val accent =
-                    getPrefInt(PreferKey.cNAccent, DEFAULT_ACCENT)
+                    getPrefInt(PreferKey.cNAccent, DEFAULT_NIGHT_ACCENT)
                 var background =
                     getPrefInt(PreferKey.cNBackground, DEFAULT_NIGHT_BACKGROUND)
                 if (ColorUtils.isColorLight(background)) {
@@ -322,7 +325,7 @@ object ThemeConfig {
                 val primary =
                     getPrefInt(PreferKey.cPrimary, DEFAULT_DAY_PRIMARY)
                 val accent =
-                    getPrefInt(PreferKey.cAccent, DEFAULT_ACCENT)
+                    getPrefInt(PreferKey.cAccent, DEFAULT_DAY_ACCENT)
                 var background =
                     getPrefInt(PreferKey.cBackground, DEFAULT_DAY_BACKGROUND)
                 if (!ColorUtils.isColorLight(background)) {

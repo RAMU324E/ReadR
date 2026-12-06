@@ -1,49 +1,49 @@
 [
   {
-    "themeName": "暖纸极简",
+    "themeName": "暖纸朱印",
     "isNightTheme": false,
-    "primaryColor": "#FAF9F5",
-    "accentColor": "#0A84FF",
-    "backgroundColor": "#F4F2EC",
-    "bottomBackground": "#FAF9F5"
-  },
-  {
-    "themeName": "静谧深空",
-    "isNightTheme": true,
-    "primaryColor": "#121214",
-    "accentColor": "#0A84FF",
-    "backgroundColor": "#121214",
-    "bottomBackground": "#1C1C1E"
-  },
-  {
-    "themeName": "羊皮暖杏",
-    "isNightTheme": false,
-    "primaryColor": "#F6EFE2",
+    "primaryColor": "#F4F1EA",
     "accentColor": "#A84432",
-    "backgroundColor": "#EFE7D8",
-    "bottomBackground": "#F6EFE2"
+    "backgroundColor": "#F4F1EA",
+    "bottomBackground": "#FCFBF8"
+  },
+  {
+    "themeName": "静谧墨夜",
+    "isNightTheme": true,
+    "primaryColor": "#0F0F11",
+    "accentColor": "#C9826B",
+    "backgroundColor": "#0F0F11",
+    "bottomBackground": "#242428"
+  },
+  {
+    "themeName": "暖纸纯墨",
+    "isNightTheme": false,
+    "primaryColor": "#F4F1EA",
+    "accentColor": "#1C1916",
+    "backgroundColor": "#F4F1EA",
+    "bottomBackground": "#FCFBF8"
+  },
+  {
+    "themeName": "曜石暖白",
+    "isNightTheme": true,
+    "primaryColor": "#0F0F11",
+    "accentColor": "#EAE6DC",
+    "backgroundColor": "#0F0F11",
+    "bottomBackground": "#242428"
   },
   {
     "themeName": "A屏纯黑",
     "isNightTheme": true,
     "primaryColor": "#000000",
-    "accentColor": "#0A84FF",
+    "accentColor": "#C9826B",
     "backgroundColor": "#000000",
-    "bottomBackground": "#121214"
+    "bottomBackground": "#161618"
   },
   {
     "themeName": "经典棕",
     "isNightTheme": false,
     "primaryColor": "#795548",
     "accentColor": "#E53935",
-    "backgroundColor": "#F5F5F5",
-    "bottomBackground": "#EEEEEE"
-  },
-  {
-    "themeName": "典雅蓝",
-    "isNightTheme": false,
-    "primaryColor": "#03A9F4",
-    "accentColor": "#AD1457",
     "backgroundColor": "#F5F5F5",
     "bottomBackground": "#EEEEEE"
   }

@@ -210,18 +210,24 @@ class ReadMenu @JvmOverloads constructor(
             llBottomBg.background = UiStyleHelper.createRoundedCardDrawable(bgColor, 22f)
             llBottomBg.elevation = 6f.dpToPx()
         }
-        fabSearch.backgroundTintList = bottomBackgroundList
+        val pillFill = UiStyleHelper.tonalSurfaceColor(bgColor)
+        val nightPillFill = if (AppConfig.isEInkMode) {
+            Color.WHITE
+        } else {
+            ColorUtils.withAlpha(context.accentColor, 0.14f)
+        }
+        fabSearch.background = UiStyleHelper.createRoundedCardDrawable(pillFill, 12f, withStroke = false)
         fabSearch.setColorFilter(textColor)
-        fabAutoPage.backgroundTintList = bottomBackgroundList
+        fabAutoPage.background = UiStyleHelper.createRoundedCardDrawable(pillFill, 12f, withStroke = false)
         fabAutoPage.setColorFilter(textColor)
-        fabReplaceRule.backgroundTintList = bottomBackgroundList
+        fabReplaceRule.background = UiStyleHelper.createRoundedCardDrawable(pillFill, 12f, withStroke = false)
         fabReplaceRule.setColorFilter(textColor)
-        fabNightTheme.backgroundTintList = bottomBackgroundList
-        fabNightTheme.setColorFilter(textColor)
-        UiStyleHelper.applyPressFeedback(fabSearch, 0.92f)
-        UiStyleHelper.applyPressFeedback(fabAutoPage, 0.92f)
-        UiStyleHelper.applyPressFeedback(fabReplaceRule, 0.92f)
-        UiStyleHelper.applyPressFeedback(fabNightTheme, 0.92f)
+        fabNightTheme.background = UiStyleHelper.createRoundedCardDrawable(nightPillFill, 12f, withStroke = false)
+        fabNightTheme.setColorFilter(if (AppConfig.isEInkMode) textColor else context.accentColor)
+        UiStyleHelper.applyPressFeedback(fabSearch, 0.94f)
+        UiStyleHelper.applyPressFeedback(fabAutoPage, 0.94f)
+        UiStyleHelper.applyPressFeedback(fabReplaceRule, 0.94f)
+        UiStyleHelper.applyPressFeedback(fabNightTheme, 0.94f)
         UiStyleHelper.applyPressFeedback(llCatalog, 0.94f)
         UiStyleHelper.applyPressFeedback(llReadAloud, 0.94f)
         UiStyleHelper.applyPressFeedback(llFont, 0.94f)

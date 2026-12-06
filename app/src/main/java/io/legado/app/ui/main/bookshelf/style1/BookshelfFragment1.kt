@@ -22,6 +22,8 @@ import io.legado.app.ui.book.group.GroupEditDialog
 import io.legado.app.ui.book.search.SearchActivity
 import io.legado.app.ui.main.bookshelf.BaseBookshelfFragment
 import io.legado.app.ui.main.bookshelf.style1.books.BooksFragment
+import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.isCreated
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
@@ -68,9 +70,17 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
 
     private fun initView() {
         binding.viewPagerBookshelf.setEdgeEffectColor(primaryColor)
-        tabLayout.isTabIndicatorFullWidth = false
         tabLayout.tabMode = TabLayout.MODE_SCROLLABLE
-        tabLayout.setSelectedTabIndicatorColor(requireContext().accentColor)
+        val accent = requireContext().accentColor
+        if (AppConfig.isEInkMode) {
+            tabLayout.isTabIndicatorFullWidth = false
+            tabLayout.setSelectedTabIndicatorColor(accent)
+        } else {
+            tabLayout.isTabIndicatorFullWidth = true
+            tabLayout.setSelectedTabIndicatorColor(ColorUtils.withAlpha(accent, 0.16f))
+            val normalText = requireContext().getCompatColor(R.color.secondaryText)
+            tabLayout.setTabTextColors(normalText, accent)
+        }
         tabLayout.setupWithViewPager(binding.viewPagerBookshelf)
         binding.viewPagerBookshelf.offscreenPageLimit = 1
         binding.viewPagerBookshelf.adapter = adapter

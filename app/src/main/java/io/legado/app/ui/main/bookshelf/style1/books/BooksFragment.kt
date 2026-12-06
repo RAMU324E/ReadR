@@ -94,6 +94,12 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
 
     private fun initRecyclerView() {
         binding.rvBookshelf.setEdgeEffectColor(primaryColor)
+        if (!AppConfig.isEInkMode) {
+            binding.rvBookshelf.clipToPadding = false
+            val padBottom = (96 * resources.displayMetrics.density).toInt()
+            val padH = (6 * resources.displayMetrics.density).toInt()
+            binding.rvBookshelf.setPadding(padH, (4 * resources.displayMetrics.density).toInt(), padH, padBottom)
+        }
         upFastScrollerBar()
         binding.refreshLayout.setColorSchemeColors(accentColor)
         binding.refreshLayout.setOnRefreshListener {

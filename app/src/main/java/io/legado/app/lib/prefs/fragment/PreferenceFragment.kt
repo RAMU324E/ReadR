@@ -39,11 +39,12 @@ abstract class PreferenceFragment : PreferenceFragmentCompat() {
         if (!AppConfig.isEInkMode) {
             setDivider(ColorDrawable(Color.TRANSPARENT))
             setDividerHeight(0)
+            val extraBottom = if (activity is io.legado.app.ui.main.MainActivity) 92.dpToPx() else 16.dpToPx()
             listView.setPadding(
                 listView.paddingLeft,
                 6.dpToPx(),
                 listView.paddingRight,
-                listView.paddingBottom + 16.dpToPx()
+                listView.paddingBottom + extraBottom
             )
             listView.addItemDecoration(InsetGroupedDecoration(requireContext().backgroundColor))
         }
