@@ -20,9 +20,10 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/images/ui_my_light.png" width="240" alt="暖纸朱印浅色界面" /><br /><sub><b>暖纸朱印（浅色）</b> · 分组卡片与悬浮胶囊底栏</sub></td>
-    <td align="center"><img src="docs/images/ui_my_dark.png" width="240" alt="静谧墨夜深色界面" /><br /><sub><b>静谧墨夜（深色）</b> · 分层黑曜石与暖赤陶强调</sub></td>
-    <td align="center"><img src="docs/images/ui_theme_light.png" width="240" alt="主题与外观设置" /><br /><sub><b>主题设置</b> · 现代胶囊开关与新图标</sub></td>
+    <td align="center"><img src="docs/images/ui_bookshelf_light.png" width="200" alt="暖纸朱印浅色书架" /><br /><sub><b>暖纸朱印 · 书架</b><br />莫兰迪精装封面与悬浮胶囊底栏</sub></td>
+    <td align="center"><img src="docs/images/ui_bookshelf_dark.png" width="200" alt="静谧墨夜暗色书架" /><br /><sub><b>静谧墨夜 · 书架</b><br />深色画廊质感与暖赤陶强调</sub></td>
+    <td align="center"><img src="docs/images/ui_reader_light.png" width="200" alt="暖纸阅读器与日语 Ruby 注音" /><br /><sub><b>沉浸阅读 · Ruby 注音</b><br />暖纸排版与原生振假名渲染</sub></td>
+    <td align="center"><img src="docs/images/ui_reader_dark.png" width="200" alt="暗夜阅读器与零黑边悬浮底栏" /><br /><sub><b>暗夜阅读 · 悬浮菜单</b><br />零黑边底栏与横向亮度调节</sub></td>
   </tr>
 </table>
 
