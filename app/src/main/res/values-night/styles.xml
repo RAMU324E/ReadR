@@ -5,6 +5,20 @@
     <style name="AppTheme.PopupOverlay" parent="ThemeOverlay.AppCompat.Dark">
         <item name="overlapAnchor">false</item>
         <item name="colorAccent">@color/md_grey_100</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:itemBackground">?attr/selectableItemBackground</item>
+        <item name="actionOverflowMenuStyle">@style/Style.PopupMenu</item>
+        <item name="popupMenuStyle">@style/Style.PopupMenu</item>
+        <item name="android:popupMenuStyle">@style/Style.PopupMenu</item>
+        <item name="listPopupWindowStyle">@style/Style.PopupMenu</item>
+        <item name="dropdownListPreferredItemHeight">44dp</item>
+        <item name="android:listPreferredItemHeightSmall">44dp</item>
+        <item name="android:listPreferredItemPaddingLeft">18dp</item>
+        <item name="android:listPreferredItemPaddingRight">22dp</item>
+        <item name="android:textAppearanceLargePopupMenu">@style/Style.PopupMenuText</item>
+        <item name="android:textAppearanceSmallPopupMenu">@style/Style.PopupMenuText</item>
+        <item name="textAppearanceLargePopupMenu">@style/Style.PopupMenuText</item>
+        <item name="textAppearanceSmallPopupMenu">@style/Style.PopupMenuText</item>
     </style>
 
     <style name="Style.Shadow.Top" parent="android:Widget">

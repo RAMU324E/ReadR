@@ -3,6 +3,8 @@ package io.legado.app.base
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.Bundle
@@ -11,9 +13,11 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.ColorUtils as AndroidColorUtils
 import androidx.viewbinding.ViewBinding
 import io.legado.app.R
 import io.legado.app.constant.AppConst
@@ -22,6 +26,7 @@ import io.legado.app.constant.Theme
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.lib.theme.ThemeStore
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.widget.TitleBar
@@ -30,6 +35,7 @@ import io.legado.app.utils.applyBackgroundTint
 import io.legado.app.utils.applyOpenTint
 import io.legado.app.utils.applyTint
 import io.legado.app.utils.disableAutoFill
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.fullScreen
 import io.legado.app.utils.hideSoftInput
 import io.legado.app.utils.setLightStatusBar
@@ -70,7 +76,27 @@ abstract class BaseActivity<VB : ViewBinding>(
         attrs: AttributeSet
     ): View? {
         if (AppConst.menuViewNames.contains(name) && parent?.parent is FrameLayout) {
-            (parent.parent as View).setBackgroundColor(backgroundColor)
+            val popupBgView = parent.parent as View
+            if (AppConfig.isEInkMode) {
+                popupBgView.setBackgroundResource(R.drawable.bg_eink_border_dialog)
+            } else {
+                val opaqueBg = ColorUtils.withAlpha(backgroundColor, 1f)
+                val menuSurface = if (ColorUtils.isColorLight(opaqueBg)) {
+                    UiStyleHelper.cardSurfaceColor(opaqueBg)
+                } else {
+                    AndroidColorUtils.blendARGB(opaqueBg, Color.WHITE, 0.10f)
+                }
+                val radiusPx = 16f.dpToPx()
+                val padV = 6.dpToPx()
+                popupBgView.background = UiStyleHelper.createRoundedCardDrawable(menuSurface, 16f, withStroke = true)
+                popupBgView.setPadding(0, padV, 0, padV)
+                popupBgView.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(v: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, v.width, v.height, radiusPx)
+                    }
+                }
+                popupBgView.clipToOutline = true
+            }
         }
         return super.onCreateView(parent, name, context, attrs)
     }
