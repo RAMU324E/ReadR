@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ReadR Web 阅读器</title>
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --surface: #fcfbf8;
+    --tonal: #eae5da;
+    --text: #221f1c;
+    --muted: #78716c;
+    --accent: #a84432;
+    --border: rgba(28, 25, 22, 0.09);
+  }
+  [data-theme="white"] {
+    --bg: #fafafa;
+    --surface: #ffffff;
+    --tonal: #f0f0f2;
+    --text: #1a1a1c;
+    --muted: #71717a;
+    --accent: #a84432;
+    --border: rgba(0, 0, 0, 0.08);
+  }
+  [data-theme="sepia"] {
+    --bg: #ece3cf;
+    --surface: #f5eedd;
+    --tonal: #e2d6bc;
+    --text: #2c2419;
+    --muted: #75654e;
+    --accent: #9a3e2e;
+    --border: rgba(44, 36, 25, 0.11);
+  }
+  [data-theme="dark"] {
+    --bg: #0f0f11;
+    --surface: #1b1b1e;
+    --tonal: #252529;
+    --text: #e4e1d9;
+    --muted: #8a8780;
+    --accent: #c9826b;
+    --border: rgba(255, 248, 236, 0.09);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+  button, input { font: inherit; color: inherit; }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: Georgia, "Noto Serif SC", serif;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    cursor: pointer;
+    user-select: none;
+  }
+  .brand span { color: var(--accent); }
+  .spacer { flex: 1; min-width: 8px; }
+  .search-input {
+    width: 240px;
+    max-width: 100%;
+    height: 36px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--tonal);
+    padding: 0 14px;
+    font-size: 13.5px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .pill-btn {
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 17px;
+    border: 1px solid var(--border);
+    background: var(--tonal);
+    font-size: 13px;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .pill-btn:hover { border-color: var(--accent); }
+  .pill-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .dots { display: inline-flex; align-items: center; gap: 7px; }
+  .dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border);
+    cursor: pointer;
+    padding: 0;
+  }
+  .dot.active { border: 2px solid var(--accent); transform: scale(1.08); }
+  .dot[data-t="paper"] { background: #f4f1ea; }
+  .dot[data-t="white"] { background: #ffffff; }
+  .dot[data-t="sepia"] { background: #ece3cf; }
+  .dot[data-t="dark"] { background: #1c1c1e; }
+
+  /* Bookshelf */
+  .shelf-wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 20px 18px 48px;
+  }
+  .shelf-meta {
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+  .book-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+  }
+  .book-card {
+    display: flex;
+    gap: 13px;
+    padding: 12px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+  .book-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .cover-box {
+    width: 58px;
+    height: 82px;
+    border-radius: 8px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: var(--tonal);
+    border: 1px solid var(--border);
+    position: relative;
+  }
+  .cover-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .cover-fallback {
+    width: 100%;
+    height: 100%;
+    padding: 7px 6px;
+    font-family: Georgia, "Noto Serif SC", serif;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.25;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    color: #2b251f;
+    background: linear-gradient(155deg, #efe9df, #dfd4c2);
+  }
+  .cover-fallback small { font-family: sans-serif; font-size: 9px; opacity: 0.6; font-weight: 500; }
+  .book-info { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .book-title {
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .book-author {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .book-prog {
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Reader */
+  .reader-title-group { min-width: 0; flex: 1; }
+  .reader-book { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .reader-chap { font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .article-wrap {
+    max-width: 740px;
+    margin: 0 auto;
+    padding: 36px 22px 72px;
+  }
+  .chapter-heading {
+    font-family: Georgia, "Noto Serif SC", serif;
+    font-size: 1.45em;
+    font-weight: 700;
+    line-height: 1.4;
+    margin-bottom: 28px;
+  }
+  .article-body {
+    font-family: "Noto Serif SC", "Source Han Serif SC", Georgia, "Songti SC", serif;
+    line-height: 1.95;
+    letter-spacing: 0.02em;
+    word-break: break-word;
+  }
+  .article-body p {
+    margin-bottom: 1.05em;
+    text-indent: 0;
+  }
+  .article-body ruby { ruby-position: over; }
+  .article-body rt {
+    font-size: 0.52em;
+    color: var(--muted);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    user-select: none;
+  }
+  .hide-ruby rt { display: none; }
+  .article-body .chapter-img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 18px auto;
+    border-radius: 10px;
+  }
+  .chapter-nav {
+    margin-top: 42px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .nav-btn {
+    flex: 1;
+    height: 44px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .nav-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .nav-btn:disabled { opacity: 0.4; cursor: default; }
+
+  /* TOC Drawer */
+  .drawer-mask {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.38);
+    z-index: 40;
+    display: none;
+  }
+  .drawer-mask.open { display: block; }
+  .drawer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(360px, 86vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer-head {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .drawer-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+  }
+  .toc-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 10px 12px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    font-size: 13.5px;
+    line-height: 1.4;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .toc-item:hover { background: var(--tonal); }
+  .toc-item.current { background: var(--tonal); color: var(--accent); font-weight: 600; }
+  .status-box {
+    text-align: center;
+    color: var(--muted);
+    padding: 64px 20px;
+    font-size: 14px;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <!-- Bookshelf View -->
+  <section id="shelfView">
+    <header class="topbar">
+      <div class="brand" onclick="loadBookshelf()">Read<span>R</span></div>
+      <input id="shelfSearch" class="search-input" type="search" placeholder="搜索书架书名或作者…" />
+      <div class="spacer"></div>
+      <div class="dots" id="shelfDots">
+        <button class="dot" data-t="paper" title="暖纸"></button>
+        <button class="dot" data-t="white" title="素白"></button>
+        <button class="dot" data-t="sepia" title="羊皮"></button>
+        <button class="dot" data-t="dark" title="墨夜"></button>
+      </div>
+      <a class="pill-btn" href="../uploadBook/index.html" target="_blank">传书</a>
+      <a class="pill-btn" href="../vue/index.html">经典端</a>
+    </header>
+    <div class="shelf-wrap">
+      <div id="shelfMeta" class="shelf-meta">正在加载书架…</div>
+      <div id="bookGrid" class="book-grid"></div>
+    </div>
+  </section>
+
+  <!-- Reader View -->
+  <section id="readerView" class="hidden">
+    <header class="topbar">
+      <button class="pill-btn" id="btnBackShelf">← 书架</button>
+      <div class="reader-title-group">
+        <div id="readerBookTitle" class="reader-book"></div>
+        <div id="readerChapterTitle" class="reader-chap"></div>
+      </div>
+      <button class="pill-btn" id="btnToc">目录</button>
+      <button class="pill-btn" id="btnRuby" title="显示或隐藏日语注音">注音</button>
+      <button class="pill-btn" id="btnFontMinus">A-</button>
+      <button class="pill-btn" id="btnFontPlus">A+</button>
+      <div class="dots" id="readerDots">
+        <button class="dot" data-t="paper" title="暖纸"></button>
+        <button class="dot" data-t="white" title="素白"></button>
+        <button class="dot" data-t="sepia" title="羊皮"></button>
+        <button class="dot" data-t="dark" title="墨夜"></button>
+      </div>
+    </header>
+
+    <main class="article-wrap">
+      <h1 id="chapterHeading" class="chapter-heading"></h1>
+      <article id="articleBody" class="article-body"></article>
+      <nav class="chapter-nav">
+        <button class="nav-btn" id="btnPrev">← 上一章</button>
+        <button class="nav-btn" id="btnTocBottom">目录</button>
+        <button class="nav-btn" id="btnNext">下一章 →</button>
+      </nav>
+    </main>
+  </section>
+
+  <!-- TOC Drawer -->
+  <div id="drawerMask" class="drawer-mask"></div>
+  <aside id="tocDrawer" class="drawer">
+    <div class="drawer-head">
+      <input id="tocSearch" class="search-input" style="flex:1;width:auto" type="search" placeholder="筛选章节…" />
+      <button class="pill-btn" id="btnCloseToc">关闭</button>
+    </div>
+    <div id="tocList" class="drawer-list"></div>
+  </aside>
+
+<script>
+(() => {
+  const state = {
+    books: [],
+    currentBook: null,
+    chapters: [],
+    chapterIndex: 0,
+    theme: localStorage.getItem('readr_web_theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'paper'),
+    fontSize: Math.min(30, Math.max(14, Number(localStorage.getItem('readr_web_font')) || 19)),
+    showRuby: localStorage.getItem('readr_web_ruby') !== '0'
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const imgTagRegex = /<img\s+[^>]*src=["']([^"']+)["'][^>]*>/gi;
+
+  function applyPrefs() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    $('articleBody').style.fontSize = state.fontSize + 'px';
+    $('articleBody').classList.toggle('hide-ruby', !state.showRuby);
+    $('btnRuby').classList.toggle('active', state.showRuby);
+    document.querySelectorAll('.dot').forEach(el => {
+      el.classList.toggle('active', el.dataset.t === state.theme);
+    });
+  }
+
+  document.querySelectorAll('.dot').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.theme = btn.dataset.t;
+      localStorage.setItem('readr_web_theme', state.theme);
+      applyPrefs();
+    });
+  });
+
+  $('btnRuby').addEventListener('click', () => {
+    state.showRuby = !state.showRuby;
+    localStorage.setItem('readr_web_ruby', state.showRuby ? '1' : '0');
+    applyPrefs();
+  });
+  $('btnFontMinus').addEventListener('click', () => {
+    state.fontSize = Math.max(14, state.fontSize - 1);
+    localStorage.setItem('readr_web_font', String(state.fontSize));
+    applyPrefs();
+  });
+  $('btnFontPlus').addEventListener('click', () => {
+    state.fontSize = Math.min(30, state.fontSize + 1);
+    localStorage.setItem('readr_web_font', String(state.fontSize));
+    applyPrefs();
+  });
+
+  async function apiGet(path) {
+    const res = await fetch(path);
+    const json = await res.json();
+    if (!json.isSuccess) throw new Error(json.errorMsg || '请求失败');
+    return json.data;
+  }
+
+  function renderShelf(filter = '') {
+    const grid = $('bookGrid');
+    grid.innerHTML = '';
+    const q = filter.trim().toLowerCase();
+    const list = q
+      ? state.books.filter(b => (b.name || '').toLowerCase().includes(q) || (b.author || '').toLowerCase().includes(q))
+      : state.books;
+    $('shelfMeta').textContent = q ? `找到 ${list.length} / ${state.books.length} 本书` : `共 ${state.books.length} 本书`;
+    if (!list.length) {
+      grid.innerHTML = '<div class="status-box">没有找到匹配的书籍</div>';
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    list.forEach(book => {
+      const card = document.createElement('div');
+      card.className = 'book-card';
+      card.onclick = () => openBook(book);
+
+      const coverBox = document.createElement('div');
+      coverBox.className = 'cover-box';
+      const coverPath = book.customCoverUrl || book.coverUrl || '';
+      const buildFallback = () => {
+        coverBox.innerHTML = '';
+        const fb = document.createElement('div');
+        fb.className = 'cover-fallback';
+        const t = document.createElement('div');
+        t.textContent = (book.name || '').slice(0, 14);
+        const s = document.createElement('small');
+        s.textContent = (book.origin || '').startsWith('loc_book') ? 'LOCAL' : 'READ';
+        fb.append(t, s);
+        coverBox.appendChild(fb);
+      };
+      if (coverPath) {
+        const img = document.createElement('img');
+        img.loading = 'lazy';
+        img.alt = book.name || '';
+        img.src = '/cover?path=' + encodeURIComponent(coverPath);
+        img.onerror = buildFallback;
+        coverBox.appendChild(img);
+      } else {
+        buildFallback();
+      }
+
+      const info = document.createElement('div');
+      info.className = 'book-info';
+      const title = document.createElement('div');
+      title.className = 'book-title';
+      title.textContent = book.name || '未命名';
+      const author = document.createElement('div');
+      author.className = 'book-author';
+      author.textContent = book.author || '未知作者';
+      const prog = document.createElement('div');
+      prog.className = 'book-prog';
+      const total = book.totalChapterNum || 0;
+      const pct = total > 0 ? Math.min(100, Math.round(((book.durChapterIndex || 0) + 1) * 100 / total)) : 0;
+      prog.textContent = total > 0 ? `已读 ${pct}% · ${book.durChapterTitle || ''}` : (book.durChapterTitle || '未开始');
+
+      info.append(title, author, prog);
+      card.append(coverBox, info);
+      frag.appendChild(card);
+    });
+    grid.appendChild(frag);
+  }
+
+  window.loadBookshelf = async function loadBookshelf() {
+    $('shelfMeta').textContent = '正在加载书架…';
+    try {
+      state.books = await apiGet('/getBookshelf');
+      renderShelf($('shelfSearch').value);
+    } catch (err) {
+      $('shelfMeta').textContent = '加载失败：' + err.message;
+    }
+  };
+
+  $('shelfSearch').addEventListener('input', e => renderShelf(e.target.value));
+
+  function showShelf() {
+    closeToc();
+    $('readerView').classList.add('hidden');
+    $('shelfView').classList.remove('hidden');
+    loadBookshelf();
+  }
+
+  $('btnBackShelf').addEventListener('click', showShelf);
+
+  async function openBook(book) {
+    state.currentBook = book;
+    state.chapters = [];
+    state.chapterIndex = book.durChapterIndex || 0;
+    $('shelfView').classList.add('hidden');
+    $('readerView').classList.remove('hidden');
+    $('readerBookTitle').textContent = book.name || '';
+    $('readerChapterTitle').textContent = '正在加载目录…';
+    $('chapterHeading').textContent = '';
+    $('articleBody').innerHTML = '<div class="status-box">正在加载章节…</div>';
+    window.scrollTo(0, 0);
+    try {
+      state.chapters = await apiGet('/getChapterList?url=' + encodeURIComponent(book.bookUrl));
+      const idx = Math.max(0, Math.min(state.chapterIndex, Math.max(0, state.chapters.length - 1)));
+      renderToc('');
+      await loadChapter(idx, false);
+    } catch (err) {
+      $('articleBody').innerHTML = '<div class="status-box">加载目录失败：' + err.message + '</div>';
+    }
+  }
+
+  function renderParagraphNode(para) {
+    const text = para.text || '';
+    const spans = Array.isArray(para.ruby) ? para.ruby : [];
+    // Check inline <img> tags inside paragraph
+    imgTagRegex.lastIndex = 0;
+    if (imgTagRegex.test(text)) {
+      const frag = document.createDocumentFragment();
+      imgTagRegex.lastIndex = 0;
+      let last = 0;
+      let m;
+      while ((m = imgTagRegex.exec(text)) !== null) {
+        const before = text.slice(last, m.index).trim();
+        if (before) {
+          const p = document.createElement('p');
+          p.textContent = before;
+          frag.appendChild(p);
+        }
+        const img = document.createElement('img');
+        img.className = 'chapter-img';
+        img.loading = 'lazy';
+        img.src = '/image?url=' + encodeURIComponent(state.currentBook.bookUrl) +
+          '&path=' + encodeURIComponent(m[1]) + '&width=1080';
+        frag.appendChild(img);
+        last = imgTagRegex.lastIndex;
+      }
+      const after = text.slice(last).trim();
+      if (after) {
+        const p = document.createElement('p');
+        p.textContent = after;
+        frag.appendChild(p);
+      }
+      return frag;
+    }
+
+    const p = document.createElement('p');
+    if (!spans.length) {
+      p.textContent = text;
+      return p;
+    }
+    const sorted = spans.slice().sort((a, b) => a.s - b.s);
+    let cursor = 0;
+    for (const sp of sorted) {
+      const s = Math.max(cursor, Math.min(sp.s, text.length));
+      const e = Math.max(s, Math.min(sp.e, text.length));
+      if (s > cursor) {
+        p.appendChild(document.createTextNode(text.slice(cursor, s)));
+      }
+      if (e > s && sp.r) {
+        const ruby = document.createElement('ruby');
+        ruby.appendChild(document.createTextNode(text.slice(s, e)));
+        const rt = document.createElement('rt');
+        rt.textContent = sp.r;
+        ruby.appendChild(rt);
+        p.appendChild(ruby);
+      }
+      cursor = e;
+    }
+    if (cursor < text.length) {
+      p.appendChild(document.createTextNode(text.slice(cursor)));
+    }
+    return p;
+  }
+
+  async function saveProgress(idx) {
+    const book = state.currentBook;
+    const ch = state.chapters[idx];
+    if (!book || !ch) return;
+    try {
+      await fetch('/saveBookProgress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: book.name,
+          author: book.author || '',
+          durChapterIndex: idx,
+          durChapterPos: 0,
+          durChapterTime: Date.now(),
+          durChapterTitle: ch.title || ''
+        })
+      });
+    } catch (_) {}
+  }
+
+  async function loadChapter(idx, shouldSave = true) {
+    if (!state.currentBook || !state.chapters.length) return;
+    if (idx < 0 || idx >= state.chapters.length) return;
+    state.chapterIndex = idx;
+    const ch = state.chapters[idx];
+    const title = ch.title || `第 ${idx + 1} 章`;
+    $('readerChapterTitle').textContent = `${title} (${idx + 1}/${state.chapters.length})`;
+    $('chapterHeading').textContent = title;
+    $('articleBody').innerHTML = '<div class="status-box">正在加载正文…</div>';
+    $('btnPrev').disabled = idx <= 0;
+    $('btnNext').disabled = idx >= state.chapters.length - 1;
+    window.scrollTo(0, 0);
+    highlightTocCurrent();
+    try {
+      const payload = await apiGet(
+        '/getBookContent?url=' + encodeURIComponent(state.currentBook.bookUrl) +
+        '&index=' + idx + '&ruby=1'
+      );
+      const body = $('articleBody');
+      body.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      if (payload && Array.isArray(payload.paragraphs)) {
+        payload.paragraphs.forEach(p => frag.appendChild(renderParagraphNode(p)));
+      } else if (typeof payload === 'string') {
+        payload.split('\n').forEach(line => {
+          if (line.trim()) frag.appendChild(renderParagraphNode({ text: line, ruby: [] }));
+        });
+      }
+      if (!frag.childNodes.length) {
+        body.innerHTML = '<div class="status-box">本章节暂无内容</div>';
+      } else {
+        body.appendChild(frag);
+      }
+      if (shouldSave) saveProgress(idx);
+    } catch (err) {
+      $('articleBody').innerHTML = '<div class="status-box">加载失败：' + err.message + '</div>';
+    }
+  }
+
+  function renderToc(filter) {
+    const list = $('tocList');
+    list.innerHTML = '';
+    const q = (filter || '').trim().toLowerCase();
+    const frag = document.createDocumentFragment();
+    state.chapters.forEach((ch, idx) => {
+      const title = ch.title || `第 ${idx + 1} 章`;
+      if (q && !title.toLowerCase().includes(q)) return;
+      const btn = document.createElement('button');
+      btn.className = 'toc-item' + (idx === state.chapterIndex ? ' current' : '');
+      btn.dataset.idx = String(idx);
+      btn.textContent = title;
+      btn.onclick = () => {
+        closeToc();
+        loadChapter(idx, true);
+      };
+      frag.appendChild(btn);
+    });
+    list.appendChild(frag);
+  }
+
+  function highlightTocCurrent() {
+    $('tocList').querySelectorAll('.toc-item').forEach(el => {
+      el.classList.toggle('current', Number(el.dataset.idx) === state.chapterIndex);
+    });
+  }
+
+  function openToc() {
+    $('drawerMask').classList.add('open');
+    $('tocDrawer').classList.add('open');
+    const cur = $('tocList').querySelector('.toc-item.current');
+    if (cur) cur.scrollIntoView({ block: 'center' });
+  }
+  function closeToc() {
+    $('drawerMask').classList.remove('open');
+    $('tocDrawer').classList.remove('open');
+  }
+
+  $('btnToc').addEventListener('click', openToc);
+  $('btnTocBottom').addEventListener('click', openToc);
+  $('btnCloseToc').addEventListener('click', closeToc);
+  $('drawerMask').addEventListener('click', closeToc);
+  $('tocSearch').addEventListener('input', e => renderToc(e.target.value));
+  $('btnPrev').addEventListener('click', () => loadChapter(state.chapterIndex - 1, true));
+  $('btnNext').addEventListener('click', () => loadChapter(state.chapterIndex + 1, true));
+
+  document.addEventListener('keydown', e => {
+    if ($('readerView').classList.contains('hidden')) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.key === 'ArrowLeft') loadChapter(state.chapterIndex - 1, true);
+    if (e.key === 'ArrowRight') loadChapter(state.chapterIndex + 1, true);
+    if (e.key === 'Escape') closeToc();
+  });
+
+  applyPrefs();
+  loadBookshelf();
+})();
+</script>
+</body>
+</html>

@@ -95,23 +95,32 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
             }
 
             if (returnData == null) {
-                if (uri.endsWith("/"))
+                if (uri == "/reader") {
+                    uri = "/reader/index.html"
+                } else if (uri.endsWith("/")) {
                     uri += "index.html"
+                }
                 return assetsWeb.getResponse(uri)
             }
 
             val response = if (returnData.data is Bitmap) {
+                val isCover = uri == "/cover"
                 val outputStream = ByteArrayOutputStream()
-                (returnData.data as Bitmap).compress(Bitmap.CompressFormat.PNG, 100, outputStream)
+                val format = if (isCover) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG
+                val quality = if (isCover) 82 else 100
+                val mime = if (isCover) "image/jpeg" else "image/png"
+                (returnData.data as Bitmap).compress(format, quality, outputStream)
                 val byteArray = outputStream.toByteArray()
                 outputStream.close()
                 val inputStream = ByteArrayInputStream(byteArray)
                 newFixedLengthResponse(
                     Response.Status.OK,
-                    "image/png",
+                    mime,
                     inputStream,
                     byteArray.size.toLong()
-                )
+                ).apply {
+                    addHeader("Cache-Control", "public, max-age=3600")
+                }
             } else {
                 val data = returnData.data
                 if (data is List<*> && data.size > 3000) {
@@ -123,11 +132,15 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                     }
                     newChunkedResponse(
                         Response.Status.OK,
-                        "application/json",
+                        "application/json; charset=utf-8",
                         pipe.source.buffer().inputStream()
                     )
                 } else {
-                    newFixedLengthResponse(GSON.toJson(returnData))
+                    newFixedLengthResponse(
+                        Response.Status.OK,
+                        "application/json; charset=utf-8",
+                        GSON.toJson(returnData)
+                    )
                 }
             }
             response.addHeader("Access-Control-Allow-Methods", "GET, POST")

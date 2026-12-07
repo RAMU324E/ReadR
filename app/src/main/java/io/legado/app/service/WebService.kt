@@ -39,6 +39,9 @@ class WebService : BaseService() {
         var isRun = false
         var hostAddress = ""
 
+        @Volatile
+        private var activeInstance: WebService? = null
+
         fun start(context: Context) {
             context.startService<WebService>()
         }
@@ -53,9 +56,7 @@ class WebService : BaseService() {
         }
 
         fun serve() {
-            appCtx.startService<WebService> {
-                action = "serve"
-            }
+            activeInstance?.refreshLocks()
         }
     }
 
@@ -83,10 +84,8 @@ class WebService : BaseService() {
     @SuppressLint("WakelockTimeout")
     override fun onCreate() {
         super.onCreate()
-        if (useWakeLock) {
-            wakeLock.acquire()
-            wifiLock?.acquire()
-        }
+        activeInstance = this
+        refreshLocks()
         isRun = true
         upTile(true)
         networkChangedListener.register()
@@ -112,14 +111,21 @@ class WebService : BaseService() {
     }
 
     @SuppressLint("WakelockTimeout")
+    private fun refreshLocks() {
+        if (useWakeLock) {
+            runCatching {
+                if (!wakeLock.isHeld) wakeLock.acquire()
+                if (wifiLock?.isHeld == false) wifiLock?.acquire()
+            }
+        }
+    }
+
+    @SuppressLint("WakelockTimeout")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             IntentAction.stop -> stopSelf()
             "copyHostAddress" -> sendToClip(hostAddress)
-            "serve" -> if (useWakeLock) {
-                wakeLock.acquire()
-                wifiLock?.acquire()
-            }
+            "serve" -> refreshLocks()
 
             else -> upWebServer()
         }
@@ -128,9 +134,14 @@ class WebService : BaseService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         if (useWakeLock) {
-            wakeLock.release()
-            wifiLock?.release()
+            runCatching {
+                if (wakeLock.isHeld) wakeLock.release()
+                if (wifiLock?.isHeld == true) wifiLock?.release()
+            }
         }
         networkChangedListener.unRegister()
         isRun = false

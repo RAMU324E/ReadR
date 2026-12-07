@@ -1,72 +1,128 @@
-<!DOCTYPE HTML>
-<!--
-	Forty by HTML5 UP
-	html5up.net | @ajlkn
-	Free for personal and commercial use under the CCA 3.0 license (html5up.net/license)
--->
-<html>
-
+<!DOCTYPE html>
+<html lang="zh-CN">
 <head>
-    <title>Legado web 导航</title>
-    <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no"/>
-    <link rel="stylesheet" href="assets/css/main.css"/>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ReadR Web</title>
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --card: #fcfbf8;
+    --text: #1c1916;
+    --muted: #78716c;
+    --accent: #a84432;
+    --border: rgba(28, 25, 22, 0.09);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f0f11;
+      --card: #1b1b1e;
+      --text: #ebe8e0;
+      --muted: #8a8780;
+      --accent: #c9826b;
+      --border: rgba(255, 248, 236, 0.09);
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .hub {
+    width: 100%;
+    max-width: 440px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 32px 28px;
+  }
+  .brand {
+    font-family: Georgia, "Noto Serif SC", serif;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .brand span { color: var(--accent); }
+  .sub {
+    margin-top: 8px;
+    font-size: 13.5px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+  .primary-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 26px;
+    padding: 15px 18px;
+    border-radius: 16px;
+    background: var(--accent);
+    color: #fff;
+    text-decoration: none;
+    font-size: 15px;
+    font-weight: 600;
+    transition: opacity 0.15s ease;
+  }
+  .primary-btn:hover { opacity: 0.92; }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .tile {
+    display: block;
+    padding: 13px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 500;
+    transition: border-color 0.15s ease;
+  }
+  .tile:hover { border-color: var(--accent); }
+  .tile small {
+    display: block;
+    margin-top: 3px;
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+</style>
 </head>
-
-<body class="is-preload">
-
-<!-- Wrapper -->
-<div id="wrapper">
-
-    <!-- Header -->
-    <header id="header" class="alt">
-        <nav>
-            <a href="#menu">Menu</a>
-        </nav>
-    </header>
-
-    <!-- Menu -->
-    <nav id="menu">
-        <ul class="links">
-            <li><a href="https://github.com/gedoor/legado">Github</a></li>
-            <li><a href="https://github.com/zsakvo">zsakvo</a></li>
-            <li><a href="#">Design: HTML5 UP</a></li>
-        </ul>
-    </nav>
-
-    <!-- Banner -->
-    <section id="banner" class="major">
-        <div class="inner">
-            <header class="major">
-                <h1>昨日邻家乞新火，晓窗分与读书灯</h1>
-            </header>
-            <div class="content">
-                <!-- <p>A responsive site template designed by HTML5 UP<br />
-                    and released under the Creative Commons.</p> -->
-                <ul class="actions">
-                    <li><a href="vue/index.html" class="button next scrolly" target="_blank">书架</a>
-                    </li>
-                </ul>
-                <ul class="actions">
-                    <li><a href="vue/index.html#/bookSource" class="button next scrolly"
-                           target="_blank">书源</a></li>
-                </ul>
-                <ul class="actions">
-                    <li><a href="uploadBook/index.html" class="button next scrolly" target="_blank">传书</a>
-                    </li>
-                </ul>
-                <ul class="actions">
-                    <li><a href="vue/index.html#/rssSource" class="button next scrolly"
-                           target="_blank">订阅源</a></li>
-                </ul>
-            </div>
-        </div>
-    </section>
-</div>
-
-<!-- Scripts -->
-<script src="assets/js/dist.js"></script>
-
+<body>
+  <main class="hub">
+    <div class="brand">Read<span>R</span></div>
+    <p class="sub">局域网沉浸阅读与本地传书服务。支持暖纸/墨夜主题、书架检索与日语振假名渲染。</p>
+    <a class="primary-btn" href="reader/index.html">
+      <span>打开 ReadR 阅读器</span>
+      <span>→</span>
+    </a>
+    <div class="grid">
+      <a class="tile" href="uploadBook/index.html">
+        Wi-Fi 传书
+        <small>上传本地 EPUB / TXT</small>
+      </a>
+      <a class="tile" href="vue/index.html">
+        经典阅读端
+        <small>原版 Legado Vue</small>
+      </a>
+      <a class="tile" href="vue/index.html#/bookSource">
+        书源管理
+        <small>编辑与调试书源</small>
+      </a>
+      <a class="tile" href="vue/index.html#/rssSource">
+        订阅源
+        <small>管理 RSS 订阅规则</small>
+      </a>
+    </div>
+  </main>
 </body>
-
 </html>

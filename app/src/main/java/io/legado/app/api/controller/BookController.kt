@@ -11,6 +11,7 @@ import io.legado.app.data.entities.BookProgress
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.CacheManager
+import io.legado.app.help.book.BookContent
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.isLocal
@@ -35,10 +36,21 @@ import java.util.concurrent.TimeUnit
 
 object BookController {
 
-    private lateinit var book: Book
-    private var bookSource: BookSource? = null
-    private var bookUrl: String = ""
     private val defaultCoverCache by lazy { WeakHashMap<Drawable, Bitmap>() }
+
+    private data class WebRubySpan(val s: Int, val e: Int, val r: String)
+    private data class WebParagraph(val text: String, val ruby: List<WebRubySpan>)
+    private data class WebChapterPayload(val title: String, val paragraphs: List<WebParagraph>)
+
+    private fun buildWebChapterPayload(title: String, bookContent: BookContent): WebChapterPayload {
+        val paragraphs = ArrayList<WebParagraph>(bookContent.textList.size)
+        for (i in bookContent.textList.indices) {
+            val spans = bookContent.rubyList.getOrNull(i).orEmpty()
+                .map { WebRubySpan(it.start, it.end, it.ruby) }
+            paragraphs.add(WebParagraph(bookContent.textList[i], spans))
+        }
+        return WebChapterPayload(title, paragraphs)
+    }
 
     /**
      * 书架所有书籍
@@ -77,14 +89,16 @@ object BookController {
             returnData.setData(ftBitmap.get(3, TimeUnit.SECONDS))
         } catch (e: Exception) {
             try {
-                val defaultBitmap = defaultCoverCache.getOrPut(BookCover.defaultDrawable) {
-                    Glide.with(appCtx)
-                        .asBitmap()
-                        .load(BookCover.defaultDrawable.toBitmap())
-                        .override(84, 112)
-                        .centerCrop()
-                        .submit()
-                        .get()
+                val defaultBitmap = synchronized(defaultCoverCache) {
+                    defaultCoverCache.getOrPut(BookCover.defaultDrawable) {
+                        Glide.with(appCtx)
+                            .asBitmap()
+                            .load(BookCover.defaultDrawable.toBitmap())
+                            .override(84, 112)
+                            .centerCrop()
+                            .submit()
+                            .get()
+                    }
                 }
                 returnData.setData(defaultBitmap)
             } catch (e: Exception) {
@@ -102,17 +116,14 @@ object BookController {
             ?: return returnData.setErrorMsg("bookUrl为空")
         val src = parameters["path"]?.firstOrNull()
             ?: return returnData.setErrorMsg("图片链接为空")
-        val width = parameters["width"]?.firstOrNull()?.toInt() ?: 640
-        if (this.bookUrl != bookUrl) {
-            this.book = appDb.bookDao.getBook(bookUrl)
-                ?: return returnData.setErrorMsg("bookUrl不对")
-            this.bookSource = appDb.bookSourceDao.getBookSource(book.origin)
-        }
-        this.bookUrl = bookUrl
+        val width = (parameters["width"]?.firstOrNull()?.toIntOrNull() ?: 640).coerceIn(120, 2048)
+        val targetBook = appDb.bookDao.getBook(bookUrl)
+            ?: return returnData.setErrorMsg("bookUrl不对")
+        val targetSource = if (targetBook.isLocal) null else appDb.bookSourceDao.getBookSource(targetBook.origin)
         val bitmap = runBlocking {
-            ImageProvider.cacheImage(book, src, bookSource)
-            ImageProvider.getImage(book, src, width)
-        }
+            ImageProvider.cacheImage(targetBook, src, targetSource)
+            ImageProvider.getImage(targetBook, src, width)
+        } ?: return returnData.setErrorMsg("图片加载失败")
         return returnData.setData(bitmap)
     }
 
@@ -174,48 +185,50 @@ object BookController {
      */
     fun getBookContent(parameters: Map<String, List<String>>): ReturnData {
         val bookUrl = parameters["url"]?.firstOrNull()
-        val index = parameters["index"]?.firstOrNull()?.toInt()
+        val index = parameters["index"]?.firstOrNull()?.toIntOrNull()
+        val withRuby = parameters["ruby"]?.firstOrNull() == "1"
         val returnData = ReturnData()
         if (bookUrl.isNullOrEmpty()) {
             return returnData.setErrorMsg("参数url不能为空，请指定书籍地址")
         }
-        if (index == null) {
-            return returnData.setErrorMsg("参数index不能为空, 请指定目录序号")
+        if (index == null || index < 0) {
+            return returnData.setErrorMsg("参数index无效，请指定目录序号")
         }
         val book = appDb.bookDao.getBook(bookUrl)
+            ?: return returnData.setErrorMsg("未找到对应书籍")
         val chapter = runBlocking {
-            var chapter = appDb.bookChapterDao.getChapter(bookUrl, index)
-            var wait = 0
-            while (chapter == null && wait < 30) {
-                delay(1000)
-                chapter = appDb.bookChapterDao.getChapter(bookUrl, index)
-                wait++
+            var ch = appDb.bookChapterDao.getChapter(bookUrl, index)
+            var retries = 0
+            while (ch == null && retries < 3) {
+                delay(300)
+                ch = appDb.bookChapterDao.getChapter(bookUrl, index)
+                retries++
             }
-            chapter
-        }
-        if (book == null || chapter == null) {
-            return returnData.setErrorMsg("未找到")
-        }
-        var content: String? = BookHelp.getContent(book, chapter)
-        if (content != null) {
+            ch
+        } ?: return returnData.setErrorMsg("未找到章节")
+
+        val rawCached: String? = BookHelp.getContent(book, chapter)
+        if (rawCached != null) {
             val contentProcessor = ContentProcessor.get(book.name, book.origin)
-            content = runBlocking {
-                contentProcessor.getContent(book, chapter, content, includeTitle = false)
-                    .toString()
-            }
-            return returnData.setData(content)
+            val processed = contentProcessor.getContent(book, chapter, rawCached, includeTitle = false)
+            return returnData.setData(
+                if (withRuby) buildWebChapterPayload(chapter.title, processed) else processed.toString()
+            )
+        }
+        if (book.isLocal) {
+            return returnData.setErrorMsg("本地章节内容为空")
         }
         val bookSource = appDb.bookSourceDao.getBookSource(book.origin)
             ?: return returnData.setErrorMsg("未找到书源")
         try {
-            content = runBlocking {
-                WebBook.getContentAwait(bookSource, book, chapter).let {
-                    val contentProcessor = ContentProcessor.get(book.name, book.origin)
-                    contentProcessor.getContent(book, chapter, it, includeTitle = false)
-                        .toString()
-                }
+            val processed = runBlocking {
+                val fetched = WebBook.getContentAwait(bookSource, book, chapter)
+                val contentProcessor = ContentProcessor.get(book.name, book.origin)
+                contentProcessor.getContent(book, chapter, fetched, includeTitle = false)
             }
-            returnData.setData(content)
+            returnData.setData(
+                if (withRuby) buildWebChapterPayload(chapter.title, processed) else processed.toString()
+            )
         } catch (e: Exception) {
             returnData.setErrorMsg(e.stackTraceStr)
         }
