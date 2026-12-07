@@ -14,11 +14,13 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.get
+import androidx.core.view.isVisible
 import androidx.core.view.size
 import androidx.lifecycle.lifecycleScope
 import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
@@ -57,8 +59,10 @@ import io.legado.app.help.storage.Backup
 import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.dialogs.selector
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.backgroundColor
+import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.model.analyzeRule.AnalyzeRule
@@ -109,8 +113,10 @@ import io.legado.app.utils.StartActivityContract
 import io.legado.app.utils.applyOpenTint
 import io.legado.app.utils.buildMainHandler
 import io.legado.app.utils.dismissDialogFragment
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefString
+import io.legado.app.utils.gone
 import io.legado.app.utils.hexString
 import io.legado.app.utils.iconItemOnLongClick
 import io.legado.app.utils.invisible
@@ -125,6 +131,7 @@ import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.showHelp
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.startActivityForBook
+import io.legado.app.utils.statusBarHeight
 import io.legado.app.utils.sysScreenOffTime
 import io.legado.app.utils.throttle
 import io.legado.app.utils.toastOnUi
@@ -160,6 +167,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     private val tocActivity =
         registerForActivityResult(TocActivityResult()) {
             it?.let {
+                recordJumpOrigin(it.first, it.second)
                 viewModel.openChapter(it.first, it.second)
             }
         }
@@ -191,6 +199,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 viewModel.searchResultIndex = index
                 binding.searchMenu.updateSearchResultIndex(index)
                 binding.searchMenu.selectedSearchResult?.let { currentResult ->
+                    recordJumpOrigin(currentResult.chapterIndex)
                     ReadBook.saveCurrentBookProgress() //退出全文搜索恢复此时进度
                     skipToSearch(currentResult)
                     showActionMenu()
@@ -251,6 +260,14 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     //恢复跳转前进度对话框的交互结果
     private var confirmRestoreProcess: Boolean? = null
+    private data class ReadingJumpPoint(
+        val bookUrl: String,
+        val chapterIndex: Int,
+        val chapterPos: Int,
+        val chapterTitle: String
+    )
+    private val jumpBackStack = ArrayDeque<ReadingJumpPoint>()
+    private var hideJumpBackJob: Job? = null
     private val networkChangedListener by lazy {
         NetworkChangedListener(this)
     }
@@ -266,6 +283,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         binding.cursorRight.setOnTouchListener(this)
         val initialBg = ReadBookConfig.bgMeanColor.takeIf { it != 0 } ?: backgroundColor
         window.setBackgroundDrawable(ColorDrawable(initialBg))
+        initJumpBackPill()
         upScreenTimeOut()
         ReadBook.register(this)
         onBackPressedDispatcher.addCallback(this) {
@@ -301,6 +319,8 @@ class ReadBookActivity : BaseReadBookActivity(),
         val targetBookUrl = intent.getStringExtra("bookUrl")
         if (!targetBookUrl.isNullOrEmpty() && ReadBook.book?.bookUrl != targetBookUrl) {
             ReadBook.clearTextChapter()
+            jumpBackStack.clear()
+            hideJumpBackPill(immediate = true)
         }
         val readerBg = ReadBookConfig.bgMeanColor.takeIf { it != 0 } ?: backgroundColor
         window.setBackgroundDrawable(ColorDrawable(readerBg))
@@ -1494,6 +1514,7 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     /* 进度条跳转到指定章节 */
     override fun skipToChapter(index: Int) {
+        recordJumpOrigin(index)
         ReadBook.saveCurrentBookProgress() //退出章节跳转恢复此时进度
         viewModel.openChapter(index)
     }
@@ -1506,10 +1527,157 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     override fun onMenuShow() {
         binding.readView.autoPager.pause()
+        if (!isShowingSearchResult && hasValidJumpBack()) {
+            showJumpBackPill(forMenu = true, autoHide = false)
+        }
     }
 
     override fun onMenuHide() {
         binding.readView.autoPager.resume()
+        if (binding.llJumpBack.isVisible && hideJumpBackJob == null) {
+            hideJumpBackPill(immediate = AppConfig.isEInkMode)
+        }
+    }
+
+    private fun initJumpBackPill() {
+        styleJumpBackPill()
+        binding.tvJumpBackLabel.setOnClickListener {
+            UiStyleHelper.performLightHaptic(it)
+            popAndJumpBack()
+        }
+        binding.tvJumpBackClose.setOnClickListener {
+            UiStyleHelper.performLightHaptic(it)
+            jumpBackStack.clear()
+            ReadBook.lastBookProgress = null
+            hideJumpBackPill(immediate = AppConfig.isEInkMode)
+        }
+        UiStyleHelper.applyPressFeedback(binding.llJumpBack, 0.96f)
+    }
+
+    private fun styleJumpBackPill() {
+        val surface = UiStyleHelper.cardSurfaceColor(backgroundColor)
+        binding.llJumpBack.background = UiStyleHelper.createRoundedCardDrawable(surface, 18f, withStroke = true)
+        binding.tvJumpBackLabel.setTextColor(accentColor)
+        binding.vJumpBackDivider.setBackgroundColor(UiStyleHelper.hairlineColor(surface))
+        binding.tvJumpBackClose.setTextColor(secondaryTextColor)
+    }
+
+    private fun hasValidJumpBack(): Boolean {
+        val bookUrl = ReadBook.book?.bookUrl ?: return false
+        while (jumpBackStack.isNotEmpty() && jumpBackStack.last().bookUrl != bookUrl) {
+            jumpBackStack.removeLast()
+        }
+        return jumpBackStack.isNotEmpty()
+    }
+
+    private fun recordJumpOrigin(targetChapterIndex: Int, targetChapterPos: Int? = null) {
+        val book = ReadBook.book ?: return
+        if (jumpBackStack.isNotEmpty() && jumpBackStack.first().bookUrl != book.bookUrl) {
+            jumpBackStack.clear()
+        }
+        val curIdx = ReadBook.durChapterIndex
+        val curPos = ReadBook.durChapterPos
+        if (targetChapterIndex == curIdx && (targetChapterPos == null || targetChapterPos == curPos)) {
+            return
+        }
+        val title = ReadBook.curTextChapter?.title?.trim()?.takeIf { it.isNotEmpty() }
+            ?: book.durChapterTitle?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "第${curIdx + 1}章"
+        val top = jumpBackStack.lastOrNull()
+        if (top == null || top.chapterIndex != curIdx || top.chapterPos != curPos) {
+            if (jumpBackStack.size >= 15) {
+                jumpBackStack.removeFirst()
+            }
+            jumpBackStack.addLast(ReadingJumpPoint(book.bookUrl, curIdx, curPos, title))
+        }
+        if (!isShowingSearchResult) {
+            showJumpBackPill(forMenu = binding.readMenu.isVisible, autoHide = !binding.readMenu.isVisible)
+        }
+    }
+
+    private fun showJumpBackPill(forMenu: Boolean, autoHide: Boolean) {
+        val point = jumpBackStack.lastOrNull() ?: return
+        styleJumpBackPill()
+        val countHint = if (jumpBackStack.size > 1) " (${jumpBackStack.size})" else ""
+        binding.tvJumpBackLabel.text = "↩ 返回 · ${point.chapterTitle}$countHint"
+        val lp = binding.llJumpBack.layoutParams as FrameLayout.LayoutParams
+        if (forMenu) {
+            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            lp.topMargin = statusBarHeight + 62.dpToPx()
+            lp.bottomMargin = 0
+        } else {
+            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            lp.topMargin = 0
+            lp.bottomMargin = 46.dpToPx()
+        }
+        binding.llJumpBack.layoutParams = lp
+
+        hideJumpBackJob?.cancel()
+        hideJumpBackJob = null
+        binding.llJumpBack.animate().cancel()
+        if (!binding.llJumpBack.isVisible) {
+            binding.llJumpBack.visible()
+            if (AppConfig.isEInkMode) {
+                binding.llJumpBack.alpha = 1f
+                binding.llJumpBack.translationY = 0f
+            } else {
+                binding.llJumpBack.alpha = 0f
+                binding.llJumpBack.translationY = if (forMenu) -10f.dpToPx() else 10f.dpToPx()
+                binding.llJumpBack.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(180L)
+                    .setInterpolator(UiStyleHelper.easeOutInterpolator)
+                    .start()
+            }
+        } else {
+            binding.llJumpBack.alpha = 1f
+            binding.llJumpBack.translationY = 0f
+        }
+        if (autoHide) {
+            hideJumpBackJob = lifecycleScope.launch {
+                delay(6000L)
+                hideJumpBackJob = null
+                hideJumpBackPill(immediate = AppConfig.isEInkMode)
+            }
+        }
+    }
+
+    private fun hideJumpBackPill(immediate: Boolean = false) {
+        hideJumpBackJob?.cancel()
+        hideJumpBackJob = null
+        binding.llJumpBack.animate().cancel()
+        if (!binding.llJumpBack.isVisible) return
+        if (immediate) {
+            binding.llJumpBack.gone()
+        } else {
+            binding.llJumpBack.animate()
+                .alpha(0f)
+                .setDuration(150L)
+                .setInterpolator(UiStyleHelper.easeInInterpolator)
+                .withEndAction {
+                    binding.llJumpBack.gone()
+                    binding.llJumpBack.alpha = 1f
+                }
+                .start()
+        }
+    }
+
+    private fun popAndJumpBack() {
+        if (!hasValidJumpBack()) {
+            hideJumpBackPill(immediate = true)
+            return
+        }
+        val point = jumpBackStack.removeLast()
+        if (jumpBackStack.isEmpty()) {
+            ReadBook.lastBookProgress = null
+        }
+        viewModel.openChapter(point.chapterIndex, point.chapterPos)
+        if (jumpBackStack.isEmpty()) {
+            hideJumpBackPill(immediate = AppConfig.isEInkMode)
+        } else {
+            showJumpBackPill(forMenu = binding.readMenu.isVisible, autoHide = !binding.readMenu.isVisible)
+        }
     }
 
     override fun onLayoutPageCompleted(index: Int, page: TextPage) {

@@ -56,6 +56,8 @@ object Backup {
     val zipFilePath = "${appCtx.externalFiles.absolutePath}${File.separator}tmp_backup.zip"
 
     private const val TAG = "Backup"
+    private const val MAX_LOCAL_AUTO_BACKUPS = 7
+    private val autoBackupNameRegex = Regex("^backup\\d{4}-\\d{2}-\\d{2}.*\\.zip$", RegexOption.IGNORE_CASE)
 
     private val mutex = Mutex()
 
@@ -216,15 +218,27 @@ object Backup {
         if (ZipUtils.zipFiles(paths, zipFilePath)) {
             when {
                 path.isNullOrBlank() -> {
-                    copyBackup(context.getExternalFilesDir(null)!!, backupFileName)
+                    val dir = context.getExternalFilesDir(null)!!
+                    copyBackup(dir, backupFileName)
+                    if (!AppConfig.onlyLatestBackup) {
+                        pruneOldLocalBackups(dir)
+                    }
                 }
 
                 path.isContentScheme() -> {
-                    copyBackup(context, path.toUri(), backupFileName)
+                    val treeUri = path.toUri()
+                    copyBackup(context, treeUri, backupFileName)
+                    if (!AppConfig.onlyLatestBackup) {
+                        pruneOldLocalBackups(context, treeUri)
+                    }
                 }
 
                 else -> {
-                    copyBackup(File(path), backupFileName)
+                    val dir = File(path)
+                    copyBackup(dir, backupFileName)
+                    if (!AppConfig.onlyLatestBackup) {
+                        pruneOldLocalBackups(dir)
+                    }
                 }
             }
             try {
@@ -286,6 +300,29 @@ object Backup {
             val file = FileUtils.createFileIfNotExist(rootFile, fileName)
             FileOutputStream(file).use { outputS ->
                 inputS.copyTo(outputS)
+            }
+        }
+    }
+
+    private fun pruneOldLocalBackups(rootDir: File) {
+        runCatching {
+            val backups = rootDir.listFiles { file ->
+                file.isFile && autoBackupNameRegex.matches(file.name)
+            }?.sortedByDescending { it.lastModified() } ?: return
+            if (backups.size > MAX_LOCAL_AUTO_BACKUPS) {
+                backups.drop(MAX_LOCAL_AUTO_BACKUPS).forEach { it.delete() }
+            }
+        }
+    }
+
+    private fun pruneOldLocalBackups(context: Context, uri: Uri) {
+        runCatching {
+            val treeDoc = DocumentFile.fromTreeUri(context, uri) ?: return
+            val backups = treeDoc.listFiles()
+                .filter { it.isFile && autoBackupNameRegex.matches(it.name.orEmpty()) }
+                .sortedByDescending { it.lastModified() }
+            if (backups.size > MAX_LOCAL_AUTO_BACKUPS) {
+                backups.drop(MAX_LOCAL_AUTO_BACKUPS).forEach { it.delete() }
             }
         }
     }

@@ -4,19 +4,13 @@
     tools:ignore="AlwaysShowAction">
 
     <item
-        android:id="@+id/menu_precision_search"
-        android:checkable="true"
-        android:title="@string/precision_search"
+        android:id="@+id/menu_search_scope"
+        android:title="@string/search_scope"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/menu_source_manage"
         android:title="@string/book_source_manage"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/menu_search_scope"
-        android:title="@string/groups_or_source"
         app:showAsAction="never" />
 
     <item

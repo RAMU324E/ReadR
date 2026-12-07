@@ -1,10 +1,15 @@
 package io.legado.app.ui.book.search
 
 import android.annotation.SuppressLint
+import android.graphics.Color
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import androidx.appcompat.widget.SearchView
+import android.widget.LinearLayout
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import io.legado.app.R
@@ -17,10 +22,18 @@ import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.databinding.DialogSearchScopeBinding
 import io.legado.app.databinding.ItemCheckBoxBinding
 import io.legado.app.databinding.ItemRadioButtonBinding
-import io.legado.app.lib.theme.primaryColor
-import io.legado.app.utils.applyTint
+import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.backgroundColor
+import io.legado.app.lib.theme.primaryTextColor
+import io.legado.app.lib.theme.secondaryTextColor
+import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.applyNavigationBarPadding
+import io.legado.app.utils.dpToPx
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChange
 import io.legado.app.utils.setLayout
+import io.legado.app.utils.splitNotBlank
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Job
@@ -39,6 +52,8 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
     var groups: List<String> = emptyList()
     val screenSources = arrayListOf<BookSourcePart>()
     var screenText: String? = null
+    private var isSourceTab = false
+    private var initialSourceUrl: String? = null
 
     val adapter by lazy {
         RecyclerAdapter()
@@ -46,53 +61,137 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
 
     override fun onStart() {
         super.onStart()
-        setLayout(0.9f, 0.8f)
+        dialog?.window?.run {
+            val bg = requireContext().backgroundColor
+            UiStyleHelper.applyZeroBorderSheetWindow(this, bg, dimAmount = 0.28f)
+            val attr = attributes
+            attr.gravity = Gravity.BOTTOM
+            attributes = attr
+            if (!AppConfig.isEInkMode) {
+                setWindowAnimations(R.style.AppleSheetWindowAnimation)
+            }
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, 0.78f)
+        }
     }
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
-        binding.toolBar.setBackgroundColor(primaryColor)
+        val initialScope = arguments?.getString(ARG_SCOPE).orEmpty()
+        if (initialScope.contains("::")) {
+            isSourceTab = true
+            initialSourceUrl = initialScope.substringAfter("::")
+        } else if (initialScope.isNotBlank()) {
+            adapter.selectGroups.clear()
+            adapter.selectGroups.addAll(initialScope.splitNotBlank(","))
+        }
+        setupSheetChrome()
         binding.recyclerView.adapter = adapter
-        initMenu()
-        initSearchView()
+        initSearchInput()
         initOtherView()
+        updateTabStyle()
         initData()
     }
 
-    private fun initMenu() {
-        binding.toolBar.inflateMenu(R.menu.book_search_scope)
-        binding.toolBar.menu.applyTint(requireContext())
+    private fun setupSheetChrome() {
+        val ctx = requireContext()
+        val sheetBg = ctx.backgroundColor
+        val accent = ctx.accentColor
+        val tonalBg = UiStyleHelper.tonalSurfaceColor(sheetBg)
+
+        binding.llRoot.background = if (AppConfig.isEInkMode) {
+            null
+        } else {
+            UiStyleHelper.createTopRoundedSheetDrawable(sheetBg, 24f)
+        }
+        val handleBar = UiStyleHelper.createDraggableHandleBar(
+            ctx,
+            sheetBg,
+            binding.llRoot,
+            windowProvider = { dialog?.window },
+            onDismiss = { dismissAllowingStateLoss() }
+        )
+        binding.llRoot.addView(
+            handleBar,
+            0,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                28.dpToPx()
+            )
+        )
+
+        binding.tvAllSource.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 14f, withStroke = false)
+        binding.tvAllSource.setTextColor(accent)
+        binding.llSegment.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 12f, withStroke = false)
+        binding.etFilter.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 12f, withStroke = true)
+        binding.llBottomBar.background = UiStyleHelper.createHairlineTopBarDrawable(sheetBg)
+        binding.llBottomBar.applyNavigationBarPadding(withInitialPadding = true)
+
+        binding.tvCancel.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 19f, withStroke = false)
+        binding.tvCancel.setTextColor(ctx.secondaryTextColor)
+        binding.tvOk.background = UiStyleHelper.createRoundedCardDrawable(accent, 19f, withStroke = false)
+        binding.tvOk.setTextColor(if (ColorUtils.isColorLight(accent)) Color.BLACK else Color.WHITE)
+        UiStyleHelper.applyPressFeedback(binding.tvOk, 0.96f)
+        UiStyleHelper.applyPressFeedback(binding.tvAllSource, 0.96f)
     }
 
-    private fun initSearchView() {
-        val searchView = binding.toolBar.menu.findItem(R.id.menu_screen).actionView as SearchView
-        searchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-            override fun onQueryTextSubmit(query: String?): Boolean {
-                return false
-            }
+    private fun updateTabStyle() {
+        val ctx = requireContext()
+        val sheetBg = ctx.backgroundColor
+        val activeBg = UiStyleHelper.cardSurfaceColor(sheetBg)
+        val activeDrawable = UiStyleHelper.createRoundedCardDrawable(activeBg, 9f, withStroke = true)
 
-            override fun onQueryTextChange(newText: String?): Boolean {
-                screenText = newText
-                upData()
-                return false
-            }
+        if (!isSourceTab) {
+            binding.tvTabGroup.background = activeDrawable
+            binding.tvTabGroup.setTextColor(ctx.primaryTextColor)
+            binding.tvTabSource.background = null
+            binding.tvTabSource.setTextColor(ctx.secondaryTextColor)
+        } else {
+            binding.tvTabGroup.background = null
+            binding.tvTabGroup.setTextColor(ctx.secondaryTextColor)
+            binding.tvTabSource.background = activeDrawable
+            binding.tvTabSource.setTextColor(ctx.primaryTextColor)
+        }
+        binding.etFilter.isVisible = isSourceTab
+    }
 
+    private fun initSearchInput() {
+        binding.etFilter.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                screenText = s?.toString()?.trim()
+                if (isSourceTab) {
+                    upBookSource(screenText)
+                }
+            }
         })
     }
 
     private fun initOtherView() {
-        binding.rgScope.setOnCheckedChangeListener { _, checkedId ->
-            binding.toolBar.menu.findItem(R.id.menu_screen)?.isVisible = checkedId == R.id.rb_source
-            upData()
+        binding.tvTabGroup.setOnClickListener {
+            if (isSourceTab) {
+                isSourceTab = false
+                updateTabStyle()
+                upData()
+            }
+        }
+        binding.tvTabSource.setOnClickListener {
+            if (!isSourceTab) {
+                isSourceTab = true
+                updateTabStyle()
+                upData()
+            }
         }
         binding.tvCancel.setOnClickListener {
-            dismiss()
+            dismissAllowingStateLoss()
         }
         binding.tvAllSource.setOnClickListener {
+            UiStyleHelper.performLightHaptic(it)
             callback.onSearchScopeOk(SearchScope(""))
-            dismiss()
+            dismissAllowingStateLoss()
         }
         binding.tvOk.setOnClickListener {
-            if (binding.rbGroup.isChecked) {
+            UiStyleHelper.performLightHaptic(it)
+            if (!isSourceTab) {
                 callback.onSearchScopeOk(SearchScope(adapter.selectGroups))
             } else {
                 val selectSource = adapter.selectSource
@@ -102,7 +201,7 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
                     callback.onSearchScopeOk(SearchScope(""))
                 }
             }
-            dismiss()
+            dismissAllowingStateLoss()
         }
     }
 
@@ -117,10 +216,13 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
 
     @SuppressLint("NotifyDataSetChanged")
     private fun upData() {
-        if (binding.rbSource.isChecked) {
+        if (isSourceTab) {
             upBookSource(screenText)
         } else {
+            sourceFlowJob?.cancel()
             adapter.notifyDataSetChanged()
+            binding.tvEmpty.isVisible = groups.isEmpty()
+            binding.tvEmpty.text = "暂无已启用的书源分组"
         }
     }
 
@@ -144,8 +246,13 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
             }.flowOn(IO).conflate().collect { data ->
                 screenSources.clear()
                 screenSources.addAll(data)
+                if (adapter.selectSource == null && !initialSourceUrl.isNullOrBlank()) {
+                    adapter.selectSource = data.firstOrNull { it.bookSourceUrl == initialSourceUrl }
+                }
                 adapter.notifyDataSetChanged()
-                delay(500)
+                binding.tvEmpty.isVisible = screenSources.isEmpty()
+                binding.tvEmpty.text = if (searchKey.isNullOrBlank()) "暂无书源" else "未找到匹配书源"
+                delay(300)
             }
         }
     }
@@ -156,11 +263,7 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
         var selectSource: BookSourcePart? = null
 
         override fun getItemViewType(position: Int): Int {
-            return if (binding.rbSource.isChecked) {
-                1
-            } else {
-                0
-            }
+            return if (isSourceTab) 1 else 0
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ItemViewHolder {
@@ -205,7 +308,7 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
                         holder.binding.checkBox.text = it
                         holder.binding.checkBox.setOnUserCheckedChangeListener { isChecked ->
                             if (isChecked) {
-                                selectGroups.add(it)
+                                if (!selectGroups.contains(it)) selectGroups.add(it)
                             } else {
                                 selectGroups.remove(it)
                             }
@@ -234,7 +337,7 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
         }
 
         override fun getItemCount(): Int {
-            return if (binding.rbSource.isChecked) {
+            return if (isSourceTab) {
                 screenSources.size
             } else {
                 groups.size
@@ -250,6 +353,18 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
          */
         fun onSearchScopeOk(searchScope: SearchScope)
 
+    }
+
+    companion object {
+        private const val ARG_SCOPE = "scope"
+
+        fun newInstance(scope: String): SearchScopeDialog {
+            return SearchScopeDialog().apply {
+                arguments = Bundle().apply {
+                    putString(ARG_SCOPE, scope)
+                }
+            }
+        }
     }
 
 }

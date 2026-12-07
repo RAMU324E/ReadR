@@ -2,12 +2,18 @@ package io.legado.app.base
 
 import android.content.DialogInterface
 import android.content.DialogInterface.OnDismissListener
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import androidx.annotation.LayoutRes
+import androidx.appcompat.widget.Toolbar
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
@@ -18,6 +24,9 @@ import io.legado.app.constant.AppLog
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.lib.theme.ThemeStore
+import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.primaryTextColor
+import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.setBackgroundKeepPadding
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +40,7 @@ abstract class BaseDialogFragment(
 ) : DialogFragment(layoutID) {
 
     private var onDismissListener: OnDismissListener? = null
+    private var modernDialogStyled = false
 
     fun setOnDismissListener(onDismissListener: OnDismissListener?) {
         this.onDismissListener = onDismissListener
@@ -64,6 +74,64 @@ abstract class BaseDialogFragment(
                     }
                 }
             })
+        } else if (!modernDialogStyled) {
+            modernDialogStyled = true
+            lifecycle.addObserver(LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START) {
+                    applyModernCenteredDialogStyle()
+                }
+            })
+        }
+    }
+
+    /**
+     * Harmonizes centered floating dialogs across the app with rounded 20dp cards,
+     * transparent window frames, and calm integrated toolbars. Leaves bottom sheets
+     * and fullscreen dialogs untouched.
+     */
+    private fun applyModernCenteredDialogStyle() {
+        val window = dialog?.window ?: return
+        val root = view ?: return
+        val attr = window.attributes
+        val verticalGravity = attr.gravity and Gravity.VERTICAL_GRAVITY_MASK
+        if (verticalGravity == Gravity.BOTTOM || verticalGravity == Gravity.TOP) {
+            return
+        }
+        val screenWidth = root.resources.displayMetrics.widthPixels
+        val isFullscreen = (attr.width == ViewGroup.LayoutParams.MATCH_PARENT || attr.width >= screenWidth) &&
+            attr.height == ViewGroup.LayoutParams.MATCH_PARENT
+        if (isFullscreen) {
+            return
+        }
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.decorView.setPadding(0, 0, 0, 0)
+        window.decorView.background = null
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        attr.dimAmount = 0.34f
+        window.attributes = attr
+
+        val surfaceBg = ThemeStore.backgroundColor()
+        val radiusPx = 20f.dpToPx()
+        root.background = UiStyleHelper.createRoundedCardDrawable(surfaceBg, 20f)
+        root.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, outline: Outline) {
+                outline.setRoundRect(0, 0, v.width, v.height, radiusPx)
+            }
+        }
+        root.clipToOutline = true
+
+        root.findViewById<Toolbar>(R.id.tool_bar)?.let { toolbar ->
+            val ctx = root.context
+            val iconColor = ctx.primaryTextColor
+            toolbar.background = UiStyleHelper.createHairlineBottomBarDrawable(surfaceBg)
+            toolbar.elevation = 0f
+            toolbar.setTitleTextColor(iconColor)
+            toolbar.setSubtitleTextColor(ctx.secondaryTextColor)
+            toolbar.navigationIcon?.mutate()?.setTint(iconColor)
+            toolbar.overflowIcon?.mutate()?.setTint(iconColor)
+            for (i in 0 until toolbar.menu.size()) {
+                toolbar.menu.getItem(i)?.icon?.mutate()?.setTint(iconColor)
+            }
         }
     }
 

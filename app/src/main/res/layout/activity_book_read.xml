@@ -43,6 +43,47 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
+    <LinearLayout
+        android:id="@+id/ll_jump_back"
+        android:layout_width="wrap_content"
+        android:layout_height="36dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="46dp"
+        android:elevation="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tv_jump_back_label"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center_vertical"
+            android:maxWidth="220dp"
+            android:singleLine="true"
+            android:textSize="13sp" />
+
+        <View
+            android:id="@+id/v_jump_back_divider"
+            android:layout_width="1dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="10dp" />
+
+        <TextView
+            android:id="@+id/tv_jump_back_close"
+            android:layout_width="30dp"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/close"
+            android:gravity="center"
+            android:text="×"
+            android:textSize="16sp" />
+
+    </LinearLayout>
+
     <View
         android:id="@+id/navigation_bar"
         android:layout_width="match_parent"
