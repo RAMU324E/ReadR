@@ -23,6 +23,7 @@ import androidx.appcompat.widget.AppCompatImageView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.RequestOptions
@@ -49,6 +50,7 @@ class CoverImageView @JvmOverloads constructor(
     private var defaultCover = true
     var bitmapPath: String? = null
         private set
+    private var lastLoadedPath: String? = null
     private var name: String? = null
     private var author: String? = null
     private var formatTag: String = "BOOK"
@@ -306,6 +308,7 @@ class CoverImageView @JvmOverloads constructor(
                 isFirstResource: Boolean
             ): Boolean {
                 defaultCover = true
+                lastLoadedPath = null
                 return false
             }
 
@@ -347,61 +350,64 @@ class CoverImageView @JvmOverloads constructor(
             this.formatTag = nextTag
             cachedLayoutDirty = true
         }
-        defaultCover = true
         if (AppConfig.useDefaultCover || (path.isNullOrBlank() && BookCover.drawBookName && !cleanName.isNullOrBlank())) {
+            lastLoadedPath = null
+            defaultCover = true
             com.bumptech.glide.Glide.with(context).clear(this)
             setImageDrawable(if (BookCover.drawBookName && !cleanName.isNullOrBlank()) null else BookCover.defaultDrawable)
             invalidate()
             onLoadFinish?.invoke()
             return
         }
-        invalidate()
-        if (AppConfig.useDefaultCover) {
-            ImageLoader.load(context, BookCover.defaultDrawable)
-                .centerCrop()
-                .into(this)
-        } else {
-            var options = RequestOptions().set(OkHttpModelLoader.loadOnlyWifiOption, loadOnlyWifi)
-            if (sourceOrigin != null) {
-                options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
-            }
-            var builder = if (fragment != null && lifecycle != null) {
-                ImageLoader.load(fragment, lifecycle, path)
-            } else {
-                ImageLoader.load(context, path)//Glide自动识别http://,content://和file://
-            }
-            builder = builder.apply(options)
-                .placeholder(BookCover.defaultDrawable)
-                .error(BookCover.defaultDrawable)
-                .listener(glideListener)
-            if (onLoadFinish != null) {
-                builder = builder.addListener(object : RequestListener<Drawable> {
-                    override fun onLoadFailed(
-                        e: GlideException?,
-                        model: Any?,
-                        target: Target<Drawable?>,
-                        isFirstResource: Boolean
-                    ): Boolean {
-                        onLoadFinish.invoke()
-                        return false
-                    }
-
-                    override fun onResourceReady(
-                        resource: Drawable,
-                        model: Any,
-                        target: Target<Drawable?>?,
-                        dataSource: DataSource,
-                        isFirstResource: Boolean
-                    ): Boolean {
-                        onLoadFinish.invoke()
-                        return false
-                    }
-                })
-            }
-            builder
-                .centerCrop()
-                .into(this)
+        if (!path.isNullOrBlank() && path == lastLoadedPath && !defaultCover && drawable != null && onLoadFinish == null) {
+            return
         }
+        defaultCover = true
+        lastLoadedPath = path
+        invalidate()
+        var options = RequestOptions()
+            .format(DecodeFormat.PREFER_RGB_565)
+            .set(OkHttpModelLoader.loadOnlyWifiOption, loadOnlyWifi)
+        if (sourceOrigin != null) {
+            options = options.set(OkHttpModelLoader.sourceOriginOption, sourceOrigin)
+        }
+        var builder = if (fragment != null && lifecycle != null) {
+            ImageLoader.load(fragment, lifecycle, path)
+        } else {
+            ImageLoader.load(context, path)//Glide自动识别http://,content://和file://
+        }
+        builder = builder.apply(options)
+            .placeholder(BookCover.defaultDrawable)
+            .error(BookCover.defaultDrawable)
+            .dontAnimate()
+            .listener(glideListener)
+        if (onLoadFinish != null) {
+            builder = builder.addListener(object : RequestListener<Drawable> {
+                override fun onLoadFailed(
+                    e: GlideException?,
+                    model: Any?,
+                    target: Target<Drawable?>,
+                    isFirstResource: Boolean
+                ): Boolean {
+                    onLoadFinish.invoke()
+                    return false
+                }
+
+                override fun onResourceReady(
+                    resource: Drawable,
+                    model: Any,
+                    target: Target<Drawable?>?,
+                    dataSource: DataSource,
+                    isFirstResource: Boolean
+                ): Boolean {
+                    onLoadFinish.invoke()
+                    return false
+                }
+            })
+        }
+        builder
+            .centerCrop()
+            .into(this)
     }
 
 }

@@ -55,7 +55,10 @@ import io.legado.app.utils.ChineseUtils
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.getPrefBoolean
+import io.legado.app.utils.getPrefLong
 import io.legado.app.utils.isDebuggable
+import io.legado.app.utils.putPrefLong
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.chromium.base.ThreadUtils
 import splitties.init.appCtx
@@ -82,33 +85,19 @@ class App : Application() {
             LogUtils.init(this@App)
             LogUtils.d("App", "onCreate")
             LogUtils.logDeviceInfo()
-            //预下载Cronet so
-            Cronet.preDownload()
             createNotificationChannels()
             LiveEventBus.config()
                 .lifecycleObserverAlwaysActive(true)
                 .autoClear(false)
-                .enableLogger(BuildConfig.DEBUG || AppConfig.recordLog)
+                .enableLogger(AppConfig.recordLog)
                 .setLogger(EventLogger())
             DefaultData.upVersion()
             AppFreezeMonitor.init(this@App)
             DispatchersMonitor.init()
             URL.setURLStreamHandlerFactory(ObsoleteUrlFactory(okHttpClient))
-            launch { installGmsTlsProvider(appCtx) }
             initRhino()
             //初始化封面
             BookCover.toString()
-            //清除过期数据
-            appDb.cacheDao.clearDeadline(System.currentTimeMillis())
-            if (getPrefBoolean(PreferKey.autoClearExpired, true)) {
-                val clearTime = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
-                appDb.searchBookDao.clearExpired(clearTime)
-            }
-            RuleBigDataHelp.clearInvalid()
-            BookHelp.clearInvalidCache()
-            Backup.clearCache()
-            ReadBookConfig.clearBgAndCache()
-            ThemeConfig.clearBg()
             //初始化简繁转换引擎
             when (AppConfig.chineseConverterType) {
                 1 -> {
@@ -118,11 +107,30 @@ class App : Application() {
 
                 2 -> ChineseUtils.preLoad(true, TransType.SIMPLE_TO_TRADITIONAL)
             }
-            //调整排序序号
-            SourceHelp.adjustSortNumber()
-            //同步阅读记录
-            if (AppConfig.syncBookProgress) {
-                AppWebDav.downloadAllBookProgress()
+            // Defer non-critical background tasks so first-frame and initial bookshelf/book DB reads stay contention-free.
+            launch {
+                delay(3500L)
+                Cronet.preDownload()
+                installGmsTlsProvider(appCtx)
+                if (AppConfig.syncBookProgress) {
+                    AppWebDav.downloadAllBookProgress()
+                }
+                val now = System.currentTimeMillis()
+                val lastMaintenance = getPrefLong(PREF_LAST_MAINTENANCE_TIME, 0L)
+                if (now - lastMaintenance >= MAINTENANCE_INTERVAL_MS) {
+                    putPrefLong(PREF_LAST_MAINTENANCE_TIME, now)
+                    appDb.cacheDao.clearDeadline(now)
+                    if (getPrefBoolean(PreferKey.autoClearExpired, true)) {
+                        val clearTime = now - TimeUnit.DAYS.toMillis(1)
+                        appDb.searchBookDao.clearExpired(clearTime)
+                    }
+                    RuleBigDataHelp.clearInvalid()
+                    BookHelp.clearInvalidCache()
+                    Backup.clearCache()
+                    ReadBookConfig.clearBgAndCache()
+                    ThemeConfig.clearBg()
+                    SourceHelp.adjustSortNumber()
+                }
             }
         }
     }
@@ -252,11 +260,8 @@ class App : Application() {
     }
 
     companion object {
-        init {
-            if (BuildConfig.DEBUG) {
-                System.setProperty("kotlinx.coroutines.debug", "on")
-            }
-        }
+        private const val PREF_LAST_MAINTENANCE_TIME = "last_startup_maintenance_time"
+        private val MAINTENANCE_INTERVAL_MS = TimeUnit.HOURS.toMillis(12)
     }
 
 }

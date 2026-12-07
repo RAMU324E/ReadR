@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import io.legado.app.R
@@ -32,6 +33,9 @@ import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
+import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ReadAloudConfigDialog : BasePrefDialogFragment() {
     private val readAloudPreferTag = "readAloudPreferTag"
@@ -107,17 +111,18 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         SpeakEngineDialog.CallBack,
         SharedPreferences.OnSharedPreferenceChangeListener {
 
-        private val speakEngineSummary: String
-            get() {
-                val ttsEngine = ReadAloud.ttsEngine
-                    ?: return getString(R.string.system_tts)
-                if (StringUtils.isNumeric(ttsEngine)) {
-                    return appDb.httpTTSDao.getName(ttsEngine.toLong())
-                        ?: getString(R.string.system_tts)
-                }
-                return GSON.fromJsonObject<SelectItem<String>>(ttsEngine).getOrNull()?.title
-                    ?: getString(R.string.system_tts)
+        private suspend fun resolveSpeakEngineSummary(): String {
+            val defaultSummary = getString(R.string.system_tts)
+            val ttsEngine = ReadAloud.ttsEngine ?: return defaultSummary
+            if (StringUtils.isNumeric(ttsEngine)) {
+                val id = ttsEngine.toLongOrNull() ?: return defaultSummary
+                return withContext(IO) {
+                    appDb.httpTTSDao.getName(id)
+                } ?: defaultSummary
             }
+            return GSON.fromJsonObject<SelectItem<String>>(ttsEngine).getOrNull()?.title
+                ?: defaultSummary
+        }
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             addPreferencesFromResource(R.xml.pref_config_aloud)
@@ -187,10 +192,14 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         }
 
         override fun upSpeakEngineSummary() {
-            upPreferenceSummary(
-                findPreference(PreferKey.ttsEngine),
-                speakEngineSummary
-            )
+            lifecycleScope.launch {
+                val summary = resolveSpeakEngineSummary()
+                if (!isAdded) return@launch
+                upPreferenceSummary(
+                    findPreference(PreferKey.ttsEngine),
+                    summary
+                )
+            }
         }
     }
 }

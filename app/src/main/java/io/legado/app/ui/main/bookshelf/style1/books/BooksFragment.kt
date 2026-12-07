@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerView.Adapter.StateRestorationPolicy
+import androidx.recyclerview.widget.SimpleItemAnimator
 import io.legado.app.R
 import io.legado.app.base.BaseFragment
 import io.legado.app.constant.AppLog
@@ -121,6 +122,7 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
         }
         binding.rvBookshelf.setHasFixedSize(true)
         binding.rvBookshelf.setItemViewCacheSize(10)
+        (binding.rvBookshelf.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         booksAdapter.stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
         binding.rvBookshelf.adapter = booksAdapter
         booksAdapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
