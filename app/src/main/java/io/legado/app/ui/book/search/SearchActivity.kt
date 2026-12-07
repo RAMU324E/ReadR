@@ -63,6 +63,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
@@ -232,21 +233,24 @@ class SearchActivity : VMBaseActivity<ActivityBookSearchBinding, SearchViewModel
     private fun upBookshelfOnlyResults(key: String) {
         bookshelfOnlyFlowJob?.cancel()
         bookshelfOnlyFlowJob = lifecycleScope.launch {
-            val flow = if (key.isBlank()) {
-                appDb.bookDao.flowAll()
-            } else {
-                appDb.bookDao.flowSearch(key)
-            }
-            flow.catch {
-                AppLog.put("书架本地搜索失败\n${it.localizedMessage}", it)
-            }.flowOn(IO).conflate().collect { raw ->
-                val list = raw.filterNot { it.isNotShelf }.sortedByDescending { it.durChapterTime }
-                bookshelfSearchAdapter.setItems(list)
-                binding.tvBookshelfEmpty.isVisible = list.isEmpty()
-                binding.tvBookshelfCount.text = if (key.isBlank()) {
-                    "书架共 ${list.size} 本（点击直接阅读，长按看详情）"
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val flow = if (key.isBlank()) {
+                    appDb.bookDao.flowAll()
                 } else {
-                    "书架内找到 ${list.size} 本"
+                    appDb.bookDao.flowSearch(key)
+                }
+                flow.map { raw ->
+                    raw.filterNot { it.isNotShelf }.sortedByDescending { it.durChapterTime }
+                }.catch {
+                    AppLog.put("书架本地搜索失败\n${it.localizedMessage}", it)
+                }.flowOn(IO).conflate().collect { list ->
+                    bookshelfSearchAdapter.setItems(list)
+                    binding.tvBookshelfEmpty.isVisible = list.isEmpty()
+                    binding.tvBookshelfCount.text = if (key.isBlank()) {
+                        "书架共 ${list.size} 本（点击直接阅读，长按看详情）"
+                    } else {
+                        "书架内找到 ${list.size} 本"
+                    }
                 }
             }
         }
@@ -517,7 +521,7 @@ class SearchActivity : VMBaseActivity<ActivityBookSearchBinding, SearchViewModel
             adapter.notifyItemRangeChanged(0, adapter.itemCount, bundleOf(it to null))
         }
         viewModel.searchFinishLiveData.observe(this) { isEmpty ->
-            if (!isEmpty || viewModel.searchScope.isAll()) return@observe
+            if (bookshelfOnlyMode || !isEmpty || viewModel.searchScope.isAll()) return@observe
             alert("搜索结果为空") {
                 val precisionSearch = appCtx.getPrefBoolean(PreferKey.precisionSearch)
                 val displayScope = viewModel.searchScope.display

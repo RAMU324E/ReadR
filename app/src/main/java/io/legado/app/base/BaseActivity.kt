@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.util.AttributeSet
@@ -79,7 +80,7 @@ abstract class BaseActivity<VB : ViewBinding>(
             val popupBgView = parent.parent as View
             if (AppConfig.isEInkMode) {
                 popupBgView.setBackgroundResource(R.drawable.bg_eink_border_dialog)
-            } else {
+            } else if (popupBgView.background !is GradientDrawable || !popupBgView.clipToOutline) {
                 val opaqueBg = ColorUtils.withAlpha(backgroundColor, 1f)
                 val menuSurface = if (ColorUtils.isColorLight(opaqueBg)) {
                     UiStyleHelper.cardSurfaceColor(opaqueBg)

@@ -110,26 +110,34 @@ class App : Application() {
             // Defer non-critical background tasks so first-frame and initial bookshelf/book DB reads stay contention-free.
             launch {
                 delay(3500L)
-                Cronet.preDownload()
-                installGmsTlsProvider(appCtx)
-                if (AppConfig.syncBookProgress) {
-                    AppWebDav.downloadAllBookProgress()
-                }
-                val now = System.currentTimeMillis()
-                val lastMaintenance = getPrefLong(PREF_LAST_MAINTENANCE_TIME, 0L)
-                if (now - lastMaintenance >= MAINTENANCE_INTERVAL_MS) {
-                    putPrefLong(PREF_LAST_MAINTENANCE_TIME, now)
-                    appDb.cacheDao.clearDeadline(now)
-                    if (getPrefBoolean(PreferKey.autoClearExpired, true)) {
-                        val clearTime = now - TimeUnit.DAYS.toMillis(1)
-                        appDb.searchBookDao.clearExpired(clearTime)
+                runCatching { Cronet.preDownload() }
+                runCatching { installGmsTlsProvider(appCtx) }
+                runCatching {
+                    val now = System.currentTimeMillis()
+                    val lastMaintenance = getPrefLong(PREF_LAST_MAINTENANCE_TIME, 0L)
+                    if (now - lastMaintenance >= MAINTENANCE_INTERVAL_MS) {
+                        putPrefLong(PREF_LAST_MAINTENANCE_TIME, now)
+                        appDb.cacheDao.clearDeadline(now)
+                        if (getPrefBoolean(PreferKey.autoClearExpired, true)) {
+                            val clearTime = now - TimeUnit.DAYS.toMillis(1)
+                            appDb.searchBookDao.clearExpired(clearTime)
+                        }
+                        RuleBigDataHelp.clearInvalid()
+                        BookHelp.clearInvalidCache()
+                        Backup.clearCache()
+                        ReadBookConfig.clearBgAndCache()
+                        ThemeConfig.clearBg()
+                        SourceHelp.adjustSortNumber()
                     }
-                    RuleBigDataHelp.clearInvalid()
-                    BookHelp.clearInvalidCache()
-                    Backup.clearCache()
-                    ReadBookConfig.clearBgAndCache()
-                    ThemeConfig.clearBg()
-                    SourceHelp.adjustSortNumber()
+                }.onFailure {
+                    LogUtils.d("App", "maintenance failed: ${it.localizedMessage}")
+                }
+                if (AppConfig.syncBookProgress) {
+                    runCatching {
+                        AppWebDav.downloadAllBookProgress()
+                    }.onFailure {
+                        LogUtils.d("App", "syncBookProgress failed: ${it.localizedMessage}")
+                    }
                 }
             }
         }

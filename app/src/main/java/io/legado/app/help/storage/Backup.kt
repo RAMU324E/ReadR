@@ -221,7 +221,7 @@ object Backup {
                     val dir = context.getExternalFilesDir(null)!!
                     copyBackup(dir, backupFileName)
                     if (!AppConfig.onlyLatestBackup) {
-                        pruneOldLocalBackups(dir)
+                        pruneOldLocalBackups(dir, backupFileName)
                     }
                 }
 
@@ -229,7 +229,7 @@ object Backup {
                     val treeUri = path.toUri()
                     copyBackup(context, treeUri, backupFileName)
                     if (!AppConfig.onlyLatestBackup) {
-                        pruneOldLocalBackups(context, treeUri)
+                        pruneOldLocalBackups(context, treeUri, backupFileName)
                     }
                 }
 
@@ -237,7 +237,7 @@ object Backup {
                     val dir = File(path)
                     copyBackup(dir, backupFileName)
                     if (!AppConfig.onlyLatestBackup) {
-                        pruneOldLocalBackups(dir)
+                        pruneOldLocalBackups(dir, backupFileName)
                     }
                 }
             }
@@ -304,25 +304,35 @@ object Backup {
         }
     }
 
-    private fun pruneOldLocalBackups(rootDir: File) {
+    private fun pruneOldLocalBackups(rootDir: File, keepFileName: String) {
         runCatching {
             val backups = rootDir.listFiles { file ->
                 file.isFile && autoBackupNameRegex.matches(file.name)
-            }?.sortedByDescending { it.lastModified() } ?: return
+            }?.sortedWith(
+                compareByDescending<File> { it.lastModified() }
+                    .thenByDescending { it.name }
+            ) ?: return
             if (backups.size > MAX_LOCAL_AUTO_BACKUPS) {
-                backups.drop(MAX_LOCAL_AUTO_BACKUPS).forEach { it.delete() }
+                backups.drop(MAX_LOCAL_AUTO_BACKUPS)
+                    .filterNot { it.name == keepFileName }
+                    .forEach { it.delete() }
             }
         }
     }
 
-    private fun pruneOldLocalBackups(context: Context, uri: Uri) {
+    private fun pruneOldLocalBackups(context: Context, uri: Uri, keepFileName: String) {
         runCatching {
             val treeDoc = DocumentFile.fromTreeUri(context, uri) ?: return
             val backups = treeDoc.listFiles()
                 .filter { it.isFile && autoBackupNameRegex.matches(it.name.orEmpty()) }
-                .sortedByDescending { it.lastModified() }
+                .sortedWith(
+                    compareByDescending<DocumentFile> { it.lastModified() }
+                        .thenByDescending { it.name.orEmpty() }
+                )
             if (backups.size > MAX_LOCAL_AUTO_BACKUPS) {
-                backups.drop(MAX_LOCAL_AUTO_BACKUPS).forEach { it.delete() }
+                backups.drop(MAX_LOCAL_AUTO_BACKUPS)
+                    .filterNot { it.name == keepFileName }
+                    .forEach { it.delete() }
             }
         }
     }

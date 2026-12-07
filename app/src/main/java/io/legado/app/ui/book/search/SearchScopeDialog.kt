@@ -118,14 +118,15 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
             )
         )
 
-        binding.tvAllSource.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 14f, withStroke = false)
+        val einkStroke = AppConfig.isEInkMode
+        binding.tvAllSource.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 14f, withStroke = einkStroke)
         binding.tvAllSource.setTextColor(accent)
-        binding.llSegment.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 12f, withStroke = false)
+        binding.llSegment.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 12f, withStroke = einkStroke)
         binding.etFilter.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 12f, withStroke = true)
         binding.llBottomBar.background = UiStyleHelper.createHairlineTopBarDrawable(sheetBg)
         binding.llBottomBar.applyNavigationBarPadding(withInitialPadding = true)
 
-        binding.tvCancel.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 19f, withStroke = false)
+        binding.tvCancel.background = UiStyleHelper.createRoundedCardDrawable(tonalBg, 19f, withStroke = einkStroke)
         binding.tvCancel.setTextColor(ctx.secondaryTextColor)
         binding.tvOk.background = UiStyleHelper.createRoundedCardDrawable(accent, 19f, withStroke = false)
         binding.tvOk.setTextColor(if (ColorUtils.isColorLight(accent)) Color.BLACK else Color.WHITE)
@@ -206,7 +207,7 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
     }
 
     private fun initData() {
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             groups = withContext(IO) {
                 appDb.bookSourceDao.allEnabledGroups()
             }
@@ -229,7 +230,7 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
     @SuppressLint("NotifyDataSetChanged")
     private fun upBookSource(searchKey: String? = null) {
         sourceFlowJob?.cancel()
-        sourceFlowJob = lifecycleScope.launch {
+        sourceFlowJob = viewLifecycleOwner.lifecycleScope.launch {
             when {
                 searchKey.isNullOrEmpty() -> {
                     appDb.bookSourceDao.flowAll()
@@ -239,7 +240,7 @@ class SearchScopeDialog : BaseDialogFragment(R.layout.dialog_search_scope) {
                     appDb.bookSourceDao.flowSearch(searchKey)
                 }
             }.flowWithLifecycleAndDatabaseChange(
-                lifecycle,
+                viewLifecycleOwner.lifecycle,
                 table = AppDatabase.BOOK_SOURCE_TABLE_NAME
             ).catch {
                 AppLog.put("多分组/书源界面更新书源出错", it)

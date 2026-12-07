@@ -330,6 +330,11 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val targetBookUrl = intent.getStringExtra("bookUrl")
+        if (!targetBookUrl.isNullOrEmpty() && ReadBook.book?.bookUrl != targetBookUrl) {
+            jumpBackStack.clear()
+            hideJumpBackPill(immediate = true)
+        }
         viewModel.initData(intent)
     }
 
@@ -1269,21 +1274,25 @@ class ReadBookActivity : BaseReadBookActivity(),
     /* 恢复到 全文搜索/进度条跳转前的位置 */
     private fun restoreLastBookProcess() {
         if (confirmRestoreProcess == true) {
+            clearJumpBackState()
             ReadBook.restoreLastBookProgress()
         } else if (confirmRestoreProcess == null) {
             alert(R.string.draw) {
                 setMessage(R.string.restore_last_book_process)
                 yesButton {
                     confirmRestoreProcess = true
+                    clearJumpBackState()
                     ReadBook.restoreLastBookProgress() //恢复启动全文搜索前的进度
                 }
                 noButton {
                     ReadBook.lastBookProgress = null
                     confirmRestoreProcess = false
+                    clearJumpBackState()
                 }
                 onCancelled {
                     ReadBook.lastBookProgress = null
                     confirmRestoreProcess = false
+                    clearJumpBackState()
                 }
             }
         }
@@ -1603,12 +1612,24 @@ class ReadBookActivity : BaseReadBookActivity(),
         val lp = binding.llJumpBack.layoutParams as FrameLayout.LayoutParams
         if (forMenu) {
             lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            lp.topMargin = statusBarHeight + 62.dpToPx()
+            val menuTitleBar = binding.readMenu.findViewById<View>(R.id.title_bar)
+            val fallbackTop = statusBarHeight + if (AppConfig.showReadTitleBarAddition) 108.dpToPx() else 62.dpToPx()
+            val measuredBottom = menuTitleBar?.bottom?.takeIf { it > statusBarHeight }
+            lp.topMargin = measuredBottom?.plus(10.dpToPx()) ?: fallbackTop
             lp.bottomMargin = 0
+            if (measuredBottom == null && menuTitleBar != null) {
+                menuTitleBar.post {
+                    if (binding.llJumpBack.isVisible && binding.readMenu.isVisible && menuTitleBar.bottom > statusBarHeight) {
+                        val updated = binding.llJumpBack.layoutParams as FrameLayout.LayoutParams
+                        updated.topMargin = menuTitleBar.bottom + 10.dpToPx()
+                        binding.llJumpBack.layoutParams = updated
+                    }
+                }
+            }
         } else {
             lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             lp.topMargin = 0
-            lp.bottomMargin = 46.dpToPx()
+            lp.bottomMargin = 46.dpToPx() + binding.navigationBar.height
         }
         binding.llJumpBack.layoutParams = lp
 
@@ -1661,6 +1682,11 @@ class ReadBookActivity : BaseReadBookActivity(),
                 }
                 .start()
         }
+    }
+
+    private fun clearJumpBackState() {
+        jumpBackStack.clear()
+        hideJumpBackPill(immediate = AppConfig.isEInkMode)
     }
 
     private fun popAndJumpBack() {

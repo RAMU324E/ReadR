@@ -16,12 +16,8 @@ class BookshelfSearchAdapter(
     private val callBack: CallBack
 ) : RecyclerAdapter<Book, ItemSearchBookshelfBinding>(context) {
 
-    private val tagBg by lazy {
-        UiStyleHelper.createRoundedCardDrawable(
-            UiStyleHelper.tonalSurfaceColor(context.backgroundColor),
-            6f,
-            withStroke = false
-        )
+    private val tonalSurfaceColor: Int by lazy {
+        UiStyleHelper.tonalSurfaceColor(context.backgroundColor)
     }
 
     override fun getViewBinding(parent: ViewGroup): ItemSearchBookshelfBinding {
@@ -37,7 +33,6 @@ class BookshelfSearchAdapter(
         ivCover.load(item.getDisplayCover(), item.name, item.author, false, item.origin)
         tvName.text = item.name
         tvAuthor.text = item.author.ifBlank { "未知作者" }
-        tvOriginTag.background = tagBg
         tvOriginTag.text = if (item.isLocal) "本地" else "网文"
 
         val total = item.totalChapterNum
@@ -52,6 +47,11 @@ class BookshelfSearchAdapter(
     }
 
     override fun registerListener(holder: ItemViewHolder, binding: ItemSearchBookshelfBinding) {
+        binding.tvOriginTag.background = UiStyleHelper.createRoundedCardDrawable(
+            tonalSurfaceColor,
+            6f,
+            withStroke = io.legado.app.help.config.AppConfig.isEInkMode
+        )
         holder.itemView.setOnClickListener {
             getItem(holder.layoutPosition)?.let {
                 callBack.openBook(it)

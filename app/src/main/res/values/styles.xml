@@ -33,7 +33,6 @@
         <item name="popupMenuStyle">@style/Style.PopupMenu</item>
         <item name="android:itemTextAppearance">@style/Style.MenuItemText</item>
         <item name="android:popupMenuStyle">@style/Style.PopupMenu</item>
-        <item name="listPopupWindowStyle">@style/Style.PopupMenu</item>
         <item name="android:statusBarColor">@color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
@@ -54,7 +53,6 @@
         <item name="actionOverflowMenuStyle">@style/Style.PopupMenu</item>
         <item name="popupMenuStyle">@style/Style.PopupMenu</item>
         <item name="android:popupMenuStyle">@style/Style.PopupMenu</item>
-        <item name="listPopupWindowStyle">@style/Style.PopupMenu</item>
         <item name="dropdownListPreferredItemHeight">44dp</item>
         <item name="android:listPreferredItemHeightSmall">44dp</item>
         <item name="android:listPreferredItemPaddingLeft">18dp</item>

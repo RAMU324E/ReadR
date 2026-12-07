@@ -106,8 +106,12 @@ abstract class BaseDialogFragment(
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.decorView.setPadding(0, 0, 0, 0)
         window.decorView.background = null
-        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        attr.dimAmount = 0.34f
+        if ((attr.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) {
+            attr.dimAmount = 0.34f
+        }
+        if (attr.width == ViewGroup.LayoutParams.MATCH_PARENT || attr.width >= screenWidth) {
+            attr.width = (screenWidth * 0.92f).toInt()
+        }
         window.attributes = attr
 
         val surfaceBg = ThemeStore.backgroundColor()
