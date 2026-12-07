@@ -531,8 +531,20 @@
   .chapter-body p {
     margin: 0 0 0.92em;
     text-indent: 2em;
+    border-radius: 10px;
+    transition: background-color 0.2s ease, box-shadow 0.2s ease;
   }
   .chapter-body p.no-indent { text-indent: 0; }
+  body.tts-open .chapter-body p[data-para-idx] { cursor: pointer; }
+  body.tts-open .chapter-body p[data-para-idx]:hover { background: var(--tonal); }
+  .chapter-body p.speaking {
+    background: var(--accent-soft) !important;
+    box-shadow: -3px 0 0 var(--accent);
+    padding: 5px 10px;
+    margin-left: -10px;
+    margin-right: -10px;
+  }
+  body.tts-open .reader-main { padding-bottom: 168px; }
   .chapter-body figure {
     margin: 22px 0;
     text-align: center;
@@ -862,6 +874,92 @@
     transition: width 0.15s ease;
   }
 
+  /* Floating Read-Aloud Bar (20dp rounded card aligned with mobile ReadR) */
+  .tts-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    width: min(680px, calc(100vw - 24px));
+    padding: 12px 16px;
+    border-radius: 20px;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    z-index: 55;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tts-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .tts-status {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tts-status.err { color: var(--err); }
+  .tts-hint { flex-shrink: 0; opacity: 0.78; }
+  .tts-ctrl-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .tts-play-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: opacity 0.15s ease, transform 0.12s ease;
+  }
+  .tts-play-btn:hover { opacity: 0.92; }
+  .tts-play-btn:active { transform: scale(0.95); }
+  .tts-select {
+    flex: 1;
+    min-width: 110px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--tonal);
+    color: var(--fg);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+    cursor: pointer;
+    text-overflow: ellipsis;
+  }
+  .tts-select:focus { border-color: var(--accent); }
+  .tts-select option {
+    background: var(--elevated);
+    color: var(--fg);
+  }
+  .tts-speed-btn {
+    height: 36px;
+    min-width: 54px;
+    padding: 0 10px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--tonal);
+    color: var(--fg);
+    font-size: 12.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .tts-speed-btn:hover { border-color: var(--accent); color: var(--accent); }
+
   /* Toast */
   .toast {
     position: fixed;
@@ -878,8 +976,9 @@
     z-index: 95;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.2s ease;
+    transition: opacity 0.2s ease, bottom 0.2s ease;
   }
+  body.tts-open .toast { bottom: 134px; }
   .toast.show { opacity: 1; }
 
   @media (max-width: 720px) {
@@ -892,6 +991,7 @@
     .shelf-list { grid-template-columns: 1fr; gap: 10px; }
     .shelf-grid { grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
     .reader-main { padding: 24px 16px 84px; }
+    .tts-hint { display: none; }
   }
 </style>
 </head>
@@ -972,6 +1072,10 @@
         <div id="readerBookTitle" class="reader-book-title"></div>
         <div id="readerChapMeta" class="reader-chap-sub"></div>
       </div>
+      <button id="readAloudBtn" class="action-btn" title="朗读（复用手机在线 TTS）">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+        <span class="btn-label">朗读</span>
+      </button>
       <button id="tocBtn" class="action-btn">
         <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
         <span class="btn-label">目录</span>
@@ -1074,6 +1178,30 @@
   </div>
 </div>
 
+<!-- Floating TTS Player Bar -->
+<div id="ttsBar" class="tts-bar hidden">
+  <div class="tts-meta-row">
+    <span id="ttsStatus" class="tts-status">准备就绪</span>
+    <span class="tts-hint">点击任意段落可跳读</span>
+  </div>
+  <div class="tts-ctrl-row">
+    <button id="ttsPrevBtn" class="icon-btn" title="上一段" aria-label="上一段">
+      <svg class="ic" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+    </button>
+    <button id="ttsPlayBtn" class="tts-play-btn" title="播放 / 暂停 (空格)" aria-label="播放或暂停">
+      <svg id="ttsPlayIcon" class="ic" viewBox="0 0 24 24"></svg>
+    </button>
+    <button id="ttsNextBtn" class="icon-btn" title="下一段" aria-label="下一段">
+      <svg class="ic" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+    </button>
+    <select id="ttsEngineSelect" class="tts-select" aria-label="选择朗读引擎"></select>
+    <button id="ttsSpeedBtn" class="tts-speed-btn" title="切换语速">1.0x</button>
+    <button id="ttsCloseBtn" class="icon-btn" title="停止并关闭朗读" aria-label="关闭朗读">
+      <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+</div>
+
 <div id="toast" class="toast"></div>
 
 <script>
@@ -1091,8 +1219,28 @@
     book: null,
     chapters: [],
     chapIndex: 0,
-    loadingChap: false
+    loadingChap: false,
+    speakUnits: [],
+    paraEls: []
   };
+
+  const TTS_SPEEDS = [0.8, 1.0, 1.2, 1.5, 1.8, 2.0];
+  const tts = {
+    open: false,
+    playing: false,
+    loading: false,
+    unitIdx: 0,
+    sessionId: 0,
+    enginesLoaded: false,
+    engines: [],
+    phoneSpeechRate: 15,
+    selected: localStorage.getItem('readr_tts_engine') || '',
+    speed: Number(localStorage.getItem('readr_tts_speed') || '1') || 1.0,
+    audio: new Audio(),
+    cache: new Map(),
+    aborts: new Set()
+  };
+  tts.audio.preload = 'auto';
 
   const $ = (id) => document.getElementById(id);
   const shelfView = $('shelfView');
@@ -1387,8 +1535,45 @@
     return p;
   }
 
+  function splitForTts(text, maxChars = 260) {
+    const t = String(text || '').trim();
+    if (!t) return [];
+    if (t.length <= maxChars) return [t];
+    const strong = '。！？!?；;\n';
+    const weak = '，,、：:…— ';
+    const chunks = [];
+    let start = 0;
+    while (start < t.length) {
+      while (start < t.length && /\s/.test(t[start])) start++;
+      if (start >= t.length) break;
+      if (t.length - start <= maxChars) {
+        const tail = t.slice(start).trim();
+        if (tail) chunks.push(tail);
+        break;
+      }
+      const limit = start + maxChars;
+      const minPref = start + Math.floor(maxChars * 0.4);
+      let cut = -1;
+      for (let i = limit - 1; i >= minPref; i--) {
+        if (strong.includes(t[i])) { cut = i + 1; break; }
+      }
+      if (cut < 0) {
+        for (let i = limit - 1; i >= minPref; i--) {
+          if (weak.includes(t[i])) { cut = i + 1; break; }
+        }
+      }
+      if (cut < 0) cut = limit;
+      const piece = t.slice(start, cut).trim();
+      if (piece) chunks.push(piece);
+      start = cut;
+    }
+    return chunks;
+  }
+
   function renderChapterContent(payload) {
     chapterBody.innerHTML = '';
+    state.speakUnits = [];
+    state.paraEls = [];
     const imgPattern = /<img\s+[^>]*src=["']([^"']+)["'][^>]*>/i;
     const paragraphs = (payload && Array.isArray(payload.paragraphs))
       ? payload.paragraphs
@@ -1414,7 +1599,15 @@
         continue;
       }
 
-      frag.appendChild(buildRubyParagraph(raw, para.ruby));
+      const p = buildRubyParagraph(raw, para.ruby);
+      const pIdx = state.paraEls.length;
+      p.dataset.paraIdx = String(pIdx);
+      state.paraEls.push(p);
+      const cleanChunks = splitForTts(trimmed);
+      for (const piece of cleanChunks) {
+        state.speakUnits.push({ pIdx, text: piece });
+      }
+      frag.appendChild(p);
     }
 
     if (!frag.childNodes.length) {
@@ -1448,11 +1641,12 @@
     } catch (_) {}
   }
 
-  async function loadChapter(index, syncProgress = true) {
+  async function loadChapter(index, syncProgress = true, autoPlayTts = false) {
     if (!state.book || state.loadingChap) return;
     if (index < 0 || (state.chapters.length && index >= state.chapters.length)) return;
     state.loadingChap = true;
     state.chapIndex = index;
+    resetTtsForChapterChange();
 
     const chap = state.chapters[index];
     const fallbackTitle = (chap && chap.title) || ('第 ' + (index + 1) + ' 章');
@@ -1472,6 +1666,15 @@
       $('readerChapMeta').textContent = (index + 1) + ' / ' + Math.max(1, state.chapters.length) + ' · ' + title;
       renderChapterContent(data);
       if (syncProgress) saveProgress(index, title);
+      if (autoPlayTts && tts.open) {
+        if (state.speakUnits.length) {
+          playTtsUnit(0);
+        } else if (state.chapIndex + 1 < state.chapters.length) {
+          state.loadingChap = false;
+          loadChapter(state.chapIndex + 1, true, true);
+          return;
+        }
+      }
     } catch (e) {
       chapterBody.innerHTML = '<p class="no-indent" style="color:var(--muted)">加载正文失败：' + escapeHtml(e.message) + '</p>';
     } finally {
@@ -1497,7 +1700,7 @@
       btn.append(num, label);
       btn.onclick = () => {
         tocBackdrop.classList.add('hidden');
-        loadChapter(idx, true);
+        loadChapter(idx, true, tts.playing);
       };
       if (idx === state.chapIndex) activeBtn = btn;
       frag.appendChild(btn);
@@ -1516,11 +1719,301 @@
   }
 
   function backToShelf() {
+    closeTtsBar();
     readerView.classList.add('hidden');
     shelfView.classList.remove('hidden');
     appearancePanel.classList.add('hidden');
     document.title = 'ReadR';
     renderShelf();
+  }
+
+  /* Web Read-Aloud (reuses phone HttpTTS engines via /getHttpTTSList & /tts, with browser fallback) */
+  function setTtsStatus(text, isErr = false) {
+    const el = $('ttsStatus');
+    el.textContent = text;
+    el.classList.toggle('err', isErr);
+  }
+
+  function updateTtsPlayIcon() {
+    $('ttsPlayIcon').innerHTML = tts.playing
+      ? '<rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/>'
+      : '<polygon points="7 4 20 12 7 20 7 4" fill="currentColor" stroke="none"/>';
+    $('readAloudBtn').classList.toggle('active', tts.open);
+    $('ttsSpeedBtn').textContent = tts.speed.toFixed(1) + 'x';
+  }
+
+  function clearSpeakingHighlight() {
+    chapterBody.querySelectorAll('p.speaking').forEach((el) => el.classList.remove('speaking'));
+  }
+
+  function highlightParagraph(pIdx) {
+    clearSpeakingHighlight();
+    const el = state.paraEls[pIdx];
+    if (!el) return;
+    el.classList.add('speaking');
+    const rect = el.getBoundingClientRect();
+    if (rect.top < 84 || rect.bottom > window.innerHeight - 150) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  function clearTtsCache() {
+    tts.aborts.forEach((ctrl) => { try { ctrl.abort(); } catch (_) {} });
+    tts.aborts.clear();
+    tts.cache.forEach((entry) => {
+      if (entry && entry.url) {
+        try { URL.revokeObjectURL(entry.url); } catch (_) {}
+      }
+    });
+    tts.cache.clear();
+  }
+
+  function stopTtsAudioOnly() {
+    tts.sessionId++;
+    tts.playing = false;
+    tts.loading = false;
+    try {
+      tts.audio.pause();
+      tts.audio.removeAttribute('src');
+      tts.audio.load();
+    } catch (_) {}
+    if (window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+    updateTtsPlayIcon();
+  }
+
+  function resetTtsForChapterChange() {
+    stopTtsAudioOnly();
+    clearTtsCache();
+    clearSpeakingHighlight();
+    tts.unitIdx = 0;
+  }
+
+  function closeTtsBar() {
+    resetTtsForChapterChange();
+    tts.open = false;
+    $('ttsBar').classList.add('hidden');
+    document.body.classList.remove('tts-open');
+    updateTtsPlayIcon();
+  }
+
+  async function ensureTtsEnginesLoaded() {
+    const sel = $('ttsEngineSelect');
+    try {
+      const data = await apiGet('/getHttpTTSList');
+      tts.engines = (data && Array.isArray(data.engines)) ? data.engines : [];
+      if (data && typeof data.speechRate === 'number') {
+        tts.phoneSpeechRate = data.speechRate;
+      }
+      const phoneDefault = data && data.defaultId ? ('http:' + data.defaultId) : '';
+      sel.innerHTML = '';
+      if (tts.engines.length) {
+        tts.engines.forEach((eng) => {
+          const opt = document.createElement('option');
+          opt.value = 'http:' + eng.id;
+          opt.textContent = eng.name || ('在线引擎 ' + eng.id);
+          sel.appendChild(opt);
+        });
+      }
+      const browserOpt = document.createElement('option');
+      browserOpt.value = 'browser';
+      browserOpt.textContent = tts.engines.length ? '浏览器语音（备选）' : '浏览器语音（未配置手机在线引擎）';
+      sel.appendChild(browserOpt);
+
+      const validValues = new Set(Array.from(sel.options).map((o) => o.value));
+      if (tts.selected && validValues.has(tts.selected)) {
+        sel.value = tts.selected;
+      } else if (phoneDefault && validValues.has(phoneDefault)) {
+        sel.value = phoneDefault;
+        tts.selected = phoneDefault;
+      } else {
+        sel.value = sel.options[0].value;
+        tts.selected = sel.value;
+      }
+      tts.enginesLoaded = true;
+    } catch (e) {
+      sel.innerHTML = '<option value="browser">浏览器语音（获取引擎失败）</option>';
+      tts.selected = 'browser';
+      setTtsStatus('获取手机朗读引擎失败：' + e.message, true);
+    }
+  }
+
+  function fetchHttpTtsChunk(unitIdx) {
+    if (unitIdx < 0 || unitIdx >= state.speakUnits.length) return null;
+    const engineKey = tts.selected;
+    if (!engineKey.startsWith('http:')) return null;
+    const engineId = engineKey.slice(5);
+    const cacheKey = engineId + ':' + unitIdx;
+    const existing = tts.cache.get(cacheKey);
+    if (existing) return existing.promise;
+
+    const unit = state.speakUnits[unitIdx];
+    const ctrl = new AbortController();
+    tts.aborts.add(ctrl);
+    const entry = { url: null, promise: null };
+    entry.promise = (async () => {
+      try {
+        const res = await fetch('/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          body: JSON.stringify({
+            id: engineId,
+            text: unit.text,
+            rate: tts.phoneSpeechRate
+          }),
+          signal: ctrl.signal
+        });
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok) {
+          throw new Error('HTTP ' + res.status);
+        }
+        if (ct.includes('application/json')) {
+          const errJson = await res.json();
+          throw new Error(errJson.errorMsg || 'TTS 合成失败');
+        }
+        const blob = await res.blob();
+        if (!blob.size) throw new Error('返回音频为空');
+        const url = URL.createObjectURL(blob);
+        entry.url = url;
+        return url;
+      } catch (e) {
+        tts.cache.delete(cacheKey);
+        throw e;
+      } finally {
+        tts.aborts.delete(ctrl);
+      }
+    })();
+    tts.cache.set(cacheKey, entry);
+    return entry.promise;
+  }
+
+  function advanceAfterChunk(mySession, finishedIdx) {
+    if (mySession !== tts.sessionId || !tts.playing) return;
+    const nextIdx = finishedIdx + 1;
+    if (nextIdx < state.speakUnits.length) {
+      playTtsUnit(nextIdx);
+    } else if (state.chapIndex + 1 < state.chapters.length) {
+      setTtsStatus('本章朗读完毕，正在切换下一章…');
+      loadChapter(state.chapIndex + 1, true, true);
+    } else {
+      stopTtsAudioOnly();
+      setTtsStatus('全书已朗读完毕');
+      showToast('已读完最后一章');
+    }
+  }
+
+  async function playTtsUnit(idx) {
+    if (!state.speakUnits.length) {
+      setTtsStatus('当前章节无可朗读正文', true);
+      return;
+    }
+    const clamped = Math.max(0, Math.min(state.speakUnits.length - 1, idx));
+    stopTtsAudioOnly();
+    const mySession = tts.sessionId;
+    tts.unitIdx = clamped;
+    tts.playing = true;
+    updateTtsPlayIcon();
+
+    const unit = state.speakUnits[clamped];
+    const totalParas = state.paraEls.length;
+    highlightParagraph(unit.pIdx);
+
+    if (tts.selected === 'browser') {
+      if (!window.speechSynthesis) {
+        stopTtsAudioOnly();
+        setTtsStatus('当前浏览器不支持原生朗读', true);
+        return;
+      }
+      setTtsStatus('浏览器朗读 · 第 ' + (unit.pIdx + 1) + ' / ' + totalParas + ' 段');
+      const utter = new SpeechSynthesisUtterance(unit.text);
+      utter.rate = tts.speed;
+      utter.onend = () => advanceAfterChunk(mySession, clamped);
+      utter.onerror = (ev) => {
+        if (mySession !== tts.sessionId) return;
+        if (ev && ev.error === 'canceled') return;
+        stopTtsAudioOnly();
+        setTtsStatus('浏览器朗读出错：' + (ev && ev.error ? ev.error : '未知错误'), true);
+      };
+      window.speechSynthesis.speak(utter);
+      return;
+    }
+
+    tts.loading = true;
+    setTtsStatus('合成中 · 第 ' + (unit.pIdx + 1) + ' / ' + totalParas + ' 段…');
+    try {
+      const blobUrl = await fetchHttpTtsChunk(clamped);
+      if (mySession !== tts.sessionId) return;
+      tts.loading = false;
+      // Prefetch next chunk in background for gapless playback
+      if (clamped + 1 < state.speakUnits.length) {
+        fetchHttpTtsChunk(clamped + 1)?.catch(() => {});
+      }
+      tts.audio.src = blobUrl;
+      tts.audio.playbackRate = tts.speed;
+      tts.audio.preservesPitch = true;
+      tts.audio.onended = () => advanceAfterChunk(mySession, clamped);
+      tts.audio.onerror = () => {
+        if (mySession !== tts.sessionId) return;
+        stopTtsAudioOnly();
+        setTtsStatus('音频解码失败，请检查该 TTS 引擎返回的音频格式', true);
+      };
+      setTtsStatus('正在朗读 · 第 ' + (unit.pIdx + 1) + ' / ' + totalParas + ' 段');
+      await tts.audio.play();
+    } catch (e) {
+      if (mySession !== tts.sessionId) return;
+      if (e && e.name === 'AbortError') return;
+      stopTtsAudioOnly();
+      const msg = (e && e.message) || '朗读失败';
+      setTtsStatus('朗读失败：' + msg, true);
+      showToast('朗读失败：' + msg);
+    }
+  }
+
+  function toggleTtsPlayPause() {
+    if (!tts.open) return;
+    if (tts.playing) {
+      if (tts.selected === 'browser') {
+        stopTtsAudioOnly();
+        setTtsStatus('已暂停 · 第 ' + ((state.speakUnits[tts.unitIdx]?.pIdx || 0) + 1) + ' 段');
+      } else if (!tts.loading && tts.audio.src) {
+        tts.playing = false;
+        tts.audio.pause();
+        updateTtsPlayIcon();
+        setTtsStatus('已暂停 · 第 ' + ((state.speakUnits[tts.unitIdx]?.pIdx || 0) + 1) + ' 段');
+      } else {
+        stopTtsAudioOnly();
+        setTtsStatus('已暂停');
+      }
+      return;
+    }
+    if (tts.selected !== 'browser' && tts.audio.src && !tts.audio.ended && tts.audio.currentTime > 0) {
+      tts.playing = true;
+      tts.audio.playbackRate = tts.speed;
+      updateTtsPlayIcon();
+      setTtsStatus('正在朗读 · 第 ' + ((state.speakUnits[tts.unitIdx]?.pIdx || 0) + 1) + ' / ' + state.paraEls.length + ' 段');
+      tts.audio.play().catch((e) => {
+        stopTtsAudioOnly();
+        setTtsStatus('恢复播放失败：' + e.message, true);
+      });
+    } else {
+      playTtsUnit(tts.unitIdx);
+    }
+  }
+
+  async function openAndStartTts() {
+    if (tts.open) {
+      toggleTtsPlayPause();
+      return;
+    }
+    tts.open = true;
+    $('ttsBar').classList.remove('hidden');
+    document.body.classList.add('tts-open');
+    updateTtsPlayIcon();
+    setTtsStatus('正在读取手机在线朗读引擎…');
+    await ensureTtsEnginesLoaded();
+    if (!tts.open) return;
+    playTtsUnit(tts.unitIdx);
   }
 
   /* Built-in wireless book upload (POST /addLocalBook) */
@@ -1671,6 +2164,47 @@
 
   /* Reader events */
   $('backShelfBtn').onclick = backToShelf;
+  $('readAloudBtn').onclick = openAndStartTts;
+  $('ttsPlayBtn').onclick = toggleTtsPlayPause;
+  $('ttsPrevBtn').onclick = () => {
+    if (!state.speakUnits.length) return;
+    const curP = state.speakUnits[tts.unitIdx]?.pIdx ?? 0;
+    const prevIdx = state.speakUnits.findIndex((u) => u.pIdx === Math.max(0, curP - 1));
+    playTtsUnit(prevIdx >= 0 ? prevIdx : Math.max(0, tts.unitIdx - 1));
+  };
+  $('ttsNextBtn').onclick = () => {
+    if (!state.speakUnits.length) return;
+    const curP = state.speakUnits[tts.unitIdx]?.pIdx ?? 0;
+    const nextIdx = state.speakUnits.findIndex((u) => u.pIdx > curP);
+    if (nextIdx >= 0) playTtsUnit(nextIdx);
+    else if (state.chapIndex + 1 < state.chapters.length) loadChapter(state.chapIndex + 1, true, true);
+  };
+  $('ttsCloseBtn').onclick = closeTtsBar;
+  $('ttsEngineSelect').onchange = (e) => {
+    tts.selected = e.target.value;
+    localStorage.setItem('readr_tts_engine', tts.selected);
+    const wasPlaying = tts.playing;
+    stopTtsAudioOnly();
+    clearTtsCache();
+    if (wasPlaying) playTtsUnit(tts.unitIdx);
+    else setTtsStatus('已切换朗读引擎');
+  };
+  $('ttsSpeedBtn').onclick = () => {
+    const idx = TTS_SPEEDS.findIndex((v) => Math.abs(v - tts.speed) < 0.05);
+    tts.speed = TTS_SPEEDS[(idx + 1) % TTS_SPEEDS.length];
+    localStorage.setItem('readr_tts_speed', String(tts.speed));
+    if (tts.audio) tts.audio.playbackRate = tts.speed;
+    updateTtsPlayIcon();
+    showToast('语速 ' + tts.speed.toFixed(1) + 'x');
+  };
+  chapterBody.addEventListener('click', (e) => {
+    if (!tts.open) return;
+    const p = e.target.closest('p[data-para-idx]');
+    if (!p) return;
+    const pIdx = parseInt(p.dataset.paraIdx, 10);
+    const targetUnit = state.speakUnits.findIndex((u) => u.pIdx === pIdx);
+    if (targetUnit >= 0) playTtsUnit(targetUnit);
+  });
   $('tocBtn').onclick = openToc;
   $('midTocBtn').onclick = openToc;
   $('closeTocBtn').onclick = () => tocBackdrop.classList.add('hidden');
@@ -1678,8 +2212,8 @@
     if (e.target === tocBackdrop) tocBackdrop.classList.add('hidden');
   };
   tocSearchInput.addEventListener('input', renderTocList);
-  $('prevChapBtn').onclick = () => loadChapter(state.chapIndex - 1, true);
-  $('nextChapBtn').onclick = () => loadChapter(state.chapIndex + 1, true);
+  $('prevChapBtn').onclick = () => loadChapter(state.chapIndex - 1, true, tts.playing);
+  $('nextChapBtn').onclick = () => loadChapter(state.chapIndex + 1, true, tts.playing);
 
   $('appearanceBtn').onclick = (e) => {
     e.stopPropagation();
@@ -1723,7 +2257,12 @@
 
   /* Keyboard shortcuts */
   document.addEventListener('keydown', (e) => {
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+    if (e.code === 'Space' && tts.open && !readerView.classList.contains('hidden')) {
+      e.preventDefault();
+      toggleTtsPlayPause();
+      return;
+    }
     if (e.key === 'Escape') {
       if (!uploadBackdrop.classList.contains('hidden')) {
         uploadBackdrop.classList.add('hidden');

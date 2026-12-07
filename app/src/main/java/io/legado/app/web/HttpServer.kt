@@ -7,6 +7,8 @@ import io.legado.app.api.controller.BookController
 import io.legado.app.api.controller.BookSourceController
 import io.legado.app.api.controller.ReplaceRuleController
 import io.legado.app.api.controller.RssSourceController
+import io.legado.app.api.controller.TtsController
+import io.legado.app.api.controller.WebAudioData
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.service.WebService
 import io.legado.app.utils.GSON
@@ -66,6 +68,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                             "/saveReplaceRule" -> ReplaceRuleController.saveRule(postData)
                             "/deleteReplaceRule" -> ReplaceRuleController.delete(postData)
                             "/testReplaceRule" -> ReplaceRuleController.testRule(postData)
+                            "/tts" -> TtsController.synthesize(postData)
                             else -> null
                         }
                     }
@@ -87,6 +90,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                         "/getRssSource" -> RssSourceController.getSource(parameters)
                         "/getRssSources" -> RssSourceController.sources
                         "/getReplaceRules" -> ReplaceRuleController.allRules
+                        "/getHttpTTSList" -> TtsController.getHttpTTSList()
                         else -> null
                     }
                 }
@@ -103,7 +107,17 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                 return assetsWeb.getResponse(uri)
             }
 
-            val response = if (returnData.data is Bitmap) {
+            val response = if (returnData.data is WebAudioData) {
+                val audio = returnData.data as WebAudioData
+                newFixedLengthResponse(
+                    Response.Status.OK,
+                    audio.contentType,
+                    ByteArrayInputStream(audio.bytes),
+                    audio.bytes.size.toLong()
+                ).apply {
+                    addHeader("Cache-Control", "no-store")
+                }
+            } else if (returnData.data is Bitmap) {
                 val isCover = uri == "/cover"
                 val outputStream = ByteArrayOutputStream()
                 val format = if (isCover) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG

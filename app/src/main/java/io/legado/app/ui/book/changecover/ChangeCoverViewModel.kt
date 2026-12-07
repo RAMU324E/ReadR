@@ -72,10 +72,6 @@ class ChangeCoverViewModel(application: Application) : BaseViewModel(application
             trySend(defaultCover + searchBooks.toList())
         }
 
-        if (searchBooks.size <= 1) {
-            startSearch()
-        }
-
         awaitClose {
             searchBooks.clear()
             searchSuccess = null
