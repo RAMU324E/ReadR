@@ -95,8 +95,8 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
             }
 
             if (returnData == null) {
-                if (uri == "/reader") {
-                    uri = "/reader/index.html"
+                if (uri == "/reader" || uri == "/reader/" || uri == "/reader/index.html") {
+                    uri = "/index.html"
                 } else if (uri.endsWith("/")) {
                     uri += "index.html"
                 }

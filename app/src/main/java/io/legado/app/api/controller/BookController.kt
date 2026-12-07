@@ -123,7 +123,7 @@ object BookController {
         val bitmap = runBlocking {
             ImageProvider.cacheImage(targetBook, src, targetSource)
             ImageProvider.getImage(targetBook, src, width)
-        } ?: return returnData.setErrorMsg("图片加载失败")
+        }
         return returnData.setData(bitmap)
     }
 
