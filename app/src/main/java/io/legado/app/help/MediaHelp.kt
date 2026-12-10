@@ -35,11 +35,12 @@ object MediaHelp {
             or PlaybackStateCompat.ACTION_SET_CAPTIONING_ENABLED)
 
     fun buildAudioFocusRequestCompat(
-        audioFocusChangeListener: AudioManager.OnAudioFocusChangeListener
+        audioFocusChangeListener: AudioManager.OnAudioFocusChangeListener,
+        contentType: Int = AudioAttributesCompat.CONTENT_TYPE_MUSIC
     ): AudioFocusRequestCompat {
         val mPlaybackAttributes = AudioAttributesCompat.Builder()
             .setUsage(AudioAttributesCompat.USAGE_MEDIA)
-            .setContentType(AudioAttributesCompat.CONTENT_TYPE_MUSIC)
+            .setContentType(contentType)
             .build()
         return AudioFocusRequestCompat.Builder(AudioManagerCompat.AUDIOFOCUS_GAIN)
             .setAudioAttributes(mPlaybackAttributes)

@@ -21,6 +21,7 @@ import android.telephony.TelephonyManager
 import androidx.annotation.CallSuper
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media.AudioAttributesCompat
 import androidx.media.AudioFocusRequestCompat
 import androidx.media.AudioManagerCompat
 import io.legado.app.R
@@ -108,7 +109,7 @@ abstract class BaseReadAloudService : BaseService(),
             }
     }
     private val mFocusRequest: AudioFocusRequestCompat by lazy {
-        MediaHelp.buildAudioFocusRequestCompat(this)
+        MediaHelp.buildAudioFocusRequestCompat(this, AudioAttributesCompat.CONTENT_TYPE_SPEECH)
     }
     private val mediaSessionCompat: MediaSessionCompat by lazy {
         MediaSessionCompat(this, "readAloud")
