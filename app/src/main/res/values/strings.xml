@@ -1240,4 +1240,11 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="ruby_soft_color_title">注音柔和显示</string>
     <string name="ruby_soft_color_summary">轻微降低假名对比度，阅读视线更聚焦正文</string>
     <string name="update_local_toc">刷新本地目录</string>
+    <string name="change_cover">Change Cover</string>
+    <string name="upload_local_image">Upload Local Image</string>
+    <string name="search_cover_from_source">Search from Sources</string>
+    <string name="stop_search">Stop Search</string>
+    <string name="default_and_candidate_covers">Default &amp; Candidate Covers</string>
+    <string name="searching_cover_from_source">Searching covers from sources…</string>
+    <string name="bookshelf_filter_empty">No books match the current filter</string>
 </resources>

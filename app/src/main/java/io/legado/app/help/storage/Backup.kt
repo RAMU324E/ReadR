@@ -7,6 +7,7 @@ import androidx.documentfile.provider.DocumentFile
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
+import io.legado.app.data.entities.Book
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.DirectLinkUpload
@@ -104,13 +105,14 @@ object Backup {
     }
 
     fun autoBack(context: Context) {
+        val appContext = context.applicationContext
         if (shouldBackup()) {
             Coroutine.async {
                 mutex.withLock {
                     if (shouldBackup()) {
                         val backupZipFileName = getNowZipFileName()
                         if (!AppWebDav.hasBackUp(backupZipFileName)) {
-                            backup(context, AppConfig.backupPath)
+                            backup(appContext, AppConfig.backupPath)
                         } else {
                             LocalConfig.lastBackup = System.currentTimeMillis()
                         }
@@ -123,9 +125,10 @@ object Backup {
     }
 
     suspend fun backupLocked(context: Context, path: String?) {
+        val appContext = context.applicationContext
         mutex.withLock {
             withContext(IO) {
-                backup(context, path)
+                backup(appContext, path)
             }
         }
     }
@@ -135,7 +138,9 @@ object Backup {
         LocalConfig.lastBackup = System.currentTimeMillis()
         val aes = BackupAES()
         FileUtils.delete(backupPath)
-        writeListToJson(appDb.bookDao.all, "bookshelf.json", backupPath)
+        val books = appDb.bookDao.all
+        writeListToJson(books, "bookshelf.json", backupPath)
+        val hasCustomCovers = copyCustomCoversToBackup(books, backupPath)
         writeListToJson(appDb.bookmarkDao.all, "bookmark.json", backupPath)
         writeListToJson(appDb.bookGroupDao.all, "bookGroup.json", backupPath)
         writeListToJson(appDb.bookSourceDao.all, "bookSource.json", backupPath)
@@ -208,6 +213,9 @@ object Backup {
         for (i in 0 until paths.size) {
             paths[i] = backupPath + File.separator + paths[i]
         }
+        if (hasCustomCovers) {
+            paths.add(backupPath + File.separator + "covers")
+        }
         FileUtils.delete(zipFilePath)
         FileUtils.delete(zipFilePath.replace("tmp_", ""))
         val backupFileName = if (AppConfig.onlyLatestBackup) {
@@ -259,6 +267,59 @@ object Backup {
         }.let {
             AppWebDav.upBgs(it.toTypedArray())
         }
+    }
+
+    private fun copyCustomCoversToBackup(books: List<Book>, backupRoot: String): Boolean {
+        val coversDir = File(appCtx.externalFiles, "covers")
+        if (!coversDir.isDirectory) return false
+        val coversCanonical = runCatching { coversDir.canonicalFile }.getOrNull() ?: return false
+        val backupCoversDir = File(backupRoot, "covers")
+        val copiedNames = hashSetOf<String>()
+        books.forEach { book ->
+            val customCover = book.customCoverUrl?.takeIf { it.isNotBlank() } ?: return@forEach
+            if (customCover.startsWith("http://", ignoreCase = true) ||
+                customCover.startsWith("https://", ignoreCase = true) ||
+                customCover.startsWith("content://", ignoreCase = true)
+            ) {
+                return@forEach
+            }
+            val rawFile = File(customCover)
+            val candidate = if (rawFile.isFile) {
+                rawFile
+            } else {
+                val fallbackName = extractCoverFileName(customCover) ?: return@forEach
+                File(coversDir, fallbackName)
+            }
+            if (!candidate.isFile) return@forEach
+            val candidateCanonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return@forEach
+            if (candidateCanonical.parentFile != coversCanonical) return@forEach
+            val fileName = candidateCanonical.name
+            if (!copiedNames.add(fileName)) return@forEach
+            runCatching {
+                if (!backupCoversDir.exists()) {
+                    backupCoversDir.mkdirs()
+                }
+                candidateCanonical.copyTo(File(backupCoversDir, fileName), overwrite = true)
+            }.onFailure {
+                AppLog.put("备份自定义封面失败: $fileName\n${it.localizedMessage}", it)
+            }
+        }
+        return copiedNames.isNotEmpty()
+    }
+
+    private fun extractCoverFileName(customCover: String): String? {
+        val normalized = customCover.replace('\\', '/')
+        val marker = "/covers/"
+        val idx = normalized.lastIndexOf(marker)
+        val fileName = when {
+            idx >= 0 -> normalized.substring(idx + marker.length)
+            normalized.startsWith("covers/") -> normalized.removePrefix("covers/")
+            else -> return null
+        }
+        if (fileName.isBlank() || fileName.contains('/') || fileName == "." || fileName == "..") {
+            return null
+        }
+        return fileName
     }
 
     private suspend fun writeListToJson(list: List<Any>, fileName: String, path: String) {

@@ -13,6 +13,8 @@ import androidx.recyclerview.widget.GridLayoutManager
 import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.databinding.DialogChangeCoverBinding
+import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.utils.ColorUtils
@@ -64,7 +66,7 @@ class ChangeCoverDialog() : BaseDialogFragment(R.layout.dialog_change_cover),
     }
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
-        binding.toolBar.setTitle(R.string.change_cover_source)
+        binding.toolBar.setTitle(R.string.change_cover)
         viewModel.initData(arguments)
         initView()
         initData()
@@ -73,23 +75,46 @@ class ChangeCoverDialog() : BaseDialogFragment(R.layout.dialog_change_cover),
     private fun initView() {
         val ctx = requireContext()
         val radius = 14.dpToPx().toFloat()
-        binding.btnPickLocalCover.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(ctx.accentColor)
+        if (AppConfig.isEInkMode) {
+            binding.btnPickLocalCover.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(Color.BLACK)
+                setStroke(1.dpToPx(), Color.BLACK)
+            }
+            binding.btnPickLocalCover.setTextColor(Color.WHITE)
+
+            binding.btnSearchSourceCover.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(Color.WHITE)
+                setStroke(1.dpToPx(), Color.BLACK)
+            }
+            binding.btnSearchSourceCover.setTextColor(Color.BLACK)
+        } else {
+            val accent = ctx.accentColor
+            binding.btnPickLocalCover.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(accent)
+            }
+            binding.btnPickLocalCover.setTextColor(
+                if (ColorUtils.isColorLight(accent)) Color.BLACK else Color.WHITE
+            )
+
+            binding.btnSearchSourceCover.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(ColorUtils.withAlpha(ctx.primaryTextColor, 0.08f))
+                setStroke(1.dpToPx(), ColorUtils.withAlpha(ctx.primaryTextColor, 0.14f))
+            }
+            binding.btnSearchSourceCover.setTextColor(ctx.primaryTextColor)
+            UiStyleHelper.applyPressFeedback(binding.btnPickLocalCover, 0.96f)
+            UiStyleHelper.applyPressFeedback(binding.btnSearchSourceCover, 0.96f)
         }
-        binding.btnPickLocalCover.setTextColor(Color.WHITE)
         binding.btnPickLocalCover.setOnClickListener {
             selectLocalImage.launch()
         }
-
-        binding.btnSearchSourceCover.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(ColorUtils.withAlpha(ctx.primaryTextColor, 0.08f))
-            setStroke(1.dpToPx(), ColorUtils.withAlpha(ctx.primaryTextColor, 0.14f))
-        }
-        binding.btnSearchSourceCover.setTextColor(ctx.primaryTextColor)
         binding.btnSearchSourceCover.setOnClickListener {
             viewModel.startOrStopSearch()
         }
@@ -112,8 +137,12 @@ class ChangeCoverDialog() : BaseDialogFragment(R.layout.dialog_change_cover),
         super.observeLiveBus()
         viewModel.searchStateData.observe(viewLifecycleOwner) { searching ->
             binding.refreshProgressBar.isAutoLoading = searching
-            binding.btnSearchSourceCover.text = if (searching) "停止搜索" else "从书源搜索"
-            binding.tvCoverHint.text = if (searching) "正在从书源搜索封面…" else "默认与候选封面"
+            binding.btnSearchSourceCover.text = getString(
+                if (searching) R.string.stop_search else R.string.search_cover_from_source
+            )
+            binding.tvCoverHint.text = getString(
+                if (searching) R.string.searching_cover_from_source else R.string.default_and_candidate_covers
+            )
         }
     }
 

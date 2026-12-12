@@ -116,6 +116,6 @@ data class ReplaceRule(
         if (timeoutMillisecond <= 0) {
             return 3000L
         }
-        return timeoutMillisecond
+        return timeoutMillisecond.coerceIn(100L, 5000L)
     }
 }

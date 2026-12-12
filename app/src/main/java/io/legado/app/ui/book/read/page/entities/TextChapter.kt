@@ -10,6 +10,7 @@ import io.legado.app.ui.book.read.page.provider.LayoutProgressListener
 import io.legado.app.ui.book.read.page.provider.TextChapterLayout
 import io.legado.app.utils.fastBinarySearchBy
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -33,9 +34,16 @@ data class TextChapter(
     private val textPages = arrayListOf<TextPage>()
     val pages: List<TextPage> get() = textPages
 
+    @Volatile
     private var layout: TextChapterLayout? = null
 
-    val layoutChannel get() = layout!!.channel
+    @Volatile
+    private var _layoutChannel: Channel<TextPage>? = null
+
+    @Volatile
+    private var layoutException: Throwable? = null
+
+    val layoutChannel get() = _layoutChannel ?: layout!!.channel
 
     fun getPage(index: Int): TextPage? {
         return pages.getOrNull(index)
@@ -307,26 +315,39 @@ data class TextChapter(
     }
 
     fun createLayout(scope: CoroutineScope, book: Book, bookContent: BookContent) {
-        if (layout != null) {
-            throw IllegalStateException("已经排版过了")
+        synchronized(this) {
+            if (layout != null || isCompleted) {
+                throw IllegalStateException("已经排版过了")
+            }
         }
-        layout = TextChapterLayout(
+        val newLayout = TextChapterLayout(
             scope,
             this,
             textPages,
             book,
             bookContent,
         )
+        synchronized(this) {
+            _layoutChannel = newLayout.channel
+            if (!isCompleted && layoutException == null) {
+                layout = newLayout
+            }
+        }
     }
 
     fun setProgressListener(l: LayoutProgressListener?) {
-        if (isCompleted) {
-            // no op
-        } else if (layout?.exception != null) {
-            l?.onLayoutException(layout?.exception!!)
-        } else {
-            listener = l
+        val err = synchronized(this) {
+            if (isCompleted) {
+                return
+            }
+            val currentErr = layoutException ?: layout?.exception
+            if (currentErr == null) {
+                listener = l
+                return
+            }
+            currentErr
         }
+        l?.onLayoutException(err)
     }
 
     override fun onLayoutPageCompleted(index: Int, page: TextPage) {
@@ -334,19 +355,35 @@ data class TextChapter(
     }
 
     override fun onLayoutCompleted() {
-        isCompleted = true
-        listener?.onLayoutCompleted()
-        listener = null
+        val currentListener: LayoutProgressListener?
+        synchronized(this) {
+            isCompleted = true
+            layout = null
+            currentListener = listener
+            listener = null
+        }
+        currentListener?.onLayoutCompleted()
     }
 
     override fun onLayoutException(e: Throwable) {
-        listener?.onLayoutException(e)
-        listener = null
+        val currentListener: LayoutProgressListener?
+        synchronized(this) {
+            layoutException = e
+            layout = null
+            currentListener = listener
+            listener = null
+        }
+        currentListener?.onLayoutException(e)
     }
 
     fun cancelLayout() {
-        layout?.cancel()
-        listener = null
+        val currentLayout: TextChapterLayout?
+        synchronized(this) {
+            currentLayout = layout
+            layout = null
+            listener = null
+        }
+        currentLayout?.cancel()
     }
 
     companion object {
@@ -366,27 +403,53 @@ data class TextChapter(
         val speakText = buildString {
             lines.forEach { append(it.readAloudText.ifEmpty { it.text }) }
         }
-        val speakToDisplayMap = ArrayList<Int>(speakText.length + 1)
-        val displayToSpeakMap = ArrayList<Int>(displayText.length + 1)
-        speakToDisplayMap.add(0)
-        displayToSpeakMap.add(0)
+        val speakToDisplayMap = IntArray(speakText.length + 1)
+        val displayToSpeakMap = IntArray(displayText.length + 1)
         var displayOffset = 0
         var speakOffset = 0
         lines.forEach { line ->
-            line.readAloudSpeakToDisplayMap
-                .drop(1)
-                .forEach { speakToDisplayMap.add(displayOffset + it) }
-            line.readAloudDisplayToSpeakMap
-                .drop(1)
-                .forEach { displayToSpeakMap.add(speakOffset + it) }
-            displayOffset += line.text.length
-            speakOffset += line.readAloudText.ifEmpty { line.text }.length
+            val lineDisplayLen = line.text.length
+            val lineSpeakLen = line.readAloudText.ifEmpty { line.text }.length
+            val s2d = line.readAloudSpeakToDisplayMap
+            if (s2d.size == lineSpeakLen + 1) {
+                for (i in 1..lineSpeakLen) {
+                    speakToDisplayMap[speakOffset + i] = displayOffset + s2d[i]
+                }
+            } else {
+                for (i in 1..lineSpeakLen) {
+                    val mapped = if (lineSpeakLen == lineDisplayLen) {
+                        i
+                    } else {
+                        ((i * lineDisplayLen) + lineSpeakLen - 1) / lineSpeakLen
+                    }
+                    speakToDisplayMap[speakOffset + i] =
+                        displayOffset + mapped.coerceIn(0, lineDisplayLen)
+                }
+            }
+            val d2s = line.readAloudDisplayToSpeakMap
+            if (d2s.size == lineDisplayLen + 1) {
+                for (i in 1..lineDisplayLen) {
+                    displayToSpeakMap[displayOffset + i] = speakOffset + d2s[i]
+                }
+            } else {
+                for (i in 1..lineDisplayLen) {
+                    val mapped = if (lineDisplayLen == lineSpeakLen) {
+                        i
+                    } else {
+                        ((i * lineSpeakLen) + lineDisplayLen - 1) / lineDisplayLen
+                    }
+                    displayToSpeakMap[displayOffset + i] =
+                        speakOffset + mapped.coerceIn(0, lineSpeakLen)
+                }
+            }
+            displayOffset += lineDisplayLen
+            speakOffset += lineSpeakLen
         }
         return ReadAloudSegment(
             displayText = displayText,
             speakText = speakText,
-            speakToDisplayMap = speakToDisplayMap.toIntArray(),
-            displayToSpeakMap = displayToSpeakMap.toIntArray()
+            speakToDisplayMap = speakToDisplayMap,
+            displayToSpeakMap = displayToSpeakMap
         )
     }
 

@@ -213,6 +213,13 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
                 }
             } else {
                 // Form -> Raw
+                val extraHeadersErr = HttpTtsFormCodec.validateJsonObject(
+                    etExtraHeaders.text?.toString().orEmpty()
+                )
+                if (extraHeadersErr != null) {
+                    toastOnUi("额外请求头 $extraHeadersErr")
+                    return@setOnClickListener
+                }
                 val (compiledUrl, compiledHeader) = compileFormToUrlAndHeader()
                 tvUrl.setText(compiledUrl)
                 tvHeaders.setText(compiledHeader.orEmpty())
@@ -434,6 +441,20 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
     }
 
     private fun saveCurrentEngine() {
+        if (!rawMode) {
+            val extraHeadersErr = HttpTtsFormCodec.validateJsonObject(
+                binding.etExtraHeaders.text?.toString().orEmpty()
+            )
+            if (extraHeadersErr != null) {
+                toastOnUi("额外请求头 $extraHeadersErr")
+                return
+            }
+            val extraOptionsErr = HttpTtsFormCodec.validateJsonObject(preservedExtraOptions)
+            if (extraOptionsErr != null) {
+                toastOnUi("扩展选项 $extraOptionsErr")
+                return
+            }
+        }
         val data = dataFromView()
         if (data.name.isBlank()) {
             toastOnUi("请填写引擎名称")
@@ -491,7 +512,7 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
         val state = TtsFormState(
             endpoint = binding.etEndpoint.text?.toString().orEmpty(),
             method = curMethod,
-            body = binding.etBody.text?.toString().orEmpty(),
+            body = if (curMethod == HttpMethod.GET) "" else binding.etBody.text?.toString().orEmpty(),
             authMode = curAuthMode,
             apiKey = binding.etApiKey.text?.toString().orEmpty(),
             contentType = binding.tvContentType.text?.toString().orEmpty(),

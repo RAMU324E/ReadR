@@ -6,6 +6,8 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
 import com.bumptech.glide.Registry
 import com.bumptech.glide.annotation.GlideModule
+import com.bumptech.glide.load.engine.bitmap_recycle.BitmapPoolAdapter
+import com.bumptech.glide.load.engine.bitmap_recycle.LruBitmapPool
 import com.bumptech.glide.load.engine.cache.InternalCacheDiskCacheFactory
 import com.bumptech.glide.load.engine.cache.MemorySizeCalculator
 import com.bumptech.glide.load.model.GlideUrl
@@ -41,10 +43,15 @@ class LegadoGlideModule : AppGlideModule() {
     override fun applyOptions(context: Context, builder: GlideBuilder) {
         super.applyOptions(context, builder)
         val calculator = MemorySizeCalculator.Builder(context).build()
-        val bitmapPool = AsyncRecycleBitmapPool(calculator.bitmapPoolSize)
+        val bitmapPoolSize = calculator.bitmapPoolSize
+        val bitmapPool = if (bitmapPoolSize > 0) {
+            LruBitmapPool(bitmapPoolSize.toLong())
+        } else {
+            BitmapPoolAdapter()
+        }
         builder.setMemorySizeCalculator(calculator)
         builder.setBitmapPool(bitmapPool)
-        builder.setDiskCache(InternalCacheDiskCacheFactory(context, 1024 * 1024 * 1000))
+        builder.setDiskCache(InternalCacheDiskCacheFactory(context, 250L * 1024 * 1024))
         if (!BuildConfig.DEBUG && !AppConfig.recordLog) {
             builder.setLogLevel(Log.ERROR)
         }

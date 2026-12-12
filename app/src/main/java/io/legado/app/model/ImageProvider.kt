@@ -70,12 +70,6 @@ object ImageProvider {
                     removeCount++
                 }
             }
-            //错误图片不能释放,占位用,防止一直重复获取图片
-            if (oldValue != errorBitmap) {
-                oldValue.recycle()
-                //putDebug("ImageProvider: trigger bitmap recycle. URI: $filePath")
-                //putDebug("ImageProvider : cacheUsage ${size()}bytes / ${maxSize()}bytes")
-            }
         }
 
     }
@@ -104,14 +98,18 @@ object ImageProvider {
 
     private fun ensureLruCacheSize(bitmap: Bitmap) {
         val lruMaxSize = bitmapLruCache.maxSize()
+        val maxCap = min(
+            128L * M,
+            Runtime.getRuntime().maxMemory() / 4L
+        ).coerceAtLeast(cacheSize.toLong()).toInt()
+        if (lruMaxSize >= maxCap) return
         val lruSize = bitmapLruCache.size()
         val byteCount = bitmap.byteCount
-        val size = if (byteCount > lruMaxSize) {
-            min(256 * M, (byteCount * 1.3).toInt())
-        } else if (lruSize + byteCount > lruMaxSize && bitmapLruCache.count < 5) {
-            min(256 * M, (lruSize + byteCount * 1.3).toInt())
-        } else {
-            lruMaxSize
+        val size = when {
+            byteCount > lruMaxSize -> min(maxCap.toLong(), (byteCount * 1.3).toLong()).toInt()
+            lruSize + byteCount > lruMaxSize && bitmapLruCache.count < 5 ->
+                min(maxCap.toLong(), ((lruSize.toLong() + byteCount) * 1.3).toLong()).toInt()
+            else -> lruMaxSize
         }
         if (size > lruMaxSize) {
             bitmapLruCache.resize(size)
@@ -207,6 +205,10 @@ object ImageProvider {
 
     fun clear() {
         bitmapLruCache.evictAll()
+        val defaultSize = cacheSize
+        if (bitmapLruCache.maxSize() != defaultSize) {
+            bitmapLruCache.resize(defaultSize)
+        }
     }
 
 }

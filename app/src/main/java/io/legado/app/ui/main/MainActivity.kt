@@ -187,7 +187,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     private fun initView() = binding.run {
         viewPagerMain.setEdgeEffectColor(primaryColor)
-        viewPagerMain.offscreenPageLimit = 3
+        viewPagerMain.offscreenPageLimit = 1
         viewPagerMain.adapter = adapter
         viewPagerMain.addOnPageChangeListener(PageChangeCallback())
         bottomNavigationView.setOnNavigationItemSelectedListener(this@MainActivity)
@@ -339,7 +339,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             BookHelp.clearInvalidCache()
         }
         if (!BuildConfig.DEBUG) {
-            Backup.autoBack(this)
+            Backup.autoBack(applicationContext)
         }
     }
 
@@ -494,6 +494,16 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             }
             fragmentMap[getId(position)] = fragment
             return fragment
+        }
+
+        override fun destroyItem(container: ViewGroup, position: Int, any: Any) {
+            super.destroyItem(container, position, any)
+            val iterator = fragmentMap.entries.iterator()
+            while (iterator.hasNext()) {
+                if (iterator.next().value === any) {
+                    iterator.remove()
+                }
+            }
         }
 
     }

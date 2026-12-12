@@ -68,9 +68,20 @@ object EpubDomHelper {
     }
 
     private fun findAnchorElement(body: Element, fragmentId: String): Element? {
-        body.getElementById(fragmentId)?.let { return it }
+        findAnchorElementExact(body, fragmentId)?.let { return it }
+        if (fragmentId.contains('%')) {
+            val decoded = decodeUriPath(fragmentId)
+            if (decoded != fragmentId) {
+                return findAnchorElementExact(body, decoded)
+            }
+        }
+        return null
+    }
+
+    private fun findAnchorElementExact(body: Element, id: String): Element? {
+        body.getElementById(id)?.let { return it }
         // Fallback for legacy EPUB2 <a name="..."> anchors without CSS selector parsing issues
-        return body.getElementsByAttributeValue("name", fragmentId).firstOrNull()
+        return body.getElementsByAttributeValue("name", id).firstOrNull()
     }
 
     private class RangeExtractor(
@@ -136,6 +147,9 @@ object EpubDomHelper {
      * and XHTML <rbc>/<rtc> forms) into encoded [RubyText] text.
      */
     fun encodeRubyElement(rubyElement: Element): String {
+        if (rubyElement.selectFirst("img, image") != null) {
+            return ""
+        }
         val rbc = rubyElement.children().firstOrNull { it.tagName().equals("rbc", true) }
         val rtc = rubyElement.children().firstOrNull { it.tagName().equals("rtc", true) }
         if (rbc != null && rtc != null) {

@@ -1,5 +1,6 @@
 package io.legado.app.help.glide
 
+import androidx.collection.LruCache
 import com.bumptech.glide.Priority
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.HttpException
@@ -50,11 +51,25 @@ class OkHttpStreamFetcher(
     private var call: Call? = null
 
     companion object {
-        private val failUrl = hashSetOf<String>()
+        private const val FAIL_URL_TTL_MS = 300_000L
+        private val failUrl = LruCache<String, Long>(500)
+
+        private fun isFailedUrl(url: String): Boolean {
+            val failTime = failUrl[url] ?: return false
+            if (System.currentTimeMillis() - failTime < FAIL_URL_TTL_MS) {
+                return true
+            }
+            failUrl.remove(url)
+            return false
+        }
+
+        private fun markFailedUrl(url: String) {
+            failUrl.put(url, System.currentTimeMillis())
+        }
     }
 
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
-        if (failUrl.contains(url.toStringUrl())) {
+        if (isFailedUrl(url.toStringUrl())) {
             callback.onLoadFailed(NoStackTraceException("跳过加载失败的图片"))
             return
         }
@@ -116,7 +131,7 @@ class OkHttpStreamFetcher(
         responseBody = response.body
         if (!response.isSuccessful) {
             if (!manga) {
-                failUrl.add(url.toStringUrl())
+                markFailedUrl(url.toStringUrl())
             }
             callback?.onLoadFailed(HttpException(response.message, response.code))
             return
@@ -149,7 +164,7 @@ class OkHttpStreamFetcher(
     private fun onStreamReady(inputStream: InputStream?) {
         if (inputStream == null) {
             if (!manga) {
-                failUrl.add(url.toStringUrl())
+                markFailedUrl(url.toStringUrl())
             }
             callback?.onLoadFailed(NoStackTraceException("封面二次解密失败"))
         } else {

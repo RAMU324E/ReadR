@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import androidx.core.view.postDelayed
+import androidx.lifecycle.lifecycleScope
 import io.legado.app.base.BaseActivity
 import io.legado.app.constant.PreferKey
 import io.legado.app.constant.Theme
@@ -31,6 +32,9 @@ import io.legado.app.utils.startActivity
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import io.legado.app.utils.visible
 import io.legado.app.utils.windowSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
 
@@ -112,10 +116,24 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
         super.upBackgroundImage()
     }
 
-    @Suppress("DEPRECATION")
     private fun startMainActivity(skipTransition: Boolean = false) {
+        if (!getPrefBoolean(PreferKey.defaultToRead)) {
+            launchMainAndFinish(openLastRead = false, skipTransition = skipTransition)
+            return
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            val hasLastReadBook = appDb.bookDao.lastReadBook != null
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                launchMainAndFinish(openLastRead = hasLastReadBook, skipTransition = skipTransition)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchMainAndFinish(openLastRead: Boolean, skipTransition: Boolean) {
         startActivity<MainActivity>()
-        if (getPrefBoolean(PreferKey.defaultToRead) && appDb.bookDao.lastReadBook != null) {
+        if (openLastRead) {
             startActivity<ReadBookActivity>()
         }
         if (skipTransition) {

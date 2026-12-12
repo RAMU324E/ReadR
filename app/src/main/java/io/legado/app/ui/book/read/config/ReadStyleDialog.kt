@@ -27,6 +27,7 @@ import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.font.FontSelectDialog
 import io.legado.app.utils.ChineseUtils
 import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.getIndexById
 import io.legado.app.utils.postEvent
@@ -78,6 +79,7 @@ class ReadStyleDialog : BaseDialogFragment(R.layout.dialog_read_book_style),
         } else {
             UiStyleHelper.createTopRoundedSheetDrawable(bg, 24f)
         }
+        rootView.applyNavigationBarPadding(withInitialPadding = true)
         val handleBar = UiStyleHelper.createDraggableHandleBar(
             requireContext(),
             bg,

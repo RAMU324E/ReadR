@@ -88,7 +88,25 @@ object ReadBook : CoroutineScope by MainScope() {
     var webBookProgress: BookProgress? = null
 
     var preDownloadTask: Job? = null
+    @Volatile
+    private var preDownloadChapterIndex = -1
+    private const val SAVE_READ_DEBOUNCE_MS = 1500L
+    private val saveLock = Any()
+    private var saveSeq = 0L
+    private var saveReadJob: Job? = null
+    private var pendingSaveSnapshot: SaveReadSnapshot? = null
+    private var upReadTimeSeq = 0L
+    private var upReadTimeJob: Job? = null
     val downloadedChapters = hashSetOf<Int>()
+
+    private data class SaveReadSnapshot(
+        val seq: Long,
+        val book: Book,
+        val chapterIndex: Int,
+        val chapterPos: Int,
+        val chapterTime: Long,
+        val pageChanged: Boolean,
+    )
     val downloadFailChapters = hashMapOf<Int, Int>()
     var contentProcessor: ContentProcessor? = null
     val downloadScope = CoroutineScope(SupervisorJob() + IO)
@@ -282,15 +300,64 @@ object ReadBook : CoroutineScope by MainScope() {
         }
     }
 
+    private fun scheduleUpReadTime() {
+        synchronized(saveLock) {
+            upReadTimeSeq++
+            val seq = upReadTimeSeq
+            upReadTimeJob?.cancel()
+            upReadTimeJob = launch(IO) {
+                delay(SAVE_READ_DEBOUNCE_MS)
+                val shouldRun = synchronized(saveLock) {
+                    if (seq == upReadTimeSeq) {
+                        upReadTimeJob = null
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (shouldRun) {
+                    upReadTimeNow()
+                }
+            }
+        }
+    }
+
+    private fun flushPendingUpReadTime() {
+        val hasPending = synchronized(saveLock) {
+            val active = upReadTimeJob?.isActive == true
+            upReadTimeJob?.cancel()
+            upReadTimeJob = null
+            if (active) {
+                upReadTimeSeq++
+            }
+            active
+        }
+        if (hasPending) {
+            upReadTimeNow()
+        }
+    }
+
     fun upReadTime() {
+        synchronized(saveLock) {
+            upReadTimeSeq++
+            upReadTimeJob?.cancel()
+            upReadTimeJob = null
+        }
+        upReadTimeNow()
+    }
+
+    private fun upReadTimeNow() {
         executor.execute {
             if (!AppConfig.enableReadRecord) {
                 return@execute
             }
-            readRecord.readTime = readRecord.readTime + System.currentTimeMillis() - readStartTime
-            readStartTime = System.currentTimeMillis()
-            readRecord.lastRead = System.currentTimeMillis()
-            appDb.readRecordDao.insert(readRecord)
+            synchronized(readRecord) {
+                val now = System.currentTimeMillis()
+                readRecord.readTime = readRecord.readTime + now - readStartTime
+                readStartTime = now
+                readRecord.lastRead = now
+                appDb.readRecordDao.insert(readRecord)
+            }
         }
     }
 
@@ -482,7 +549,11 @@ object ReadBook : CoroutineScope by MainScope() {
                 }
             }
         }
-        upReadTime()
+        if (pageChanged) {
+            scheduleUpReadTime()
+        } else {
+            upReadTime()
+        }
         preDownload()
     }
 
@@ -899,23 +970,85 @@ object ReadBook : CoroutineScope by MainScope() {
     }
 
     fun saveRead(pageChanged: Boolean = false) {
+        val curBook = book ?: return
+        val now = System.currentTimeMillis()
+        val targetChapterIndex = durChapterIndex
+        val targetChapterPos = durChapterPos
+        val isChapterChanged = curBook.durChapterIndex != targetChapterIndex
+        // Synchronously update in-memory progress so BookProgress(book) / WebDAV sync see fresh state
+        curBook.lastCheckCount = 0
+        curBook.durChapterTime = now
+        curBook.durChapterIndex = targetChapterIndex
+        curBook.durChapterPos = targetChapterPos
+
+        val snapshot: SaveReadSnapshot
+        val shouldDebounce: Boolean
+        synchronized(saveLock) {
+            saveSeq++
+            val seq = saveSeq
+            shouldDebounce = pageChanged && !isChapterChanged
+            snapshot = SaveReadSnapshot(
+                seq = seq,
+                book = curBook,
+                chapterIndex = targetChapterIndex,
+                chapterPos = targetChapterPos,
+                chapterTime = now,
+                pageChanged = shouldDebounce
+            )
+            saveReadJob?.cancel()
+            if (shouldDebounce) {
+                pendingSaveSnapshot = snapshot
+                saveReadJob = launch(IO) {
+                    delay(SAVE_READ_DEBOUNCE_MS)
+                    val toFlush = synchronized(saveLock) {
+                        if (snapshot.seq == saveSeq) {
+                            pendingSaveSnapshot = null
+                            saveReadJob = null
+                            snapshot
+                        } else {
+                            null
+                        }
+                    }
+                    toFlush?.let { persistSaveReadSnapshot(it) }
+                }
+            } else {
+                pendingSaveSnapshot = null
+                saveReadJob = null
+            }
+        }
+        if (!shouldDebounce) {
+            flushPendingUpReadTime()
+            persistSaveReadSnapshot(snapshot)
+        }
+    }
+
+    private fun flushPendingSaveRead() {
+        val toFlush = synchronized(saveLock) {
+            saveReadJob?.cancel()
+            saveReadJob = null
+            pendingSaveSnapshot?.also { pendingSaveSnapshot = null }
+        }
+        toFlush?.let { persistSaveReadSnapshot(it) }
+    }
+
+    private fun persistSaveReadSnapshot(snapshot: SaveReadSnapshot) {
         executor.execute {
             kotlin.runCatching {
-                val book = book ?: return@execute
-                book.lastCheckCount = 0
-                book.durChapterTime = System.currentTimeMillis()
-                val chapterChanged = book.durChapterIndex != durChapterIndex
-                book.durChapterIndex = durChapterIndex
-                book.durChapterPos = durChapterPos
-                if (!pageChanged || chapterChanged) {
-                    appDb.bookChapterDao.getChapter(book.bookUrl, durChapterIndex)?.let {
-                        book.durChapterTitle = it.getDisplayTitle(
-                            ContentProcessor.get(book.name, book.origin).getTitleReplaceRules(),
-                            book.getUseReplaceRule()
+                val targetBook = snapshot.book
+                if (!snapshot.pageChanged) {
+                    appDb.bookChapterDao.getChapter(targetBook.bookUrl, snapshot.chapterIndex)?.let {
+                        targetBook.durChapterTitle = it.getDisplayTitle(
+                            ContentProcessor.get(targetBook.name, targetBook.origin).getTitleReplaceRules(),
+                            targetBook.getUseReplaceRule()
                         )
                     }
                 }
-                appDb.bookDao.update(book)
+                val stillLatest = synchronized(saveLock) {
+                    snapshot.seq == saveSeq
+                }
+                if (stillLatest || targetBook.bookUrl != book?.bookUrl) {
+                    appDb.bookDao.update(targetBook)
+                }
             }.onFailure {
                 AppLog.put("保存书籍阅读进度信息出错\n$it", it)
             }
@@ -927,26 +1060,31 @@ object ReadBook : CoroutineScope by MainScope() {
      */
     private fun preDownload() {
         if (book?.isLocal == true) return
+        val targetChapterIndex = durChapterIndex
         executor.execute {
             if (AppConfig.preDownloadNum < 2) {
                 upToc()
                 return@execute
             }
+            if (preDownloadTask?.isActive == true && preDownloadChapterIndex == targetChapterIndex) {
+                return@execute
+            }
             preDownloadTask?.cancel()
+            preDownloadChapterIndex = targetChapterIndex
             preDownloadTask = launch(IO) {
                 //预下载
                 launch {
                     val maxChapterIndex =
-                        min(durChapterIndex + AppConfig.preDownloadNum, chapterSize)
-                    for (i in durChapterIndex.plus(2)..maxChapterIndex) {
+                        min(targetChapterIndex + AppConfig.preDownloadNum, chapterSize)
+                    for (i in targetChapterIndex.plus(2)..maxChapterIndex) {
                         if (downloadedChapters.contains(i)) continue
                         if ((downloadFailChapters[i] ?: 0) >= 3) continue
                         downloadIndex(i)
                     }
                 }
                 launch {
-                    val minChapterIndex = durChapterIndex - min(5, AppConfig.preDownloadNum)
-                    for (i in durChapterIndex.minus(2) downTo minChapterIndex) {
+                    val minChapterIndex = targetChapterIndex - min(5, AppConfig.preDownloadNum)
+                    for (i in targetChapterIndex.minus(2) downTo minChapterIndex) {
                         if (downloadedChapters.contains(i)) continue
                         if ((downloadFailChapters[i] ?: 0) >= 3) continue
                         downloadIndex(i)
@@ -959,22 +1097,35 @@ object ReadBook : CoroutineScope by MainScope() {
     fun cancelPreDownloadTask() {
         if (contentLoadFinish) {
             preDownloadTask?.cancel()
+            preDownloadChapterIndex = -1
             downloadScope.coroutineContext.cancelChildren()
         }
     }
 
-    fun onChapterListUpdated(newBook: Book, loadContent: Boolean = true) {
+    fun onChapterListUpdated(
+        newBook: Book,
+        loadContent: Boolean = true,
+        resetChapterIndex: Boolean = false
+    ) {
         if (newBook.isSameNameAuthor(book)) {
+            val oldIndex = durChapterIndex
             book = newBook
             chapterSize = newBook.totalChapterNum
             simulatedChapterSize = newBook.simulatedTotalChapterNum()
-            if (simulatedChapterSize > 0 && durChapterIndex > simulatedChapterSize - 1) {
-                durChapterIndex = simulatedChapterSize - 1
+            val maxIndex = (simulatedChapterSize - 1).coerceAtLeast(0)
+            durChapterIndex = if (resetChapterIndex) {
+                newBook.durChapterIndex.coerceIn(0, maxIndex)
+            } else {
+                durChapterIndex.coerceIn(0, maxIndex)
+            }
+            if (resetChapterIndex && durChapterIndex != oldIndex) {
+                durChapterPos = newBook.durChapterPos
             }
             callBack?.upMenuView()
             if (callBack == null) {
                 clearTextChapter()
             } else if (loadContent) {
+                clearTextChapter()
                 loadContent(true)
             }
         }
@@ -1007,11 +1158,17 @@ object ReadBook : CoroutineScope by MainScope() {
             callBack = null
         }
         releaseAndCancel()
+        if (callBack == null && !BaseReadAloudService.isRun) {
+            clearTextChapter()
+        }
     }
 
     private fun releaseAndCancel() {
+        flushPendingSaveRead()
+        flushPendingUpReadTime()
         msg = null
         preDownloadTask?.cancel()
+        preDownloadChapterIndex = -1
         downloadScope.coroutineContext.cancelChildren()
         coroutineContext.cancelChildren()
         ImageProvider.clear()

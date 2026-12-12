@@ -41,6 +41,7 @@ abstract class BaseDialogFragment(
 
     private var onDismissListener: OnDismissListener? = null
     private var modernDialogStyled = false
+    private var eInkDialogStyled = false
 
     fun setOnDismissListener(onDismissListener: OnDismissListener?) {
         this.onDismissListener = onDismissListener
@@ -60,20 +61,23 @@ abstract class BaseDialogFragment(
                 it.attributes = attr
                 it.decorView.setBackgroundKeepPadding(R.color.transparent)
             }
-            // 修改gravity的时机一般在子类的onStart方法中, 因此需要在onStart之后执行.
-            lifecycle.addObserver(LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_START) {
-                    when (dialog?.window?.attributes?.gravity) {
-                        Gravity.TOP -> view?.setBackgroundResource(R.drawable.bg_eink_border_bottom)
-                        Gravity.BOTTOM -> view?.setBackgroundResource(R.drawable.bg_eink_border_top)
-                        else -> {
-                            val padding = 2.dpToPx();
-                            view?.setPadding(padding, padding, padding, padding)
-                            view?.setBackgroundResource(R.drawable.bg_eink_border_dialog)
+            if (!eInkDialogStyled) {
+                eInkDialogStyled = true
+                // 修改gravity的时机一般在子类的onStart方法中, 因此需要在onStart之后执行.
+                lifecycle.addObserver(LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_START) {
+                        when (dialog?.window?.attributes?.gravity) {
+                            Gravity.TOP -> view?.setBackgroundResource(R.drawable.bg_eink_border_bottom)
+                            Gravity.BOTTOM -> view?.setBackgroundResource(R.drawable.bg_eink_border_top)
+                            else -> {
+                                val padding = 2.dpToPx();
+                                view?.setPadding(padding, padding, padding, padding)
+                                view?.setBackgroundResource(R.drawable.bg_eink_border_dialog)
+                            }
                         }
                     }
-                }
-            })
+                })
+            }
         } else if (!modernDialogStyled) {
             modernDialogStyled = true
             lifecycle.addObserver(LifecycleEventObserver { _, event ->

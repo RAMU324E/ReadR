@@ -19,6 +19,7 @@ import io.legado.app.utils.isJsonArray
 import io.legado.app.utils.isJsonObject
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.currentCoroutineContext
+import okhttp3.Response
 import java.io.File
 
 class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
@@ -97,7 +98,16 @@ class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
                 readTimeout = 30_000L,
                 coroutineContext = currentCoroutineContext()
             )
-            val response = analyzeUrl.getResponseAwait()
+            var response = analyzeUrl.getResponseAwait()
+            val checkJs = httpTTS.loginCheckJs
+            if (checkJs?.isNotBlank() == true) {
+                response = try {
+                    analyzeUrl.evalJS(checkJs, response) as Response
+                } catch (e: Throwable) {
+                    runCatching { response.close() }
+                    throw e
+                }
+            }
             response.use { res ->
                 if (!res.isSuccessful) {
                     val errBody = HttpTtsHelper.summarizeErrorBody(
@@ -108,6 +118,7 @@ class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
                 }
                 val rawCt = res.headers["Content-Type"]
                 val ct = rawCt?.substringBefore(";")?.trim()?.lowercase().orEmpty()
+                val expectedCt = httpTTS.contentType
                 val audioBytes: ByteArray = if (ct == "application/json" || ct.startsWith("text/")) {
                     val bodyStr = res.body.string()
                     when (val payload = HttpTtsHelper.extractAudioPayload(bodyStr)) {
@@ -128,6 +139,13 @@ class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
                         }
                     }
                 } else {
+                    if (expectedCt?.isNotBlank() == true && ct.isNotEmpty() && !ct.matches(expectedCt.toRegex())) {
+                        val errSnippet = HttpTtsHelper.summarizeErrorBody(
+                            runCatching { res.body.string() }.getOrDefault("")
+                        )
+                        val suffix = if (errSnippet.isNotEmpty()) "\n$errSnippet" else ""
+                        throw NoStackTraceException("TTS服务器返回类型不匹配 ($ct)$suffix")
+                    }
                     res.body.bytes()
                 }
                 if (audioBytes.isEmpty()) {
@@ -139,8 +157,9 @@ class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
             }
         }.onSuccess { (file, size) ->
             val elapsed = System.currentTimeMillis() - startMs
+            var player: MediaPlayer? = null
             runCatching {
-                val player = MediaPlayer().apply {
+                player = MediaPlayer().apply {
                     setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -164,6 +183,8 @@ class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
                 previewPlayer = player
                 onPlaying(elapsed, size)
             }.onFailure {
+                runCatching { player?.release() }
+                if (previewPlayer === player) previewPlayer = null
                 onError("音频播放失败：${it.localizedMessage}")
             }
         }.onError {

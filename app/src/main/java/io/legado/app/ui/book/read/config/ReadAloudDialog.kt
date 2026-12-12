@@ -6,15 +6,18 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.SeekBar
+import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.constant.EventBus
+import io.legado.app.data.appDb
 import io.legado.app.databinding.DialogReadAloudBinding
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.UiStyleHelper
+import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.model.ReadAloud
@@ -24,9 +27,13 @@ import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.widget.seekbar.SeekBarChangeListener
 import io.legado.app.utils.*
 import io.legado.app.utils.viewbindingdelegate.viewBinding
+import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 
-class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
+class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
+    SpeakEngineDialog.CallBack {
     private val callBack: CallBack? get() = activity as? CallBack
     private val binding by viewBinding(DialogReadAloudBinding::bind)
 
@@ -59,7 +66,9 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
         val bg = requireContext().bottomBackground
         val isLight = ColorUtils.isColorLight(bg)
         val textColor = requireContext().getPrimaryTextColor(isLight)
+        val tonalBg = UiStyleHelper.tonalSurfaceColor(bg)
         binding.run {
+            rootView.applyNavigationBarPadding(withInitialPadding = true)
             rootView.background = if (AppConfig.isEInkMode) {
                 android.graphics.drawable.ColorDrawable(bg)
             } else {
@@ -80,6 +89,12 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
                     28.dpToPx()
                 )
             )
+            tvTtsEngine.setTextColor(textColor)
+            tvTtsEngine.background = if (AppConfig.isEInkMode) {
+                null
+            } else {
+                UiStyleHelper.createRoundedCardDrawable(tonalBg, 15f, withStroke = true)
+            }
             tvPre.setTextColor(textColor)
             tvNext.setTextColor(textColor)
             ivPlayPrev.setColorFilter(textColor)
@@ -108,6 +123,8 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
 
     private fun initData() = binding.run {
         upPlayState()
+        upSpeakEngineSummary()
+        upStopAfterChapterState()
         upTimerText(BaseReadAloudService.timeMinute)
         cbTtsFollowSys.isChecked = requireContext().getPrefBoolean("ttsFollowSys", true)
         upTtsSpeechRateEnabled(!cbTtsFollowSys.isChecked)
@@ -115,6 +132,14 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
     }
 
     private fun initEvent() = binding.run {
+        tvTtsEngine.setOnClickListener {
+            UiStyleHelper.performLightHaptic(it)
+            showDialogFragment(SpeakEngineDialog())
+        }
+        tvStopAfterChapter.setOnClickListener {
+            UiStyleHelper.performLightHaptic(it)
+            toggleStopAfterChapter()
+        }
         llMainMenu.setOnClickListener {
             callBack?.showMenuBar()
             dismissAllowingStateLoss()
@@ -154,9 +179,18 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
         }
         tvTimer.setOnClickListener {
             val times = intArrayOf(0, 5, 10, 15, 30, 60, 90, 180)
-            val timeKeys = times.map { "$it 分钟" }
+            val stopAfterLabel = if (BaseReadAloudService.stopAfterChapter) {
+                "✓ 读完本章停止（点击取消）"
+            } else {
+                "读完本章停止"
+            }
+            val timeKeys = listOf(stopAfterLabel) + times.map { "$it 分钟" }
             context?.selector("设定时间", timeKeys) { _, index ->
-                val minute = times[index]
+                if (index == 0) {
+                    toggleStopAfterChapter()
+                    return@selector
+                }
+                val minute = times[index - 1]
                 if (BaseReadAloudService.isRun) {
                     ReadAloud.setTimer(requireContext(), minute)
                 } else {
@@ -229,8 +263,64 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
         }
     }
 
+    private fun toggleStopAfterChapter() {
+        val next = !BaseReadAloudService.stopAfterChapter
+        ReadAloud.setStopAfterChapter(requireContext(), next)
+        upStopAfterChapterState()
+        upTimerText(BaseReadAloudService.timeMinute)
+        toastOnUi(if (next) "已开启：读完本章后停止" else "已取消读完本章停止")
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun upStopAfterChapterState() {
+        val ctx = context ?: return
+        val active = BaseReadAloudService.stopAfterChapter
+        val bg = ctx.bottomBackground
+        val isLight = ColorUtils.isColorLight(bg)
+        val textColor = ctx.getPrimaryTextColor(isLight)
+        val accent = ctx.accentColor
+        val tonalBg = UiStyleHelper.tonalSurfaceColor(bg)
+        binding.tvStopAfterChapter.run {
+            text = if (active) "✓ 读完本章停止" else "读完本章停止"
+            setTextColor(if (active) accent else textColor)
+            background = if (AppConfig.isEInkMode) {
+                null
+            } else {
+                UiStyleHelper.createRoundedCardDrawable(
+                    if (active) ColorUtils.withAlpha(accent, 0.16f) else tonalBg,
+                    15f,
+                    withStroke = !active
+                )
+            }
+        }
+    }
+
+    @SuppressLint("SetTextI18n")
+    override fun upSpeakEngineSummary() {
+        lifecycleScope.launch {
+            val engineName = resolveTtsEngineName()
+            if (!isAdded) return@launch
+            binding.tvTtsEngine.text = "$engineName ▾"
+        }
+    }
+
+    private suspend fun resolveTtsEngineName(): String {
+        val defaultName = getString(R.string.system_tts)
+        val ttsEngine = ReadAloud.ttsEngine ?: return defaultName
+        if (StringUtils.isNumeric(ttsEngine)) {
+            val id = ttsEngine.toLongOrNull() ?: return defaultName
+            return withContext(IO) {
+                appDb.httpTTSDao.getName(id)
+            } ?: defaultName
+        }
+        return GSON.fromJsonObject<SelectItem<String>>(ttsEngine).getOrNull()?.title
+            ?: defaultName
+    }
+
     private fun upTimerText(timeMinute: Int) {
-        if (timeMinute < 0) {
+        if (timeMinute <= 0 && BaseReadAloudService.stopAfterChapter) {
+            binding.tvTimer.text = "本章后停"
+        } else if (timeMinute < 0) {
             binding.tvTimer.text = requireContext().getString(R.string.timer_m, 0)
         } else {
             binding.tvTimer.text = requireContext().getString(R.string.timer_m, timeMinute)
@@ -251,8 +341,15 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
     }
 
     override fun observeLiveBus() {
-        observeEvent<Int>(EventBus.ALOUD_STATE) { upPlayState() }
-        observeEvent<Int>(EventBus.READ_ALOUD_DS) { binding.seekTimer.progress = it }
+        observeEvent<Int>(EventBus.ALOUD_STATE) {
+            upPlayState()
+            upSpeakEngineSummary()
+        }
+        observeEvent<Int>(EventBus.READ_ALOUD_DS) {
+            binding.seekTimer.progress = it.coerceAtLeast(0)
+            upTimerText(it)
+            upStopAfterChapterState()
+        }
     }
 
     interface CallBack {

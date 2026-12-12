@@ -63,6 +63,7 @@ import kotlinx.coroutines.launch
 import org.chromium.base.ThreadUtils
 import splitties.init.appCtx
 import splitties.systemservices.notificationManager
+import java.io.File
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import java.util.logging.Level
@@ -98,18 +99,20 @@ class App : Application() {
             initRhino()
             //初始化封面
             BookCover.toString()
-            //初始化简繁转换引擎
-            when (AppConfig.chineseConverterType) {
-                1 -> {
-                    ChineseUtils.fixT2sDict()
-                    ChineseUtils.preLoad(true, TransType.TRADITIONAL_TO_SIMPLE)
-                }
-
-                2 -> ChineseUtils.preLoad(true, TransType.SIMPLE_TO_TRADITIONAL)
-            }
             // Defer non-critical background tasks so first-frame and initial bookshelf/book DB reads stay contention-free.
             launch {
                 delay(3500L)
+                runCatching {
+                    //初始化简繁转换引擎
+                    when (AppConfig.chineseConverterType) {
+                        1 -> {
+                            ChineseUtils.fixT2sDict()
+                            ChineseUtils.preLoad(true, TransType.TRADITIONAL_TO_SIMPLE)
+                        }
+
+                        2 -> ChineseUtils.preLoad(true, TransType.SIMPLE_TO_TRADITIONAL)
+                    }
+                }
                 runCatching { Cronet.preDownload() }
                 runCatching { installGmsTlsProvider(appCtx) }
                 runCatching {
@@ -128,6 +131,7 @@ class App : Application() {
                         ReadBookConfig.clearBgAndCache()
                         ThemeConfig.clearBg()
                         SourceHelp.adjustSortNumber()
+                        pruneHttpTtsCache()
                     }
                 }.onFailure {
                     LogUtils.d("App", "maintenance failed: ${it.localizedMessage}")
@@ -250,6 +254,22 @@ class App : Application() {
         RhinoWrapFactory.register(Book.ReadConfig::class.java, ReadOnlyJavaObject.factory)
     }
 
+    private fun pruneHttpTtsCache(maxBytes: Long = HTTP_TTS_CACHE_MAX_BYTES) {
+        val dir = File(cacheDir, "httpTTS")
+        if (!dir.isDirectory) return
+        val files = dir.listFiles()?.filter { it.isFile } ?: return
+        var totalSize = files.sumOf { it.length() }
+        if (totalSize <= maxBytes) return
+        val sorted = files.sortedBy { it.lastModified() }
+        for (file in sorted) {
+            if (totalSize <= maxBytes) break
+            val size = file.length()
+            if (file.delete()) {
+                totalSize -= size
+            }
+        }
+    }
+
     class EventLogger : DefaultLogger() {
 
         override fun log(level: Level, msg: String) {
@@ -270,6 +290,7 @@ class App : Application() {
     companion object {
         private const val PREF_LAST_MAINTENANCE_TIME = "last_startup_maintenance_time"
         private val MAINTENANCE_INTERVAL_MS = TimeUnit.HOURS.toMillis(12)
+        private const val HTTP_TTS_CACHE_MAX_BYTES = 64L * 1024 * 1024
     }
 
 }

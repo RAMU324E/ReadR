@@ -53,7 +53,6 @@ import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.isDataUrl
 import io.legado.app.utils.printOnDebug
 import kotlinx.coroutines.runBlocking
-import org.apache.commons.text.StringEscapeUtils
 import splitties.init.appCtx
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -185,10 +184,12 @@ object LocalBook {
                     book.durChapterTitle = chapters[matchedIdx].title
                 }
             }
-            appDb.bookChapterDao.delByBook(book.bookUrl)
-            appDb.bookChapterDao.insert(*chapters.toTypedArray())
-            appDb.bookDao.update(book)
-            ReadBook.onChapterListUpdated(book)
+            appDb.runInTransaction {
+                appDb.bookChapterDao.delByBook(book.bookUrl)
+                appDb.bookChapterDao.insert(*chapters.toTypedArray())
+                appDb.bookDao.update(book)
+            }
+            ReadBook.onChapterListUpdated(book, resetChapterIndex = true)
             io.legado.app.utils.postEvent(io.legado.app.constant.EventBus.UP_BOOKSHELF, book.bookUrl)
             android.util.Log.i(
                 "LocalBookTocRefresh",
@@ -219,7 +220,7 @@ object LocalBook {
         return ok to fail
     }
 
-    private fun matchOldChapterIndex(
+    internal fun matchOldChapterIndex(
         book: Book,
         oldChapter: BookChapter,
         chapters: List<BookChapter>,
@@ -239,7 +240,7 @@ object LocalBook {
     }
 
     fun getContent(book: Book, chapter: BookChapter): String? {
-        var content = try {
+        val content = try {
             when {
                 book.isEpub -> {
                     EpubFile.getContent(book, chapter)
@@ -265,13 +266,6 @@ object LocalBook {
             e.printOnDebug()
             AppLog.put("获取本地书籍内容失败\n${e.localizedMessage}", e)
             "获取本地书籍内容失败\n${e.localizedMessage}"
-        }
-        if (book.isEpub) {
-            content ?: return null
-            if (content.indexOf('&') > -1) {
-                content = content.replace("&lt;img", "&lt; img", true)
-                return StringEscapeUtils.unescapeHtml4(content)
-            }
         }
 
         if (content.isNullOrEmpty()) {
@@ -498,20 +492,35 @@ object LocalBook {
         return saveBookFile(inputStream, fileName)
     }
 
+    private fun sanitizeFileName(rawFileName: String): String {
+        val baseName = File(rawFileName.replace('\\', '/')).name.trim()
+        if (baseName.isBlank()
+            || baseName == "."
+            || baseName == ".."
+            || baseName.contains('/')
+            || baseName.contains('\\')
+            || baseName.contains('\u0000')
+        ) {
+            throw SecurityException("Invalid file name: $rawFileName")
+        }
+        return baseName
+    }
+
     @Throws(SecurityException::class)
     fun saveBookFile(
         inputStream: InputStream,
         fileName: String
     ): Uri {
         inputStream.use {
+            val safeFileName = sanitizeFileName(fileName)
             val defaultBookTreeUri = AppConfig.defaultBookTreeUri
             if (defaultBookTreeUri.isNullOrBlank()) throw NoBooksDirException()
             val treeUri = Uri.parse(defaultBookTreeUri)
             return if (treeUri.isContentScheme()) {
                 val treeDoc = DocumentFile.fromTreeUri(appCtx, treeUri)
-                var doc = treeDoc!!.findFile(fileName)
+                var doc = treeDoc!!.findFile(safeFileName)
                 if (doc == null) {
-                    doc = treeDoc.createFile(FileUtils.getMimeType(fileName), fileName)
+                    doc = treeDoc.createFile(FileUtils.getMimeType(safeFileName), safeFileName)
                         ?: throw SecurityException("请重新设置书籍保存位置\nPermission Denial")
                 }
                 appCtx.contentResolver.openOutputStream(doc.uri)!!.use { oStream ->
@@ -521,7 +530,16 @@ object LocalBook {
             } else {
                 try {
                     val treeFile = File(treeUri.path!!)
-                    val file = treeFile.getFile(fileName)
+                    val file = treeFile.getFile(safeFileName)
+                    val canonicalTree = treeFile.canonicalPath
+                    val canonicalPrefix = if (canonicalTree.endsWith(File.separator)) {
+                        canonicalTree
+                    } else {
+                        canonicalTree + File.separator
+                    }
+                    if (!file.canonicalPath.startsWith(canonicalPrefix)) {
+                        throw SecurityException("Invalid book file path: $safeFileName")
+                    }
                     FileOutputStream(file).use { oStream ->
                         it.copyTo(oStream)
                     }

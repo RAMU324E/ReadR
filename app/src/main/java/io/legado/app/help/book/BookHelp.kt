@@ -7,6 +7,7 @@ import com.script.rhino.runScriptWithContext
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
 import io.legado.app.constant.EventBus
+import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
@@ -26,6 +27,7 @@ import io.legado.app.utils.createFileIfNotExist
 import io.legado.app.utils.exists
 import io.legado.app.utils.externalFiles
 import io.legado.app.utils.getFile
+import io.legado.app.utils.getPrefString
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.onEachParallel
 import io.legado.app.utils.postEvent
@@ -45,6 +47,7 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import java.util.zip.ZipFile
 import kotlin.coroutines.coroutineContext
@@ -91,17 +94,30 @@ object BookHelp {
     }
 
     /**
-     * 清除已删除书的缓存 解压缓存
+     * 清除已删除书的缓存 解压缓存 孤儿封面文件
      */
     suspend fun clearInvalidCache() {
         withContext(IO) {
             val bookFolderNames = hashSetOf<String>()
             val originNames = hashSetOf<String>()
+            val keepCoverNames = hashSetOf<String>()
             appDb.bookDao.all.forEach {
                 clearComicCache(it)
                 bookFolderNames.add(it.getFolderName())
                 if (it.isEpub) originNames.add(it.originName)
+                collectReferencedCoverName(it.coverUrl, keepCoverNames)
+                collectReferencedCoverName(it.customCoverUrl, keepCoverNames)
+                if (it.isLocal) {
+                    keepCoverNames.add("${MD5Utils.md5Encode16(it.bookUrl)}.jpg")
+                }
             }
+            appDb.bookGroupDao.all.forEach { group ->
+                collectReferencedCoverName(group.cover, keepCoverNames)
+            }
+            collectReferencedCoverName(appCtx.getPrefString(PreferKey.defaultCover), keepCoverNames)
+            collectReferencedCoverName(appCtx.getPrefString(PreferKey.defaultCoverDark), keepCoverNames)
+            collectReferencedCoverName(AppConfig.welcomeImage, keepCoverNames)
+            collectReferencedCoverName(AppConfig.welcomeImageDark, keepCoverNames)
             downloadDir.getFile(cacheFolderName)
                 .listFiles()?.forEach { bookFile ->
                     if (!bookFolderNames.contains(bookFile.name)) {
@@ -114,11 +130,34 @@ object BookHelp {
                         FileUtils.delete(epubFile.absolutePath)
                     }
                 }
+            val coversDir = downloadDir.getFile("covers")
+            if (coversDir.isDirectory) {
+                val recentThreshold = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(10)
+                coversDir.listFiles()?.forEach { coverFile ->
+                    val modified = coverFile.lastModified()
+                    if (coverFile.isFile
+                        && modified > 0L
+                        && modified < recentThreshold
+                        && !keepCoverNames.contains(coverFile.name)
+                    ) {
+                        coverFile.delete()
+                    }
+                }
+            }
             FileUtils.delete(ArchiveUtils.TEMP_PATH)
             val filesDir = appCtx.filesDir
             FileUtils.delete("$filesDir/shareBookSource.json")
             FileUtils.delete("$filesDir/shareRssSource.json")
             FileUtils.delete("$filesDir/books.json")
+        }
+    }
+
+    private fun collectReferencedCoverName(rawPath: String?, out: MutableSet<String>) {
+        if (rawPath.isNullOrBlank()) return
+        val cleaned = rawPath.substringBefore('?').substringBefore('#')
+        val fileName = cleaned.substringAfterLast('/').substringAfterLast(File.separatorChar)
+        if (fileName.isNotEmpty()) {
+            out.add(fileName)
         }
     }
 

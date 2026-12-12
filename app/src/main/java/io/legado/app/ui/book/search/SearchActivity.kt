@@ -101,6 +101,7 @@ class SearchActivity : VMBaseActivity<ActivityBookSearchBinding, SearchViewModel
     private var booksFlowJob: Job? = null
     private var bookshelfOnlyFlowJob: Job? = null
     private var bookshelfOnlyMode = false
+    private var userToggledBookshelfMode = false
     private var isManualStopSearch = false
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
@@ -138,6 +139,7 @@ class SearchActivity : VMBaseActivity<ActivityBookSearchBinding, SearchViewModel
         binding.hsvFilterBar.background = UiStyleHelper.createHairlineBottomBarDrawable(backgroundColor)
         binding.tvFilterBookshelf.setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
+            userToggledBookshelfMode = true
             setBookshelfOnlyMode(!bookshelfOnlyMode)
         }
         binding.tvFilterPrecision.setOnClickListener {
@@ -418,6 +420,26 @@ class SearchActivity : VMBaseActivity<ActivityBookSearchBinding, SearchViewModel
             viewModel.searchScope.update(searchScope, false)
         }
         val key = intent?.getStringExtra("key")
+        if (intent?.hasExtra("bookshelfOnly") == true) {
+            setBookshelfOnlyMode(intent.getBooleanExtra("bookshelfOnly", false))
+            applyInitialQuery(key)
+        } else if (searchScope != null) {
+            setBookshelfOnlyMode(false)
+            applyInitialQuery(key)
+        } else {
+            lifecycleScope.launch {
+                val noEnabledSources = withContext(IO) {
+                    appDb.bookSourceDao.allEnabledPart.isEmpty()
+                }
+                if (noEnabledSources && !userToggledBookshelfMode) {
+                    setBookshelfOnlyMode(true)
+                }
+                applyInitialQuery(key)
+            }
+        }
+    }
+
+    private fun applyInitialQuery(key: String?) {
         if (key.isNullOrBlank()) {
             searchView.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
                 .requestFocus()

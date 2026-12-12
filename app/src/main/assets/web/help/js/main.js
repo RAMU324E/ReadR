@@ -31,11 +31,15 @@ require(['marked', 'markedHighlight', 'highlight'], (marked, mdhl, hljs) => {
     );
 
     const path = '/help/md/';
-    const file = location.hash.slice(1).trim();
-    if (!file) return;
+    const rawFile = location.hash.slice(1).trim();
+    const file = /^[A-Za-z0-9_-]+$/.test(rawFile) ? rawFile : 'appHelp';
     fetch(`${path}${file}.md`)
-        .then((response) => response.text())
+        .then((response) => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.text();
+        })
         .then((md_text) => {
             document.getElementById('mdviewer').innerHTML = marked.parse(md_text);
-        });
+        })
+        .catch(() => {});
 });

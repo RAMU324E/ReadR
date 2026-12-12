@@ -16,13 +16,12 @@ import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getPrimaryTextColor
-import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
-import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.book.read.BaseReadBookActivity
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.widget.seekbar.SeekBarChangeListener
 import io.legado.app.utils.ColorUtils
+import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import java.util.Locale
@@ -67,6 +66,7 @@ class AutoReadDialog : BaseDialogFragment(R.layout.dialog_auto_read) {
         } else {
             UiStyleHelper.createTopRoundedSheetDrawable(bg, 24f)
         }
+        root.applyNavigationBarPadding(withInitialPadding = true)
         val handleBar = UiStyleHelper.createDraggableHandleBar(
             requireContext(),
             bg,
@@ -113,7 +113,6 @@ class AutoReadDialog : BaseDialogFragment(R.layout.dialog_auto_read) {
             override fun onStopTrackingTouch(seekBar: SeekBar) {
                 ReadBookConfig.autoReadSpeed =
                     if (binding.seekAutoRead.progress < 1) 1 else binding.seekAutoRead.progress
-                upTtsSpeechRate()
             }
         })
     }
@@ -135,14 +134,6 @@ class AutoReadDialog : BaseDialogFragment(R.layout.dialog_auto_read) {
             binding.llAutoPageStop.post {
                 dismissAllowingStateLoss()
             }
-        }
-    }
-
-    private fun upTtsSpeechRate() {
-        ReadAloud.upTtsSpeechRate(requireContext())
-        if (!BaseReadAloudService.pause) {
-            ReadAloud.pause(requireContext())
-            ReadAloud.resume(requireContext())
         }
     }
 

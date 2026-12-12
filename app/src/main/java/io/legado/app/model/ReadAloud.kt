@@ -77,60 +77,91 @@ object ReadAloud {
         postEvent(EventBus.READ_ALOUD_PLAY, bundle)
     }
 
+    private fun dispatchServiceAction(
+        context: Context,
+        action: String,
+        config: (Intent.() -> Unit)? = null
+    ) {
+        val intent = Intent(context, aloudClass).apply {
+            this.action = action
+            config?.invoke(this)
+        }
+        runCatching {
+            context.startForegroundServiceCompat(intent)
+        }.recoverCatching {
+            context.startService(intent)
+        }.onFailure { e ->
+            AppLog.put("发送朗读控制指令($action)失败\n${e.localizedMessage}", e)
+        }
+    }
+
     fun pause(context: Context) {
         if (BaseReadAloudService.isRun) {
-            val intent = Intent(context, aloudClass)
-            intent.action = IntentAction.pause
-            context.startForegroundServiceCompat(intent)
+            dispatchServiceAction(context, IntentAction.pause)
         }
     }
 
     fun resume(context: Context) {
         if (BaseReadAloudService.isRun) {
-            val intent = Intent(context, aloudClass)
-            intent.action = IntentAction.resume
-            context.startForegroundServiceCompat(intent)
+            dispatchServiceAction(context, IntentAction.resume)
         }
     }
 
     fun stop(context: Context) {
         if (BaseReadAloudService.isRun) {
-            val intent = Intent(context, aloudClass)
-            intent.action = IntentAction.stop
-            context.startForegroundServiceCompat(intent)
+            val stopped = runCatching {
+                context.stopService(Intent(context, aloudClass))
+            }.getOrElse { e ->
+                AppLog.put("停止朗读服务出错\n${e.localizedMessage}", e)
+                false
+            }
+            if (!stopped && BaseReadAloudService.isRun) {
+                val otherAloudClass = if (aloudClass == HttpReadAloudService::class.java) {
+                    TTSReadAloudService::class.java
+                } else {
+                    HttpReadAloudService::class.java
+                }
+                runCatching {
+                    context.stopService(Intent(context, otherAloudClass))
+                }.onFailure { e ->
+                    AppLog.put("停止朗读服务出错\n${e.localizedMessage}", e)
+                }
+            }
         }
     }
 
     fun prevParagraph(context: Context) {
         if (BaseReadAloudService.isRun) {
-            val intent = Intent(context, aloudClass)
-            intent.action = IntentAction.prevParagraph
-            context.startForegroundServiceCompat(intent)
+            dispatchServiceAction(context, IntentAction.prevParagraph)
         }
     }
 
     fun nextParagraph(context: Context) {
         if (BaseReadAloudService.isRun) {
-            val intent = Intent(context, aloudClass)
-            intent.action = IntentAction.nextParagraph
-            context.startForegroundServiceCompat(intent)
+            dispatchServiceAction(context, IntentAction.nextParagraph)
         }
     }
 
     fun upTtsSpeechRate(context: Context) {
         if (BaseReadAloudService.isRun) {
-            val intent = Intent(context, aloudClass)
-            intent.action = IntentAction.upTtsSpeechRate
-            context.startForegroundServiceCompat(intent)
+            dispatchServiceAction(context, IntentAction.upTtsSpeechRate)
         }
     }
 
     fun setTimer(context: Context, minute: Int) {
         if (BaseReadAloudService.isRun) {
-            val intent = Intent(context, aloudClass)
-            intent.action = IntentAction.setTimer
-            intent.putExtra("minute", minute)
-            context.startForegroundServiceCompat(intent)
+            dispatchServiceAction(context, IntentAction.setTimer) {
+                putExtra("minute", minute)
+            }
+        }
+    }
+
+    fun setStopAfterChapter(context: Context, enabled: Boolean) {
+        BaseReadAloudService.stopAfterChapter = enabled
+        if (BaseReadAloudService.isRun) {
+            dispatchServiceAction(context, BaseReadAloudService.ACTION_STOP_AFTER_CHAPTER) {
+                putExtra("stopAfterChapter", enabled)
+            }
         }
     }
 

@@ -179,18 +179,19 @@ class ContentProcessor private constructor(
                             return@forEach
                         }
                         try {
-                            val tmp = if (item.isRegex) {
-                                mContent.replace(
+                            if (item.isRegex) {
+                                val tmp = mContent.replace(
                                     item.regex,
                                     item.replacement,
                                     item.getValidTimeoutMillisecond()
                                 )
-                            } else {
-                                mContent.replace(item.pattern, item.replacement)
-                            }
-                            if (mContent != tmp) {
+                                if (tmp !== mContent && (tmp.length != mContent.length || tmp != mContent)) {
+                                    effectiveReplaceRules.add(item)
+                                    mContent = tmp
+                                }
+                            } else if (item.pattern != item.replacement && mContent.indexOf(item.pattern) >= 0) {
+                                mContent = mContent.replace(item.pattern, item.replacement)
                                 effectiveReplaceRules.add(item)
-                                mContent = tmp
                             }
                         } catch (e: RegexTimeoutException) {
                             item.isEnabled = false
@@ -240,9 +241,14 @@ class ContentProcessor private constructor(
                 } else {
                     "$indent$paragraph"
                 }
-                RubyText.parse(text).let {
-                    contents.add(it.text)
-                    rubyList.add(it.spans)
+                if (text.indexOf('\uE000') >= 0) {
+                    RubyText.parse(text).let {
+                        contents.add(it.text)
+                        rubyList.add(it.spans)
+                    }
+                } else {
+                    contents.add(text)
+                    rubyList.add(emptyList())
                 }
             }
             if (nl == -1) break

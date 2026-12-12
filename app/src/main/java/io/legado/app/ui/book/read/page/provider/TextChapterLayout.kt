@@ -13,6 +13,7 @@ import io.legado.app.help.book.BookContent
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.RubySpan
 import io.legado.app.help.book.getBookSource
+import io.legado.app.help.book.isLocal
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.coroutine.Coroutine
@@ -53,6 +54,11 @@ class TextChapterLayout(
         val speakToDisplayMap: IntArray,
         val displayToSpeakMap: IntArray,
     )
+
+    companion object {
+        private val EMPTY_INT_ARRAY = IntArray(0)
+        private val IMAGE_IDENTITY_MAP = intArrayOf(0, 1)
+    }
 
     @Volatile
     private var listener: LayoutProgressListener? = textChapter
@@ -112,9 +118,14 @@ class TextChapterLayout(
             start = CoroutineStart.LAZY,
             executeContext = IO
         ) {
-            launch {
-                val bookSource = book.getBookSource() ?: return@launch
-                BookHelp.saveImages(bookSource, book, bookChapter, bookContent.toString())
+            if (!book.isLocal && bookContent.textList.any { it.contains("<img", ignoreCase = true) }) {
+                launch {
+                    val bookSource = book.getBookSource() ?: return@launch
+                    val imgContent = bookContent.textList
+                        .filter { it.contains("<img", ignoreCase = true) }
+                        .joinToString("\n")
+                    BookHelp.saveImages(bookSource, book, bookChapter, imgContent)
+                }
             }
             getTextChapter(book, bookChapter, displayTitle, bookContent)
         }.onError {
@@ -416,8 +427,8 @@ class TextChapterLayout(
             val textLine = TextLine(isImage = true)
             textLine.text = " "
             textLine.readAloudText = " "
-            textLine.readAloudSpeakToDisplayMap = intArrayOf(0, 1)
-            textLine.readAloudDisplayToSpeakMap = intArrayOf(0, 1)
+            textLine.readAloudSpeakToDisplayMap = IMAGE_IDENTITY_MAP
+            textLine.readAloudDisplayToSpeakMap = IMAGE_IDENTITY_MAP
             textLine.lineTop = durY + paddingTop
             durY += height
             textLine.lineBottom = durY + paddingTop
@@ -457,8 +468,12 @@ class TextChapterLayout(
     ) {
         val widthsArray = allocateFloatArray(text.length)
         textPaint.getTextWidthsCompat(text, widthsArray)
+        var zhWords: ArrayList<String>? = null
+        var zhWidths: ArrayList<Float>? = null
         val layout = if (useZhLayout) {
             val (words, widths) = measureTextSplit(text, widthsArray)
+            zhWords = words
+            zhWidths = widths
             val indentSize = if (isFirstLine) paragraphIndent.length else 0
             ZhLayout(text, textPaint, visibleWidth, words, widths, indentSize)
         } else {
@@ -499,6 +514,8 @@ class TextChapterLayout(
 
             else -> durY
         }
+        var zhWordIndex = 0
+        var zhCharOffset = 0
         for (lineIndex in 0 until layout.lineCount) {
             val lineStart = layout.getLineStart(lineIndex)
             val lineEnd = layout.getLineEnd(lineIndex)
@@ -506,13 +523,44 @@ class TextChapterLayout(
             val textLine = TextLine(isTitle = isTitle)
             prepareNextPageIfNeed(durY + textHeight + lineRubyPadding)
             val lineText = text.substring(lineStart, lineEnd)
-            val (words, widths) = measureTextSplit(lineText, widthsArray, lineStart)
+            val words: List<String>
+            val widths: List<Float>
+            val cachedWords = zhWords
+            val cachedWidths = zhWidths
+            if (cachedWords != null && cachedWidths != null && zhCharOffset == lineStart) {
+                var endWordIndex = zhWordIndex
+                var pos = zhCharOffset
+                while (endWordIndex < cachedWords.size && pos < lineEnd) {
+                    pos += cachedWords[endWordIndex].length
+                    endWordIndex++
+                }
+                if (pos == lineEnd) {
+                    words = cachedWords.subList(zhWordIndex, endWordIndex)
+                    widths = cachedWidths.subList(zhWordIndex, endWordIndex)
+                    zhWordIndex = endWordIndex
+                    zhCharOffset = pos
+                } else {
+                    val split = measureTextSplit(lineText, widthsArray, lineStart)
+                    words = split.first
+                    widths = split.second
+                }
+            } else {
+                val split = measureTextSplit(lineText, widthsArray, lineStart)
+                words = split.first
+                widths = split.second
+            }
             val desiredWidth = widths.fastSum()
-            val readAloudLineData = createReadAloudLineData(text, rubySpans, lineStart, lineEnd)
             textLine.text = lineText
-            textLine.readAloudText = readAloudLineData.text
-            textLine.readAloudSpeakToDisplayMap = readAloudLineData.speakToDisplayMap
-            textLine.readAloudDisplayToSpeakMap = readAloudLineData.displayToSpeakMap
+            if (!AppConfig.readAloudUseRuby || rubySpans.isEmpty()) {
+                textLine.readAloudText = lineText
+                textLine.readAloudSpeakToDisplayMap = EMPTY_INT_ARRAY
+                textLine.readAloudDisplayToSpeakMap = EMPTY_INT_ARRAY
+            } else {
+                val readAloudLineData = createReadAloudLineData(text, lineText, rubySpans, lineStart, lineEnd)
+                textLine.readAloudText = readAloudLineData.text
+                textLine.readAloudSpeakToDisplayMap = readAloudLineData.speakToDisplayMap
+                textLine.readAloudDisplayToSpeakMap = readAloudLineData.displayToSpeakMap
+            }
             when {
                 lineIndex == 0 && layout.lineCount > 1 && !isTitle && isFirstLine -> {
                     //多行的第一行 非标题
@@ -786,7 +834,7 @@ class TextChapterLayout(
         lineEnd: Int,
         isTitle: Boolean
     ): Float {
-        if (RubyLayoutHelper.sliceLineSpans(rubySpans, lineStart, lineEnd).isEmpty()) {
+        if (rubySpans.isEmpty() || RubyLayoutHelper.sliceLineSpans(rubySpans, lineStart, lineEnd).isEmpty()) {
             return 0f
         }
         return ChapterProvider.getRubyPadding(isTitle)
@@ -798,6 +846,9 @@ class TextChapterLayout(
         lineStart: Int,
         lineEnd: Int
     ) {
+        if (rubySpans.isEmpty()) {
+            return
+        }
         val lineSpans = RubyLayoutHelper.sliceLineSpans(rubySpans, lineStart, lineEnd)
         if (lineSpans.isEmpty()) {
             return
@@ -951,14 +1002,14 @@ class TextChapterLayout(
 
     private fun createReadAloudLineData(
         text: String,
+        lineText: String,
         rubySpans: List<RubySpan>,
         lineStart: Int,
         lineEnd: Int
     ): ReadAloudLineData {
-        val lineText = text.substring(lineStart, lineEnd)
         val displayLength = lineText.length
         if (displayLength == 0) {
-            return ReadAloudLineData("", intArrayOf(0), intArrayOf(0))
+            return ReadAloudLineData("", EMPTY_INT_ARRAY, EMPTY_INT_ARRAY)
         }
         val lineRubySpans = if (AppConfig.readAloudUseRuby) {
             RubyLayoutHelper.sliceLineSpans(rubySpans, lineStart, lineEnd)
@@ -967,9 +1018,7 @@ class TextChapterLayout(
             emptyList()
         }
         if (lineRubySpans.isEmpty()) {
-            val speakToDisplayMap = IntArray(displayLength + 1) { it }
-            val displayToSpeakMap = IntArray(displayLength + 1) { it }
-            return ReadAloudLineData(lineText, speakToDisplayMap, displayToSpeakMap)
+            return ReadAloudLineData(lineText, EMPTY_INT_ARRAY, EMPTY_INT_ARRAY)
         }
         val speakBuilder = StringBuilder(lineText.length)
         val speakToDisplay = arrayListOf(0)

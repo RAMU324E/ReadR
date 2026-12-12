@@ -28,6 +28,7 @@ import io.legado.app.service.CacheBookService
 import io.legado.app.utils.onEachParallel
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
@@ -40,16 +41,23 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.LinkedList
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import kotlin.math.min
 
 class MainViewModel(application: Application) : BaseViewModel(application) {
     private var threadCount = AppConfig.threadCount
     private var poolSize = min(threadCount, AppConst.MAX_THREAD)
-    private var upTocPool = Executors.newFixedThreadPool(poolSize).asCoroutineDispatcher()
-    private val waitUpTocBooks = LinkedList<String>()
+    private var _upTocPool: ExecutorCoroutineDispatcher? = null
+    private val upTocPool: ExecutorCoroutineDispatcher
+        @Synchronized
+        get() {
+            return _upTocPool ?: Executors.newFixedThreadPool(poolSize)
+                .asCoroutineDispatcher()
+                .also { _upTocPool = it }
+        }
+    private val waitUpTocBooks = ConcurrentLinkedQueue<String>()
     private val onUpTocBooks = ConcurrentHashMap.newKeySet<String>()
     val onUpBooksLiveData = MutableLiveData<Int>()
     private var upTocJob: Job? = null
@@ -58,7 +66,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
         setMaxRecycledViews(0, 30)
     }
     val booksGridRecycledViewPool = RecycledViewPool().apply {
-        setMaxRecycledViews(0, 100)
+        setMaxRecycledViews(0, 32)
     }
 
     init {
@@ -67,7 +75,10 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
-        upTocPool.close()
+        synchronized(this) {
+            _upTocPool?.close()
+            _upTocPool = null
+        }
     }
 
     fun upPool() {
@@ -80,8 +91,10 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
             return
         }
         poolSize = newPoolSize
-        upTocPool.close()
-        upTocPool = Executors.newFixedThreadPool(poolSize).asCoroutineDispatcher()
+        synchronized(this) {
+            _upTocPool?.close()
+            _upTocPool = null
+        }
     }
 
     fun isUpdate(bookUrl: String): Boolean {

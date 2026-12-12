@@ -196,9 +196,45 @@ object HttpTtsHelper {
             if (payload.length < 32) continue
             val decoded = decodeBase64Flexible(payload) ?: continue
             if (decoded.size < 32) continue
+            if (path == "$.data" && !looksLikeAudioBytes(decoded)) continue
             return AudioPayload.Base64Bytes(decoded)
         }
         return null
+    }
+
+    /**
+     * Checks common audio container/codec magic bytes so generic fallback fields (such as `$.data`)
+     * do not misclassify base64-like error tokens or trace IDs as audio payloads.
+     */
+    fun looksLikeAudioBytes(bytes: ByteArray): Boolean {
+        if (bytes.size < 4) return false
+        val b0 = bytes[0].toInt() and 0xFF
+        val b1 = bytes[1].toInt() and 0xFF
+        val b2 = bytes[2].toInt() and 0xFF
+        val b3 = bytes[3].toInt() and 0xFF
+
+        // RIFF (WAV)
+        if (b0 == 'R'.code && b1 == 'I'.code && b2 == 'F'.code && b3 == 'F'.code) return true
+        // ID3 (MP3)
+        if (b0 == 'I'.code && b1 == 'D'.code && b2 == '3'.code) return true
+        // OggS (OGG/Opus)
+        if (b0 == 'O'.code && b1 == 'g'.code && b2 == 'g'.code && b3 == 'S'.code) return true
+        // fLaC (FLAC)
+        if (b0 == 'f'.code && b1 == 'L'.code && b2 == 'a'.code && b3 == 'C'.code) return true
+        // EBML / WebM / Matroska
+        if (b0 == 0x1A && b1 == 0x45 && b2 == 0xDF && b3 == 0xA3) return true
+        // MPEG / ADTS AAC frame sync (0xFF 0xE0..0xFF)
+        if (b0 == 0xFF && (b1 and 0xE0) == 0xE0) return true
+        // ISO BMFF / MP4 / M4A (....ftyp at bytes 4..7)
+        if (bytes.size >= 8 &&
+            bytes[4].toInt() == 'f'.code &&
+            bytes[5].toInt() == 't'.code &&
+            bytes[6].toInt() == 'y'.code &&
+            bytes[7].toInt() == 'p'.code
+        ) {
+            return true
+        }
+        return false
     }
 
     private fun decodeBase64Flexible(encoded: String): ByteArray? {

@@ -139,6 +139,8 @@ class ReadMenu @JvmOverloads constructor(
             titleBar.setColorFilter(topText)
             tvChapterName.setTextColor(topText)
             tvChapterUrl.setTextColor(topText)
+        } else if (!AppConfig.isEInkMode) {
+            titleBar.background = UiStyleHelper.createHairlineBottomBarDrawable(context.primaryColor)
         }
         llBrightness.background = null
         llBrightness.elevation = 0f
@@ -389,7 +391,7 @@ class ReadMenu @JvmOverloads constructor(
             ringBorder
         )
         dotPaperNight.background = UiStyleHelper.createColorDotDrawable(
-            Color.parseColor("#141416"),
+            Color.parseColor("#0F0F11"),
             isNight,
             accent,
             ringBorder
@@ -404,11 +406,15 @@ class ReadMenu @JvmOverloads constructor(
         }
         ReadBookConfig.durConfig.setCurBg(0, bgHex)
         ReadBookConfig.durConfig.setCurTextColor(Color.parseColor(textHex))
+        ReadBookConfig.durConfig.setCurStatusIconDark(!night)
         ReadBookConfig.save()
         if (needToggleNight) {
             ThemeConfig.applyDayNight(context)
         } else {
-            postEvent(EventBus.UP_CONFIG, arrayListOf(1, 2, 5))
+            postEvent(EventBus.UP_CONFIG, arrayListOf(0, 1, 2, 5))
+            if (AppConfig.readBarStyleFollowPage) {
+                postEvent(EventBus.UPDATE_READ_ACTION_BAR, true)
+            }
             upPaperSwatches()
         }
     }

@@ -1236,4 +1236,11 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="ruby_font_scale_summary">当前：%1$s%%（默认 45%%）</string>
     <string name="ruby_font_scale_dialog_title">注音字号比例（30%-70%）</string>
     <string name="update_local_toc">刷新本地目录</string>
+    <string name="change_cover">更换封面</string>
+    <string name="upload_local_image">上传本地图片</string>
+    <string name="search_cover_from_source">从书源搜索</string>
+    <string name="stop_search">停止搜索</string>
+    <string name="default_and_candidate_covers">默认与候选封面</string>
+    <string name="searching_cover_from_source">正在从书源搜索封面…</string>
+    <string name="bookshelf_filter_empty">当前筛选条件下暂无书籍</string>
 </resources>

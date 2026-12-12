@@ -30,13 +30,59 @@ import io.legado.app.utils.stackTraceStr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import splitties.init.appCtx
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
 
+class WebImageData(
+    val bytes: ByteArray,
+    val contentType: String
+)
+
 object BookController {
 
-    private val defaultCoverCache by lazy { WeakHashMap<Drawable, Bitmap>() }
+    private val defaultCoverCache by lazy { WeakHashMap<Drawable, ByteArray>() }
+
+    private val allowedBookExtensions = setOf(
+        "txt", "epub", "umd", "mobi", "azw", "azw3",
+        "cbz", "zip", "rar", "7z", "pdf"
+    )
+
+    private fun compressBitmap(
+        bitmap: Bitmap,
+        format: Bitmap.CompressFormat,
+        quality: Int
+    ): ByteArray {
+        return ByteArrayOutputStream().use { outputStream ->
+            if (!bitmap.compress(format, quality, outputStream)) {
+                throw IllegalStateException("图片编码失败")
+            }
+            outputStream.toByteArray()
+        }
+    }
+
+    private fun getDefaultCoverBytes(): ByteArray {
+        val drawable = BookCover.defaultDrawable
+        synchronized(defaultCoverCache) {
+            defaultCoverCache[drawable]?.let { return it }
+        }
+        val ftDefault = Glide.with(appCtx)
+            .asBitmap()
+            .load(drawable.toBitmap())
+            .override(84, 112)
+            .centerCrop()
+            .submit()
+        val bytes = try {
+            compressBitmap(ftDefault.get(3, TimeUnit.SECONDS), Bitmap.CompressFormat.JPEG, 82)
+        } finally {
+            Glide.with(appCtx).clear(ftDefault)
+        }
+        synchronized(defaultCoverCache) {
+            defaultCoverCache[drawable] = bytes
+        }
+        return bytes
+    }
 
     private data class WebRubySpan(val s: Int, val e: Int, val r: String)
     private data class WebParagraph(val text: String, val ruby: List<WebRubySpan>)
@@ -80,30 +126,30 @@ object BookController {
      */
     fun getCover(parameters: Map<String, List<String>>): ReturnData {
         val returnData = ReturnData()
-        val coverPath = parameters["path"]?.firstOrNull()
+        val coverPath = parameters["path"]?.firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: return returnData.setErrorMsg("封面路径不能为空")
+        val isKnownCover = appDb.bookDao.all.any {
+            it.coverUrl == coverPath || it.customCoverUrl == coverPath
+        }
+        if (!isKnownCover) {
+            return returnData.setErrorMsg("无效的封面路径")
+        }
         val ftBitmap = ImageLoader.loadBitmap(appCtx, coverPath)
             .override(84, 112)
             .centerCrop()
             .submit()
         return try {
-            returnData.setData(ftBitmap.get(3, TimeUnit.SECONDS))
+            val bitmap = ftBitmap.get(3, TimeUnit.SECONDS)
+            val bytes = compressBitmap(bitmap, Bitmap.CompressFormat.JPEG, 82)
+            returnData.setData(WebImageData(bytes, "image/jpeg"))
         } catch (e: Exception) {
             try {
-                val defaultBitmap = synchronized(defaultCoverCache) {
-                    defaultCoverCache.getOrPut(BookCover.defaultDrawable) {
-                        Glide.with(appCtx)
-                            .asBitmap()
-                            .load(BookCover.defaultDrawable.toBitmap())
-                            .override(84, 112)
-                            .centerCrop()
-                            .submit()
-                            .get()
-                    }
-                }
-                returnData.setData(defaultBitmap)
-            } catch (e: Exception) {
-                returnData.setErrorMsg(e.localizedMessage ?: "getCover error")
+                returnData.setData(WebImageData(getDefaultCoverBytes(), "image/jpeg"))
+            } catch (ex: Exception) {
+                returnData.setErrorMsg(ex.localizedMessage ?: "getCover error")
             }
+        } finally {
+            Glide.with(appCtx).clear(ftBitmap)
         }
     }
 
@@ -120,11 +166,23 @@ object BookController {
         val targetBook = appDb.bookDao.getBook(bookUrl)
             ?: return returnData.setErrorMsg("bookUrl不对")
         val targetSource = if (targetBook.isLocal) null else appDb.bookSourceDao.getBookSource(targetBook.origin)
-        val bitmap = runBlocking {
-            ImageProvider.cacheImage(targetBook, src, targetSource)
-            ImageProvider.getImage(targetBook, src, width)
+        return try {
+            val bitmap = runBlocking {
+                ImageProvider.cacheImage(targetBook, src, targetSource)
+                ImageProvider.getImage(targetBook, src, width)
+            }
+            if (bitmap.isRecycled) {
+                return returnData.setErrorMsg("图片已释放，请重试")
+            }
+            val usePng = bitmap.hasAlpha()
+            val format = if (usePng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            val quality = if (usePng) 100 else 88
+            val mime = if (usePng) "image/png" else "image/jpeg"
+            val bytes = compressBitmap(bitmap, format, quality)
+            returnData.setData(WebImageData(bytes, mime))
+        } catch (e: Exception) {
+            returnData.setErrorMsg(e.localizedMessage ?: "获取图片失败")
         }
-        return returnData.setData(bitmap)
     }
 
     /**
@@ -298,13 +356,28 @@ object BookController {
         files: Map<String, String>
     ): ReturnData {
         val returnData = ReturnData()
-        val fileName = parameters["fileName"]?.firstOrNull()
+        val rawName = parameters["fileName"]?.firstOrNull()?.trim()
             ?: return returnData.setErrorMsg("fileName 不能为空")
+        if (rawName.isBlank() ||
+            rawName.contains('/') ||
+            rawName.contains('\\') ||
+            rawName.contains('\u0000')
+        ) {
+            return returnData.setErrorMsg("非法文件名")
+        }
+        val fileName = File(rawName).name.trim()
+        if (fileName.isBlank() || fileName == "." || fileName == "..") {
+            return returnData.setErrorMsg("非法文件名")
+        }
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (ext !in allowedBookExtensions) {
+            return returnData.setErrorMsg("不支持的文件格式")
+        }
         val fileData = files["fileData"]
             ?: return returnData.setErrorMsg("fileData 不能为空")
         kotlin.runCatching {
             val uri = LocalBook.saveBookFile(File(fileData).inputStream(), fileName)
-            LocalBook.importFile(uri)
+            LocalBook.importFiles(uri)
         }.onFailure {
             return when (it) {
                 is SecurityException -> returnData.setErrorMsg("需重新设置书籍保存位置!")

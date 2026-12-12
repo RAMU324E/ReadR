@@ -14,11 +14,15 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -34,6 +38,8 @@ object TtsController {
 
     private const val MAX_TEXT_CHARS = 2000
     private const val WEB_MAX_RETRIES = 2
+    private const val MAX_AUDIO_BYTES = 15 * 1024 * 1024
+    private val synthSemaphore = Semaphore(2)
 
     /**
      * Returns all configured HttpTTS engines along with the active default engine ID and speech rate.
@@ -72,11 +78,11 @@ object TtsController {
             ?: return returnData.setErrorMsg("请求格式无效")
 
         val engineId = json.get("id")?.let { el ->
-            if (el.isJsonNull) null else el.asString.trim().toLongOrNull()
+            if (el.isJsonPrimitive) el.asString.trim().toLongOrNull() else null
         } ?: return returnData.setErrorMsg("缺少有效的朗读引擎 id")
 
         val rawText = json.get("text")?.let { el ->
-            if (el.isJsonNull) "" else el.asString
+            if (el.isJsonPrimitive) el.asString else ""
         }?.trim().orEmpty()
         if (rawText.isEmpty()) {
             return returnData.setErrorMsg("朗读文本不能为空")
@@ -88,15 +94,17 @@ object TtsController {
         }
 
         val rate = json.get("rate")?.let { el ->
-            if (el.isJsonNull) null else el.asString.trim().toIntOrNull()
+            if (el.isJsonPrimitive) el.asString.trim().toIntOrNull() else null
         }?.coerceIn(5, 50) ?: (AppConfig.speechRatePlay + 5)
 
         val httpTts = appDb.httpTTSDao.get(engineId)
             ?: return returnData.setErrorMsg("未找到对应的在线朗读引擎")
 
         return try {
-            val audio = withContext(Dispatchers.IO) {
-                fetchSpeakAudio(httpTts, text, rate)
+            val audio = synthSemaphore.withPermit {
+                withContext(Dispatchers.IO) {
+                    fetchSpeakAudio(httpTts, text, rate)
+                }
             }
             returnData.setData(audio)
         } catch (e: Exception) {
@@ -150,11 +158,14 @@ object TtsController {
                 val configuredCt = httpTts.contentType
 
                 if (contentType == "application/json" || contentType.startsWith("text/")) {
-                    val bodyString = response.body.string()
+                    val bodyString = String(readBoundedBytes(response.body), Charsets.UTF_8)
                     response.close()
                     response = null
                     return when (val payload = HttpTtsHelper.extractAudioPayload(bodyString)) {
                         is HttpTtsHelper.AudioPayload.Base64Bytes -> {
+                            if (payload.bytes.size > MAX_AUDIO_BYTES) {
+                                throw NoStackTraceException("TTS返回音频过大（超过 ${MAX_AUDIO_BYTES / (1024 * 1024)}MB）")
+                            }
                             val mime = sniffAudioMime(payload.bytes, null)
                             WebAudioData(payload.bytes, mime)
                         }
@@ -181,7 +192,7 @@ object TtsController {
                     }
                 }
 
-                val bytes = response.body.bytes()
+                val bytes = readBoundedBytes(response.body)
                 response.close()
                 response = null
                 if (bytes.isEmpty()) {
@@ -227,7 +238,7 @@ object TtsController {
                 throw NoStackTraceException("TTS音频链接下载失败 (HTTP ${r.code})：$snippet")
             }
             val headerMime = r.header("Content-Type")?.substringBefore(";")?.trim()?.lowercase()
-            val bytes = r.body.bytes()
+            val bytes = readBoundedBytes(r.body)
             if (bytes.isEmpty()) {
                 throw NoStackTraceException("TTS音频链接返回空数据")
             }
@@ -235,10 +246,31 @@ object TtsController {
         }
     }
 
-    private fun sniffAudioMime(bytes: ByteArray, headerMime: String?): String {
-        if (!headerMime.isNullOrBlank() && headerMime.startsWith("audio/")) {
-            return headerMime
+    private fun readBoundedBytes(body: ResponseBody, maxBytes: Int = MAX_AUDIO_BYTES): ByteArray {
+        val declaredLength = body.contentLength()
+        if (declaredLength > maxBytes) {
+            throw NoStackTraceException("TTS返回音频过大（超过 ${maxBytes / (1024 * 1024)}MB）")
         }
+        val out = ByteArrayOutputStream(
+            if (declaredLength in 1..maxBytes) declaredLength.toInt() else 16 * 1024
+        )
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        body.byteStream().use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) {
+                    throw NoStackTraceException("TTS返回音频过大（超过 ${maxBytes / (1024 * 1024)}MB）")
+                }
+                out.write(buffer, 0, read)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun sniffAudioMime(bytes: ByteArray, headerMime: String?): String {
         if (bytes.size >= 12 &&
             bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
             bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
@@ -270,6 +302,28 @@ object TtsController {
             bytes[2] == 0xDF.toByte() && bytes[3] == 0xA3.toByte()
         ) {
             return "audio/webm"
+        }
+        if (bytes.size >= 3 &&
+            bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() &&
+            bytes[2] == '3'.code.toByte()
+        ) {
+            return "audio/mpeg"
+        }
+        if (bytes.size >= 2 &&
+            bytes[0] == 0xFF.toByte() &&
+            (bytes[1].toInt() and 0xF6) == 0xF0
+        ) {
+            return "audio/aac"
+        }
+        if (bytes.size >= 2 &&
+            bytes[0] == 0xFF.toByte() &&
+            (bytes[1].toInt() and 0xE0) == 0xE0 &&
+            (bytes[1].toInt() and 0x06) != 0
+        ) {
+            return "audio/mpeg"
+        }
+        if (!headerMime.isNullOrBlank() && headerMime.startsWith("audio/")) {
+            return headerMime
         }
         return "audio/mpeg"
     }

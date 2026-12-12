@@ -140,7 +140,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
             if (!isAddedText) {
                 playStop()
                 delay(1000)
-                nextChapter()
+                nextChapter(autoAdvance = true)
             }
         }.onError {
             AppLog.put("tts朗读出错\n${it.localizedMessage}", it, true)
@@ -249,11 +249,8 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
         private fun nextParagraph() {
             //跳过全标点段落
             do {
-                readAloudNumber += contentList[nowSpeak].length + 1 - paragraphStartPos
-                paragraphStartPos = 0
-                nowSpeak++
-                if (nowSpeak >= contentList.size) {
-                    nextChapter()
+                if (!advanceParagraphPos()) {
+                    nextChapter(autoAdvance = true)
                     return
                 }
             } while (getSpeakText(nowSpeak).matches(AppPattern.notReadAloudRegex))

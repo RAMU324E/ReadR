@@ -40,6 +40,7 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.defaultSharedPreferences
+import io.legado.app.utils.externalFiles
 import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefInt
@@ -99,9 +100,15 @@ object Restore {
 
     private suspend fun restore(path: String) {
         val aes = BackupAES()
+        val targetCoversDir = restoreCustomCovers(path)
         fileToListT<Book>(path, "bookshelf.json")?.let {
             it.forEach { book ->
                 book.upType()
+                book.customCoverUrl?.let { customCover ->
+                    remapCustomCoverPath(customCover, targetCoversDir)?.let { remapped ->
+                        book.customCoverUrl = remapped
+                    }
+                }
             }
             it.filter { book -> book.isLocal }
                 .forEach { book ->
@@ -290,6 +297,49 @@ object Restore {
             }
             ThemeConfig.applyDayNight(appCtx)
         }
+    }
+
+    private fun restoreCustomCovers(path: String): File {
+        val targetCoversDir = File(appCtx.externalFiles, "covers")
+        val backupCoversDir = File(path, "covers")
+        if (backupCoversDir.isDirectory) {
+            runCatching {
+                if (!targetCoversDir.exists()) {
+                    targetCoversDir.mkdirs()
+                }
+                backupCoversDir.listFiles()?.forEach { srcFile ->
+                    if (srcFile.isFile) {
+                        srcFile.copyTo(File(targetCoversDir, srcFile.name), overwrite = true)
+                    }
+                }
+            }.onFailure {
+                AppLog.put("恢复自定义封面出错\n${it.localizedMessage}", it)
+            }
+        }
+        return targetCoversDir
+    }
+
+    private fun remapCustomCoverPath(customCover: String, targetCoversDir: File): String? {
+        if (customCover.isBlank() ||
+            customCover.startsWith("http://", ignoreCase = true) ||
+            customCover.startsWith("https://", ignoreCase = true) ||
+            customCover.startsWith("content://", ignoreCase = true)
+        ) {
+            return null
+        }
+        val normalized = customCover.replace('\\', '/')
+        val marker = "/covers/"
+        val idx = normalized.lastIndexOf(marker)
+        val fileName = when {
+            idx >= 0 -> normalized.substring(idx + marker.length)
+            normalized.startsWith("covers/") -> normalized.removePrefix("covers/")
+            else -> return null
+        }
+        if (fileName.isBlank() || fileName.contains('/') || fileName == "." || fileName == "..") {
+            return null
+        }
+        val targetFile = File(targetCoversDir, fileName)
+        return if (targetFile.isFile) targetFile.absolutePath else null
     }
 
     private inline fun <reified T> fileToListT(path: String, fileName: String): List<T>? {

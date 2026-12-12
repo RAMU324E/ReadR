@@ -30,6 +30,7 @@ object ReplaceRuleController {
                 rule.order = appDb.replaceRuleDao.maxOrder + 1
             }
             appDb.replaceRuleDao.insert(rule)
+            returnData.setData("")
         }
         return returnData
     }
@@ -43,6 +44,7 @@ object ReplaceRuleController {
             returnData.setErrorMsg("格式不对")
         } else {
             appDb.replaceRuleDao.delete(rule)
+            returnData.setData("")
         }
         return returnData
     }
@@ -74,8 +76,10 @@ object ReplaceRuleController {
             }
             if (rule.pattern.isEmpty()) {
                 returnData.setErrorMsg("替换规则不能为空")
+                return returnData
             }
-            val text = map["text"] as String
+            val text = map["text"] as? String
+                ?: return returnData.setErrorMsg("测试文本格式不对")
             val content = try {
                 if (rule.isRegex) {
                     text.replace(

@@ -28,6 +28,7 @@ import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.utils.GSON
 import io.legado.app.utils.StringUtils
+import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.postEvent
@@ -135,6 +136,8 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
             listView.setEdgeEffectColor(primaryColor)
+            listView.clipToPadding = false
+            listView.applyNavigationBarPadding(withInitialPadding = true)
         }
 
         override fun onResume() {
@@ -167,7 +170,11 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 }
 
                 PreferKey.readAloudUseRuby -> {
-                    ReadBook.loadContent(false)
+                    ReadBook.loadContent(false) {
+                        if (BaseReadAloudService.isRun) {
+                            ReadAloud.playByEventBus(play = !BaseReadAloudService.pause)
+                        }
+                    }
                 }
 
                 PreferKey.ignoreAudioFocus -> {
@@ -192,6 +199,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         }
 
         override fun upSpeakEngineSummary() {
+            (parentFragment?.parentFragment as? SpeakEngineDialog.CallBack)?.upSpeakEngineSummary()
             lifecycleScope.launch {
                 val summary = resolveSpeakEngineSummary()
                 if (!isAdded) return@launch

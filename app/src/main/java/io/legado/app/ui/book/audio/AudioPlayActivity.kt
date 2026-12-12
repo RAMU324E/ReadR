@@ -7,7 +7,7 @@ import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.SeekBar
-import androidx.activity.addCallback
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
@@ -67,6 +67,11 @@ class AudioPlayActivity :
     private val timerSliderPopup by lazy { TimerSliderPopup(this) }
     private var adjustProgress = false
     private var playMode = AudioPlay.PlayMode.LIST_END_STOP
+    private val backPressedCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            finish()
+        }
+    }
 
     private val tocActivityResult = registerForActivityResult(TocActivityResult()) {
         it?.let {
@@ -85,17 +90,25 @@ class AudioPlayActivity :
         }
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
-        onBackPressedDispatcher.addCallback(this) { finish() }
+        AudioPlay.inBookshelf = intent.getBooleanExtra("inBookshelf", true)
+        backPressedCallback.isEnabled = !AudioPlay.inBookshelf
+        onBackPressedDispatcher.addCallback(this, backPressedCallback)
         binding.titleBar.setBackgroundResource(R.color.transparent)
         AudioPlay.register(this)
         viewModel.titleData.observe(this) {
             binding.titleBar.title = it
+            backPressedCallback.isEnabled = !AudioPlay.inBookshelf
         }
         viewModel.coverData.observe(this) {
             upCover(it)
         }
         viewModel.initData(intent)
         initView()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        backPressedCallback.isEnabled = !AudioPlay.inBookshelf
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
@@ -248,6 +261,7 @@ class AudioPlayActivity :
                     AudioPlay.book?.removeType(BookType.notShelf)
                     AudioPlay.book?.save()
                     AudioPlay.inBookshelf = true
+                    backPressedCallback.isEnabled = false
                     setResult(RESULT_OK)
                 }
                 noButton { viewModel.removeFromBookshelf { super.finish() } }

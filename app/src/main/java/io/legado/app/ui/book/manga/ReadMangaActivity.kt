@@ -9,7 +9,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.WindowManager
 import android.view.animation.LinearInterpolator
-import androidx.activity.addCallback
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isGone
@@ -149,6 +149,11 @@ class ReadMangaActivity : VMBaseActivity<ActivityMangaBinding, ReadMangaViewMode
     private val df by lazy {
         DecimalFormat("0.0%")
     }
+    private val backPressedCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            finish()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         upLayoutInDisplayCutoutMode()
@@ -156,7 +161,9 @@ class ReadMangaActivity : VMBaseActivity<ActivityMangaBinding, ReadMangaViewMode
     }
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
-        onBackPressedDispatcher.addCallback(this) { finish() }
+        ReadManga.inBookshelf = intent.getBooleanExtra("inBookshelf", true)
+        backPressedCallback.isEnabled = !ReadManga.inBookshelf
+        onBackPressedDispatcher.addCallback(this, backPressedCallback)
         ReadManga.register(this)
         upSystemUiVisibility(false)
         initRecyclerView()
@@ -244,12 +251,19 @@ class ReadMangaActivity : VMBaseActivity<ActivityMangaBinding, ReadMangaViewMode
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        viewModel.initData(intent)
+        setIntent(intent)
+        ReadManga.inBookshelf = intent.getBooleanExtra("inBookshelf", true)
+        backPressedCallback.isEnabled = !ReadManga.inBookshelf
+        viewModel.initData(intent) {
+            backPressedCallback.isEnabled = !ReadManga.inBookshelf
+        }
     }
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
-        viewModel.initData(intent)
+        viewModel.initData(intent) {
+            backPressedCallback.isEnabled = !ReadManga.inBookshelf
+        }
         justInitData = true
     }
 
@@ -347,6 +361,7 @@ class ReadMangaActivity : VMBaseActivity<ActivityMangaBinding, ReadMangaViewMode
 
     override fun onResume() {
         super.onResume()
+        backPressedCallback.isEnabled = !ReadManga.inBookshelf
         networkChangedListener.register()
         networkChangedListener.onNetworkChanged = {
             // 当网络是可用状态且无需初始化时同步进度（初始化中已有同步进度逻辑）
@@ -796,6 +811,7 @@ class ReadMangaActivity : VMBaseActivity<ActivityMangaBinding, ReadMangaViewMode
                     ReadManga.book?.removeType(BookType.notShelf)
                     ReadManga.book?.save()
                     ReadManga.inBookshelf = true
+                    backPressedCallback.isEnabled = false
                     setResult(RESULT_OK)
                 }
                 noButton { viewModel.removeFromBookshelf { super.finish() } }

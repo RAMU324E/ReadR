@@ -10,9 +10,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.SeekBar
+import android.webkit.MimeTypeMap
 import androidx.appcompat.widget.TooltipCompat
 import androidx.core.graphics.toColorInt
 import androidx.core.view.isGone
+import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.lifecycleScope
 import com.jaredrummler.android.colorpicker.ColorPickerDialog
 import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
@@ -43,6 +46,7 @@ import io.legado.app.utils.FileDoc
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.MD5Utils
+import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.createFileIfNotExist
 import io.legado.app.utils.createFileReplace
@@ -54,6 +58,7 @@ import io.legado.app.utils.externalFiles
 import io.legado.app.utils.find
 import io.legado.app.utils.getFile
 import io.legado.app.utils.inputStream
+import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.longToast
 import io.legado.app.utils.openInputStream
 import io.legado.app.utils.openOutputStream
@@ -61,10 +66,12 @@ import io.legado.app.utils.outputStream
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.readBytes
-import io.legado.app.utils.readUri
 import io.legado.app.utils.stackTraceStr
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
 import java.io.FileOutputStream
@@ -146,6 +153,7 @@ class BgTextConfigDialog : BaseDialogFragment(R.layout.dialog_read_bg_text) {
             rootView.paddingRight,
             rootView.paddingBottom
         )
+        rootView.applyNavigationBarPadding(withInitialPadding = true)
         val handleBar = UiStyleHelper.createDraggableHandleBar(
             requireContext(),
             bg,
@@ -408,17 +416,34 @@ class BgTextConfigDialog : BaseDialogFragment(R.layout.dialog_read_bg_text) {
     }
 
     private fun setBgFromUri(uri: Uri) {
-        readUri(uri) { fileDoc, inputStream ->
-            kotlin.runCatching {
-                var file = requireContext().externalFiles
-                val suffix = fileDoc.name.substringAfterLast(".")
-                val fileName = uri.inputStream(requireContext()).getOrThrow().use {
-                    MD5Utils.md5Encode(it) + ".$suffix"
+        val ctx = context?.applicationContext ?: appCtx
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                kotlin.runCatching {
+                    val bytes = uri.inputStream(ctx).getOrThrow().use { it.readBytes() }
+                    if (bytes.isEmpty()) throw IllegalStateException("所选图片为空")
+                    val mime = if (uri.isContentScheme()) ctx.contentResolver.getType(uri) else null
+                    val extFromMime = mime?.let {
+                        MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
+                    }
+                    val docName = if (uri.isContentScheme()) {
+                        DocumentFile.fromSingleUri(ctx, uri)?.name
+                    } else {
+                        uri.lastPathSegment
+                    }
+                    val ext = extFromMime?.takeIf { it.isNotBlank() }
+                        ?: docName?.substringAfterLast('.', "")
+                            ?.takeIf { it.length in 2..5 && it.all(Char::isLetterOrDigit) }
+                        ?: "jpg"
+                    val fileName = MD5Utils.md5Encode(bytes.inputStream()) + "." + ext.lowercase()
+                    val file = FileUtils.createFileIfNotExist(ctx.externalFiles, "bg", fileName)
+                    FileOutputStream(file).use { outputStream ->
+                        outputStream.write(bytes)
+                    }
+                    fileName
                 }
-                file = FileUtils.createFileIfNotExist(file, "bg", fileName)
-                FileOutputStream(file).use { outputStream ->
-                    inputStream.copyTo(outputStream)
-                }
+            }
+            result.onSuccess { fileName ->
                 ReadBookConfig.durConfig.setCurBg(2, fileName)
                 postEvent(EventBus.UP_CONFIG, arrayListOf(1))
             }.onFailure {

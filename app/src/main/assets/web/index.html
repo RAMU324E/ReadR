@@ -899,12 +899,30 @@
     font-size: 12px;
     color: var(--muted);
   }
+  .tts-meta-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
   .tts-status {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .tts-status.err { color: var(--err); }
+  .tts-retry-btn {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+    transition: opacity 0.15s ease;
+  }
+  .tts-retry-btn:hover { opacity: 0.85; }
   .tts-hint { flex-shrink: 0; opacity: 0.78; }
   .tts-ctrl-row {
     display: flex;
@@ -959,6 +977,11 @@
     transition: border-color 0.15s ease, color 0.15s ease;
   }
   .tts-speed-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .tts-speed-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
 
   /* Toast */
   .toast {
@@ -1170,8 +1193,8 @@
       <div id="dropzone" class="dropzone">
         <svg class="dropzone-ic ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
         <div class="dropzone-main">点击选择书籍，或直接拖曳到这里</div>
-        <div class="dropzone-sub">支持 EPUB / TXT / UMD / MOBI / AZW3，上传后自动加入手机书架</div>
-        <input id="fileInput" type="file" multiple accept=".epub,.txt,.umd,.mobi,.azw,.azw3,.cbz,.zip,.rar,.7z" class="hidden">
+        <div class="dropzone-sub">支持 EPUB / TXT / UMD / MOBI / AZW3 / PDF / 压缩包，上传后自动加入手机书架</div>
+        <input id="fileInput" type="file" multiple accept=".epub,.txt,.umd,.mobi,.azw,.azw3,.cbz,.zip,.rar,.7z,.pdf" class="hidden">
       </div>
       <div id="uploadList" class="upload-list hidden"></div>
     </div>
@@ -1181,7 +1204,10 @@
 <!-- Floating TTS Player Bar -->
 <div id="ttsBar" class="tts-bar hidden">
   <div class="tts-meta-row">
-    <span id="ttsStatus" class="tts-status">准备就绪</span>
+    <div class="tts-meta-left">
+      <span id="ttsStatus" class="tts-status">准备就绪</span>
+      <button id="ttsRetryBtn" class="tts-retry-btn hidden" title="重试当前段">重试</button>
+    </div>
     <span class="tts-hint">点击任意段落可跳读</span>
   </div>
   <div class="tts-ctrl-row">
@@ -1196,6 +1222,7 @@
     </button>
     <select id="ttsEngineSelect" class="tts-select" aria-label="选择朗读引擎"></select>
     <button id="ttsSpeedBtn" class="tts-speed-btn" title="切换语速">1.0x</button>
+    <button id="ttsTimerBtn" class="tts-speed-btn" title="定时关闭（关闭 / 15分 / 30分 / 本章结束）">定时</button>
     <button id="ttsCloseBtn" class="icon-btn" title="停止并关闭朗读" aria-label="关闭朗读">
       <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
@@ -1219,23 +1246,38 @@
     book: null,
     chapters: [],
     chapIndex: 0,
+    currentChapTitle: '',
     loadingChap: false,
+    openToken: 0,
+    chapToken: 0,
+    openAbort: null,
+    chapAbort: null,
+    prefetch: null,
     speakUnits: [],
-    paraEls: []
+    paraEls: [],
+    paraOffsets: [],
+    lastSavedChapIdx: -1,
+    lastSavedPos: -1,
+    suppressScrollSaveUntil: 0
   };
 
   const TTS_SPEEDS = [0.8, 1.0, 1.2, 1.5, 1.8, 2.0];
+  const TTS_SLEEP_MODES = ['off', '15', '30', 'chapter'];
   const tts = {
     open: false,
     playing: false,
+    pausedAudio: false,
     loading: false,
     unitIdx: 0,
     sessionId: 0,
+    cacheGen: 0,
     enginesLoaded: false,
     engines: [],
-    phoneSpeechRate: 15,
     selected: localStorage.getItem('readr_tts_engine') || '',
     speed: Number(localStorage.getItem('readr_tts_speed') || '1') || 1.0,
+    sleepMode: 'off',
+    sleepEndAt: 0,
+    sleepTimer: null,
     audio: new Audio(),
     cache: new Map(),
     aborts: new Set()
@@ -1312,8 +1354,8 @@
     renderShelf();
   }
 
-  async function apiGet(path) {
-    const res = await fetch(path);
+  async function apiGet(path, signal) {
+    const res = await fetch(path, signal ? { signal } : undefined);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const json = await res.json();
     if (!json.isSuccess) throw new Error(json.errorMsg || '请求失败');
@@ -1476,10 +1518,62 @@
     }
   }
 
+  function clearPrefetch() {
+    if (state.prefetch) {
+      if (state.prefetch.ctrl) {
+        try { state.prefetch.ctrl.abort(); } catch (_) {}
+      }
+      state.prefetch = null;
+    }
+  }
+
+  function prefetchChapter(bookUrl, nextIdx) {
+    if (!state.book || state.book.bookUrl !== bookUrl) return;
+    if (nextIdx < 0 || nextIdx >= state.chapters.length) return;
+    if (state.prefetch && state.prefetch.bookUrl === bookUrl && state.prefetch.index === nextIdx) return;
+    clearPrefetch();
+    const ctrl = new AbortController();
+    const entry = { bookUrl, index: nextIdx, ctrl, data: null, promise: null };
+    entry.promise = apiGet(
+      '/getBookContent?url=' + encodeURIComponent(bookUrl) + '&index=' + nextIdx + '&ruby=1',
+      ctrl.signal
+    ).then((data) => {
+      entry.data = data;
+      entry.ctrl = null;
+      return data;
+    }).catch((err) => {
+      if (state.prefetch === entry) state.prefetch = null;
+      throw err;
+    });
+    entry.promise.catch(() => {});
+    state.prefetch = entry;
+  }
+
   async function openBook(book) {
+    if (state.openAbort) {
+      try { state.openAbort.abort(); } catch (_) {}
+      state.openAbort = null;
+    }
+    if (state.chapAbort) {
+      try { state.chapAbort.abort(); } catch (_) {}
+      state.chapAbort = null;
+    }
+    clearPrefetch();
+    closeTtsBar();
+
+    const myOpenToken = ++state.openToken;
+    state.chapToken++;
+    state.loadingChap = false;
     state.book = book;
     state.chapters = [];
+    state.paraEls = [];
+    state.paraOffsets = [];
+    state.speakUnits = [];
+    state.lastSavedChapIdx = -1;
+    state.lastSavedPos = -1;
     state.chapIndex = Math.max(0, book.durChapterIndex || 0);
+    state.currentChapTitle = book.durChapterTitle || '';
+
     shelfView.classList.add('hidden');
     readerView.classList.remove('hidden');
     $('readerBookTitle').textContent = book.name || '';
@@ -1489,14 +1583,37 @@
     document.title = (book.name || 'ReadR') + ' · ReadR';
     window.scrollTo({ top: 0 });
 
+    const ctrl = new AbortController();
+    state.openAbort = ctrl;
     try {
-      const chapters = await apiGet('/getChapterList?url=' + encodeURIComponent(book.bookUrl));
+      const [chapters, freshShelf] = await Promise.all([
+        apiGet('/getChapterList?url=' + encodeURIComponent(book.bookUrl), ctrl.signal),
+        apiGet('/getBookshelf', ctrl.signal).catch(() => null)
+      ]);
+      if (myOpenToken !== state.openToken || state.book !== book) return;
+      state.openAbort = null;
+
+      if (Array.isArray(freshShelf)) {
+        const freshBook = freshShelf.find((b) => b.bookUrl === book.bookUrl);
+        if (freshBook) {
+          book.durChapterIndex = freshBook.durChapterIndex || 0;
+          book.durChapterPos = freshBook.durChapterPos || 0;
+          book.durChapterTitle = freshBook.durChapterTitle || book.durChapterTitle;
+          book.durChapterTime = freshBook.durChapterTime || book.durChapterTime;
+          book.totalChapterNum = freshBook.totalChapterNum || book.totalChapterNum;
+          state.chapIndex = Math.max(0, book.durChapterIndex || 0);
+        }
+      }
+
       state.chapters = chapters || [];
       if (state.chapIndex >= state.chapters.length) {
         state.chapIndex = Math.max(0, state.chapters.length - 1);
       }
-      await loadChapter(state.chapIndex, false);
+      const restorePos = Number(book.durChapterPos || 0);
+      await loadChapter(state.chapIndex, false, false, restorePos);
     } catch (e) {
+      if (myOpenToken !== state.openToken || (e && e.name === 'AbortError')) return;
+      state.openAbort = null;
       chapterBody.innerHTML = '<p class="no-indent" style="color:var(--muted)">加载目录失败：' + escapeHtml(e.message) + '</p>';
     }
   }
@@ -1574,16 +1691,21 @@
     chapterBody.innerHTML = '';
     state.speakUnits = [];
     state.paraEls = [];
+    state.paraOffsets = [];
     const imgPattern = /<img\s+[^>]*src=["']([^"']+)["'][^>]*>/i;
     const paragraphs = (payload && Array.isArray(payload.paragraphs))
       ? payload.paragraphs
       : String(payload || '').split('\n').map((t) => ({ text: t }));
 
     const frag = document.createDocumentFragment();
+    let charOffset = 0;
     for (const para of paragraphs) {
       const raw = (para && typeof para.text === 'string') ? para.text : '';
       const trimmed = raw.trim();
-      if (!trimmed) continue;
+      if (!trimmed) {
+        charOffset += raw.length + 1;
+        continue;
+      }
 
       const imgMatch = trimmed.match(imgPattern);
       if (imgMatch && imgMatch[1]) {
@@ -1591,11 +1713,12 @@
         const img = document.createElement('img');
         img.loading = 'lazy';
         const src = imgMatch[1];
-        img.src = /^https?:\/\//i.test(src)
+        img.src = /^data:image\//i.test(src)
           ? src
           : '/image?url=' + encodeURIComponent(state.book.bookUrl) + '&path=' + encodeURIComponent(src) + '&width=1080';
         fig.appendChild(img);
         frag.appendChild(fig);
+        charOffset += raw.length + 1;
         continue;
       }
 
@@ -1603,6 +1726,8 @@
       const pIdx = state.paraEls.length;
       p.dataset.paraIdx = String(pIdx);
       state.paraEls.push(p);
+      state.paraOffsets.push(charOffset);
+      charOffset += raw.length + 1;
       const cleanChunks = splitForTts(trimmed);
       for (const piece of cleanChunks) {
         state.speakUnits.push({ pIdx, text: piece });
@@ -1620,20 +1745,61 @@
     chapterBody.appendChild(frag);
   }
 
-  async function saveProgress(chapIndex, chapTitle) {
+  function getCurrentChapterPos() {
+    if (!state.paraEls.length || window.scrollY <= 16) return 0;
+    for (let i = 0; i < state.paraEls.length; i++) {
+      const rect = state.paraEls[i].getBoundingClientRect();
+      if (rect.bottom > 72) {
+        return state.paraOffsets[i] || 0;
+      }
+    }
+    return state.paraOffsets[state.paraOffsets.length - 1] || 0;
+  }
+
+  function restoreChapterScroll(targetPos, myChapToken, myOpenToken) {
+    if (!targetPos || targetPos <= 0 || !state.paraEls.length) {
+      state.suppressScrollSaveUntil = Date.now() + 250;
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    let matchIdx = 0;
+    for (let i = 0; i < state.paraOffsets.length; i++) {
+      if (state.paraOffsets[i] <= targetPos) matchIdx = i;
+      else break;
+    }
+    state.suppressScrollSaveUntil = Date.now() + 250;
+    requestAnimationFrame(() => {
+      if (myChapToken !== state.chapToken || myOpenToken !== state.openToken) return;
+      const el = state.paraEls[matchIdx];
+      if (!el) return;
+      state.suppressScrollSaveUntil = Date.now() + 250;
+      const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY - 76);
+      window.scrollTo({ top, behavior: 'auto' });
+    });
+  }
+
+  async function saveProgress(chapIndex, chapTitle, chapPos = 0, useKeepalive = false) {
     if (!state.book) return;
+    const pos = Math.max(0, Math.floor(Number(chapPos) || 0));
+    if (!useKeepalive && state.lastSavedChapIdx === chapIndex && state.lastSavedPos === pos) {
+      return;
+    }
+    state.lastSavedChapIdx = chapIndex;
+    state.lastSavedPos = pos;
     state.book.durChapterIndex = chapIndex;
+    state.book.durChapterPos = pos;
     state.book.durChapterTitle = chapTitle;
     state.book.durChapterTime = Date.now();
     try {
       await fetch('/saveBookProgress', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        keepalive: !!useKeepalive,
         body: JSON.stringify({
           name: state.book.name,
           author: state.book.author,
           durChapterIndex: chapIndex,
-          durChapterPos: 0,
+          durChapterPos: pos,
           durChapterTime: state.book.durChapterTime,
           durChapterTitle: chapTitle
         })
@@ -1641,15 +1807,58 @@
     } catch (_) {}
   }
 
-  async function loadChapter(index, syncProgress = true, autoPlayTts = false) {
-    if (!state.book || state.loadingChap) return;
+  let scrollSaveTimer = null;
+  let lastScrollSaveAt = 0;
+  function scheduleScrollProgressSave() {
+    if (Date.now() < state.suppressScrollSaveUntil) return;
+    if (readerView.classList.contains('hidden') || !state.book || state.loadingChap || !state.paraEls.length) return;
+    const now = Date.now();
+    const doSave = () => {
+      if (Date.now() < state.suppressScrollSaveUntil) return;
+      if (readerView.classList.contains('hidden') || !state.book || state.loadingChap || !state.paraEls.length) return;
+      lastScrollSaveAt = Date.now();
+      saveProgress(state.chapIndex, state.currentChapTitle, getCurrentChapterPos(), false);
+    };
+    if (now - lastScrollSaveAt >= 3000) {
+      clearTimeout(scrollSaveTimer);
+      doSave();
+    } else {
+      clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = setTimeout(doSave, 1200);
+    }
+  }
+
+  function flushCurrentProgress(useKeepalive = false) {
+    clearTimeout(scrollSaveTimer);
+    if (readerView.classList.contains('hidden') || !state.book || state.loadingChap || !state.paraEls.length) {
+      return Promise.resolve();
+    }
+    return saveProgress(state.chapIndex, state.currentChapTitle, getCurrentChapterPos(), useKeepalive);
+  }
+
+  async function loadChapter(index, syncProgress = true, autoPlayTts = false, restorePos = 0) {
+    if (!state.book) return;
     if (index < 0 || (state.chapters.length && index >= state.chapters.length)) return;
+
+    if (state.chapAbort) {
+      try { state.chapAbort.abort(); } catch (_) {}
+      state.chapAbort = null;
+    }
+    const myOpenToken = state.openToken;
+    const myChapToken = ++state.chapToken;
+    const bookUrl = state.book.bookUrl;
+
     state.loadingChap = true;
     state.chapIndex = index;
+    state.paraEls = [];
+    state.paraOffsets = [];
+    state.speakUnits = [];
+    clearTimeout(scrollSaveTimer);
     resetTtsForChapterChange();
 
     const chap = state.chapters[index];
     const fallbackTitle = (chap && chap.title) || ('第 ' + (index + 1) + ' 章');
+    state.currentChapTitle = fallbackTitle;
     $('chapterTitle').textContent = fallbackTitle;
     $('readerChapMeta').textContent = (index + 1) + ' / ' + Math.max(1, state.chapters.length) + ' · ' + fallbackTitle;
     $('prevChapBtn').disabled = index <= 0;
@@ -1657,28 +1866,67 @@
     chapterBody.innerHTML = '<p class="no-indent" style="color:var(--muted)">正在加载正文…</p>';
     window.scrollTo({ top: 0 });
 
+    let data = null;
+    const pf = state.prefetch && state.prefetch.bookUrl === bookUrl && state.prefetch.index === index
+      ? state.prefetch
+      : null;
+    if (pf) {
+      state.prefetch = null;
+    } else {
+      clearPrefetch();
+    }
+
+    const ctrl = pf && pf.ctrl ? pf.ctrl : new AbortController();
+    state.chapAbort = ctrl;
+
     try {
-      const data = await apiGet(
-        '/getBookContent?url=' + encodeURIComponent(state.book.bookUrl) + '&index=' + index + '&ruby=1'
-      );
+      if (pf && pf.data) {
+        data = pf.data;
+      } else if (pf && pf.promise) {
+        data = await pf.promise;
+      } else {
+        data = await apiGet(
+          '/getBookContent?url=' + encodeURIComponent(bookUrl) + '&index=' + index + '&ruby=1',
+          ctrl.signal
+        );
+      }
+      if (myChapToken !== state.chapToken || myOpenToken !== state.openToken) return;
+      state.chapAbort = null;
+      state.loadingChap = false;
+
       const title = (data && data.title) || fallbackTitle;
+      state.currentChapTitle = title;
       $('chapterTitle').textContent = title;
       $('readerChapMeta').textContent = (index + 1) + ' / ' + Math.max(1, state.chapters.length) + ' · ' + title;
       renderChapterContent(data);
-      if (syncProgress) saveProgress(index, title);
+      restoreChapterScroll(restorePos, myChapToken, myOpenToken);
+
+      if (syncProgress) {
+        saveProgress(index, title, restorePos > 0 ? restorePos : 0, false);
+      } else {
+        state.lastSavedChapIdx = index;
+        state.lastSavedPos = Math.max(0, Math.floor(Number(restorePos) || 0));
+      }
+
+      if (index + 1 < state.chapters.length) {
+        prefetchChapter(bookUrl, index + 1);
+      }
+
       if (autoPlayTts && tts.open) {
         if (state.speakUnits.length) {
           playTtsUnit(0);
         } else if (state.chapIndex + 1 < state.chapters.length) {
-          state.loadingChap = false;
           loadChapter(state.chapIndex + 1, true, true);
           return;
         }
       }
     } catch (e) {
-      chapterBody.innerHTML = '<p class="no-indent" style="color:var(--muted)">加载正文失败：' + escapeHtml(e.message) + '</p>';
-    } finally {
+      if (myChapToken !== state.chapToken || myOpenToken !== state.openToken || (e && e.name === 'AbortError')) {
+        return;
+      }
+      state.chapAbort = null;
       state.loadingChap = false;
+      chapterBody.innerHTML = '<p class="no-indent" style="color:var(--muted)">加载正文失败：' + escapeHtml(e.message) + '</p>';
     }
   }
 
@@ -1719,12 +1967,30 @@
   }
 
   function backToShelf() {
+    const savePromise = flushCurrentProgress(false);
+    if (state.openAbort) {
+      try { state.openAbort.abort(); } catch (_) {}
+      state.openAbort = null;
+    }
+    if (state.chapAbort) {
+      try { state.chapAbort.abort(); } catch (_) {}
+      state.chapAbort = null;
+    }
+    clearPrefetch();
+    state.openToken++;
+    state.chapToken++;
+    state.loadingChap = false;
     closeTtsBar();
     readerView.classList.add('hidden');
     shelfView.classList.remove('hidden');
     appearancePanel.classList.add('hidden');
     document.title = 'ReadR';
     renderShelf();
+    Promise.resolve(savePromise).finally(() => {
+      if (!shelfView.classList.contains('hidden')) {
+        loadShelf(true);
+      }
+    });
   }
 
   /* Web Read-Aloud (reuses phone HttpTTS engines via /getHttpTTSList & /tts, with browser fallback) */
@@ -1732,6 +1998,69 @@
     const el = $('ttsStatus');
     el.textContent = text;
     el.classList.toggle('err', isErr);
+    $('ttsRetryBtn').classList.toggle('hidden', !isErr);
+  }
+
+  function clearSleepTimer() {
+    if (tts.sleepTimer) {
+      clearInterval(tts.sleepTimer);
+      tts.sleepTimer = null;
+    }
+    tts.sleepMode = 'off';
+    tts.sleepEndAt = 0;
+    updateTtsTimerBtn();
+  }
+
+  function updateTtsTimerBtn() {
+    const btn = $('ttsTimerBtn');
+    if (!btn) return;
+    if (tts.sleepMode === 'off') {
+      btn.textContent = '定时';
+      btn.classList.remove('active');
+    } else if (tts.sleepMode === 'chapter') {
+      btn.textContent = '本章';
+      btn.classList.add('active');
+    } else {
+      const remMs = Math.max(0, tts.sleepEndAt - Date.now());
+      const remMin = Math.max(1, Math.ceil(remMs / 60000));
+      btn.textContent = remMin + '分';
+      btn.classList.add('active');
+    }
+  }
+
+  function cycleSleepTimer() {
+    const idx = TTS_SLEEP_MODES.indexOf(tts.sleepMode);
+    const nextMode = TTS_SLEEP_MODES[(idx + 1) % TTS_SLEEP_MODES.length];
+    if (tts.sleepTimer) {
+      clearInterval(tts.sleepTimer);
+      tts.sleepTimer = null;
+    }
+    tts.sleepMode = nextMode;
+    tts.sleepEndAt = 0;
+    if (nextMode === '15' || nextMode === '30') {
+      const mins = Number(nextMode);
+      tts.sleepEndAt = Date.now() + mins * 60 * 1000;
+      tts.sleepTimer = setInterval(() => {
+        if (!tts.open) {
+          clearSleepTimer();
+          return;
+        }
+        if (Date.now() >= tts.sleepEndAt) {
+          clearSleepTimer();
+          stopTtsAudioOnly();
+          setTtsStatus('定时关闭已触发，已停止朗读');
+          showToast('定时朗读已结束');
+          return;
+        }
+        updateTtsTimerBtn();
+      }, 10000);
+      showToast('定时关闭：' + mins + ' 分钟后停止');
+    } else if (nextMode === 'chapter') {
+      showToast('定时关闭：本章结束停止');
+    } else {
+      showToast('已关闭定时朗读');
+    }
+    updateTtsTimerBtn();
   }
 
   function updateTtsPlayIcon() {
@@ -1740,6 +2069,7 @@
       : '<polygon points="7 4 20 12 7 20 7 4" fill="currentColor" stroke="none"/>';
     $('readAloudBtn').classList.toggle('active', tts.open);
     $('ttsSpeedBtn').textContent = tts.speed.toFixed(1) + 'x';
+    updateTtsTimerBtn();
   }
 
   function clearSpeakingHighlight() {
@@ -1758,19 +2088,45 @@
   }
 
   function clearTtsCache() {
+    tts.cacheGen++;
     tts.aborts.forEach((ctrl) => { try { ctrl.abort(); } catch (_) {} });
     tts.aborts.clear();
     tts.cache.forEach((entry) => {
-      if (entry && entry.url) {
-        try { URL.revokeObjectURL(entry.url); } catch (_) {}
+      if (entry) {
+        entry.evicted = true;
+        if (entry.url) {
+          try { URL.revokeObjectURL(entry.url); } catch (_) {}
+          entry.url = null;
+        }
       }
     });
     tts.cache.clear();
   }
 
+  function evictTtsCacheAround(centerIdx) {
+    const minIdx = centerIdx - 1;
+    const maxIdx = centerIdx + 2;
+    for (const [key, entry] of Array.from(tts.cache.entries())) {
+      if (entry.unitIdx < minIdx || entry.unitIdx > maxIdx) {
+        entry.evicted = true;
+        if (entry.ctrl) {
+          try { entry.ctrl.abort(); } catch (_) {}
+          tts.aborts.delete(entry.ctrl);
+          entry.ctrl = null;
+        }
+        if (entry.url) {
+          try { URL.revokeObjectURL(entry.url); } catch (_) {}
+          entry.url = null;
+        }
+        tts.cache.delete(key);
+      }
+    }
+  }
+
   function stopTtsAudioOnly() {
     tts.sessionId++;
     tts.playing = false;
+    tts.pausedAudio = false;
     tts.loading = false;
     try {
       tts.audio.pause();
@@ -1791,6 +2147,7 @@
   }
 
   function closeTtsBar() {
+    clearSleepTimer();
     resetTtsForChapterChange();
     tts.open = false;
     $('ttsBar').classList.add('hidden');
@@ -1803,9 +2160,6 @@
     try {
       const data = await apiGet('/getHttpTTSList');
       tts.engines = (data && Array.isArray(data.engines)) ? data.engines : [];
-      if (data && typeof data.speechRate === 'number') {
-        tts.phoneSpeechRate = data.speechRate;
-      }
       const phoneDefault = data && data.defaultId ? ('http:' + data.defaultId) : '';
       sel.innerHTML = '';
       if (tts.engines.length) {
@@ -1846,12 +2200,13 @@
     const engineId = engineKey.slice(5);
     const cacheKey = engineId + ':' + unitIdx;
     const existing = tts.cache.get(cacheKey);
-    if (existing) return existing.promise;
+    if (existing && !existing.evicted) return existing.promise;
 
     const unit = state.speakUnits[unitIdx];
+    const gen = tts.cacheGen;
     const ctrl = new AbortController();
     tts.aborts.add(ctrl);
-    const entry = { url: null, promise: null };
+    const entry = { unitIdx, url: null, promise: null, ctrl, evicted: false };
     entry.promise = (async () => {
       try {
         const res = await fetch('/tts', {
@@ -1860,12 +2215,16 @@
           body: JSON.stringify({
             id: engineId,
             text: unit.text,
-            rate: tts.phoneSpeechRate
+            rate: 10
           }),
           signal: ctrl.signal
         });
         const ct = (res.headers.get('content-type') || '').toLowerCase();
         if (!res.ok) {
+          if (ct.includes('application/json')) {
+            const errJson = await res.json().catch(() => null);
+            throw new Error((errJson && errJson.errorMsg) || ('HTTP ' + res.status));
+          }
           throw new Error('HTTP ' + res.status);
         }
         if (ct.includes('application/json')) {
@@ -1875,12 +2234,21 @@
         const blob = await res.blob();
         if (!blob.size) throw new Error('返回音频为空');
         const url = URL.createObjectURL(blob);
+        if (gen !== tts.cacheGen || entry.evicted || ctrl.signal.aborted) {
+          try { URL.revokeObjectURL(url); } catch (_) {}
+          const abortErr = new Error('stale tts chunk');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
         entry.url = url;
         return url;
       } catch (e) {
-        tts.cache.delete(cacheKey);
+        if (tts.cache.get(cacheKey) === entry) {
+          tts.cache.delete(cacheKey);
+        }
         throw e;
       } finally {
+        entry.ctrl = null;
         tts.aborts.delete(ctrl);
       }
     })();
@@ -1893,10 +2261,16 @@
     const nextIdx = finishedIdx + 1;
     if (nextIdx < state.speakUnits.length) {
       playTtsUnit(nextIdx);
+    } else if (tts.sleepMode === 'chapter') {
+      clearSleepTimer();
+      stopTtsAudioOnly();
+      setTtsStatus('本章朗读完毕，已定时停止');
+      showToast('本章朗读结束，已停止');
     } else if (state.chapIndex + 1 < state.chapters.length) {
       setTtsStatus('本章朗读完毕，正在切换下一章…');
       loadChapter(state.chapIndex + 1, true, true);
     } else {
+      clearSleepTimer();
       stopTtsAudioOnly();
       setTtsStatus('全书已朗读完毕');
       showToast('已读完最后一章');
@@ -1910,9 +2284,11 @@
     }
     const clamped = Math.max(0, Math.min(state.speakUnits.length - 1, idx));
     stopTtsAudioOnly();
+    evictTtsCacheAround(clamped);
     const mySession = tts.sessionId;
     tts.unitIdx = clamped;
     tts.playing = true;
+    tts.pausedAudio = false;
     updateTtsPlayIcon();
 
     const unit = state.speakUnits[clamped];
@@ -1945,6 +2321,7 @@
       const blobUrl = await fetchHttpTtsChunk(clamped);
       if (mySession !== tts.sessionId) return;
       tts.loading = false;
+      evictTtsCacheAround(clamped);
       // Prefetch next chunk in background for gapless playback
       if (clamped + 1 < state.speakUnits.length) {
         fetchHttpTtsChunk(clamped + 1)?.catch(() => {});
@@ -1978,6 +2355,7 @@
         setTtsStatus('已暂停 · 第 ' + ((state.speakUnits[tts.unitIdx]?.pIdx || 0) + 1) + ' 段');
       } else if (!tts.loading && tts.audio.src) {
         tts.playing = false;
+        tts.pausedAudio = true;
         tts.audio.pause();
         updateTtsPlayIcon();
         setTtsStatus('已暂停 · 第 ' + ((state.speakUnits[tts.unitIdx]?.pIdx || 0) + 1) + ' 段');
@@ -1987,7 +2365,8 @@
       }
       return;
     }
-    if (tts.selected !== 'browser' && tts.audio.src && !tts.audio.ended && tts.audio.currentTime > 0) {
+    if (tts.selected !== 'browser' && tts.pausedAudio && tts.audio.src && !tts.audio.ended) {
+      tts.pausedAudio = false;
       tts.playing = true;
       tts.audio.playbackRate = tts.speed;
       updateTtsPlayIcon();
@@ -2016,16 +2395,13 @@
     playTtsUnit(tts.unitIdx);
   }
 
-  /* Built-in wireless book upload (POST /addLocalBook) */
+  /* Built-in wireless book upload (POST /addLocalBook, max 2 concurrent uploads) */
   function uploadFiles(fileList) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
     uploadList.classList.remove('hidden');
 
-    let doneCount = 0;
-    let okCount = 0;
-
-    files.forEach((file) => {
+    const tasks = files.map((file) => {
       const item = document.createElement('div');
       item.className = 'upload-item';
       const row = document.createElement('div');
@@ -2035,7 +2411,7 @@
       nameEl.textContent = file.name;
       const stateEl = document.createElement('span');
       stateEl.className = 'upload-state';
-      stateEl.textContent = '上传中…';
+      stateEl.textContent = '等待上传…';
       row.append(nameEl, stateEl);
 
       const track = document.createElement('div');
@@ -2046,6 +2422,17 @@
 
       item.append(row, track);
       uploadList.prepend(item);
+      return { file, stateEl, bar };
+    });
+
+    const MAX_CONCURRENCY = 2;
+    let cursor = 0;
+    let doneCount = 0;
+    let okCount = 0;
+
+    const uploadSingle = (task) => new Promise((resolve) => {
+      const { file, stateEl, bar } = task;
+      stateEl.textContent = '上传中…';
 
       const form = new FormData();
       form.append('fileName', file.name);
@@ -2060,8 +2447,15 @@
           stateEl.textContent = pct + '%';
         }
       };
-      xhr.onload = () => {
+      const finish = () => {
         doneCount++;
+        if (doneCount === tasks.length && okCount > 0) {
+          showToast('成功上传 ' + okCount + ' 本书籍');
+          loadShelf(true);
+        }
+        resolve();
+      };
+      xhr.onload = () => {
         try {
           const resp = JSON.parse(xhr.responseText || '{}');
           if (xhr.status >= 200 && xhr.status < 300 && resp.isSuccess) {
@@ -2077,18 +2471,26 @@
           stateEl.className = 'upload-state err';
           stateEl.textContent = '响应异常';
         }
-        if (doneCount === files.length && okCount > 0) {
-          showToast('成功上传 ' + okCount + ' 本书籍');
-          loadShelf(true);
-        }
+        finish();
       };
       xhr.onerror = () => {
-        doneCount++;
         stateEl.className = 'upload-state err';
         stateEl.textContent = '网络连接失败';
+        finish();
       };
       xhr.send(form);
     });
+
+    const runWorker = async () => {
+      while (cursor < tasks.length) {
+        const task = tasks[cursor++];
+        await uploadSingle(task);
+      }
+    };
+    const workerCount = Math.min(MAX_CONCURRENCY, tasks.length);
+    for (let i = 0; i < workerCount; i++) {
+      runWorker();
+    }
   }
 
   /* Event bindings */
@@ -2197,6 +2599,16 @@
     updateTtsPlayIcon();
     showToast('语速 ' + tts.speed.toFixed(1) + 'x');
   };
+  $('ttsTimerBtn').onclick = cycleSleepTimer;
+  $('ttsRetryBtn').onclick = async () => {
+    if (!tts.open) return;
+    $('ttsRetryBtn').classList.add('hidden');
+    if (!tts.enginesLoaded) {
+      await ensureTtsEnginesLoaded();
+      if (!tts.open) return;
+    }
+    playTtsUnit(tts.unitIdx);
+  };
   chapterBody.addEventListener('click', (e) => {
     if (!tts.open) return;
     const p = e.target.closest('p[data-para-idx]');
@@ -2279,6 +2691,23 @@
     if (e.key === 'ArrowLeft') loadChapter(state.chapIndex - 1, true);
     else if (e.key === 'ArrowRight') loadChapter(state.chapIndex + 1, true);
   });
+
+  /* Track mid-chapter reading progress & flush/cleanup on page leave */
+  window.addEventListener('scroll', scheduleScrollProgressSave, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushCurrentProgress(true);
+    }
+  });
+  const handlePageExit = () => {
+    flushCurrentProgress(true);
+    clearSleepTimer();
+    stopTtsAudioOnly();
+    clearTtsCache();
+    clearPrefetch();
+  };
+  window.addEventListener('pagehide', handlePageExit);
+  window.addEventListener('beforeunload', handlePageExit);
 
   applyTheme(state.theme);
   applyTypography();

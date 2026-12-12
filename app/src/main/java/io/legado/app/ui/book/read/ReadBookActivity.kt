@@ -15,10 +15,12 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import androidx.activity.addCallback
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.get
 import androidx.core.view.isVisible
 import androidx.core.view.size
@@ -204,6 +206,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                     skipToSearch(currentResult)
                     showActionMenu()
                 }
+                updateBackPressedCallback()
             }
         }
     private val bookInfoActivity =
@@ -273,6 +276,50 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
     private var justInitData: Boolean = false
     private var syncDialog: AlertDialog? = null
+    private val backPressedCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (isShowingSearchResult) {
+                exitSearchMenu()
+                restoreLastBookProcess()
+                updateBackPressedCallback()
+                return
+            }
+            //拦截返回供恢复阅读进度
+            if (ReadBook.lastBookProgress != null && confirmRestoreProcess != false) {
+                restoreLastBookProcess()
+                updateBackPressedCallback()
+                return
+            }
+            if (BaseReadAloudService.isPlay()) {
+                ReadAloud.pause(this@ReadBookActivity)
+                toastOnUi(R.string.read_aloud_pause)
+                updateBackPressedCallback()
+                return
+            }
+            if (isAutoPage) {
+                autoPageStop()
+                updateBackPressedCallback()
+                return
+            }
+            if (getPrefBoolean("disableReturnKey") && !menuLayoutIsVisible) {
+                return
+            }
+            finish()
+        }
+    }
+
+    private fun shouldInterceptBack(): Boolean {
+        return isShowingSearchResult
+            || (ReadBook.lastBookProgress != null && confirmRestoreProcess != false)
+            || BaseReadAloudService.isPlay()
+            || isAutoPage
+            || (getPrefBoolean("disableReturnKey") && !menuLayoutIsVisible)
+            || !ReadBook.inBookshelf
+    }
+
+    private fun updateBackPressedCallback() {
+        backPressedCallback.isEnabled = shouldInterceptBack()
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onActivityCreated(savedInstanceState: Bundle?) {
@@ -286,31 +333,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         initJumpBackPill()
         upScreenTimeOut()
         ReadBook.register(this)
-        onBackPressedDispatcher.addCallback(this) {
-            if (isShowingSearchResult) {
-                exitSearchMenu()
-                restoreLastBookProcess()
-                return@addCallback
-            }
-            //拦截返回供恢复阅读进度
-            if (ReadBook.lastBookProgress != null && confirmRestoreProcess != false) {
-                restoreLastBookProcess()
-                return@addCallback
-            }
-            if (BaseReadAloudService.isPlay()) {
-                ReadAloud.pause(this@ReadBookActivity)
-                toastOnUi(R.string.read_aloud_pause)
-                return@addCallback
-            }
-            if (isAutoPage) {
-                autoPageStop()
-                return@addCallback
-            }
-            if (getPrefBoolean("disableReturnKey") && !menuLayoutIsVisible) {
-                return@addCallback
-            }
-            finish()
-        }
+        ReadBook.inBookshelf = intent.getBooleanExtra("inBookshelf", true)
+        onBackPressedDispatcher.addCallback(this, backPressedCallback)
+        updateBackPressedCallback()
     }
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
@@ -324,18 +349,25 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
         val readerBg = ReadBookConfig.bgMeanColor.takeIf { it != 0 } ?: backgroundColor
         window.setBackgroundDrawable(ColorDrawable(readerBg))
-        viewModel.initData(intent)
+        viewModel.initData(intent) {
+            updateBackPressedCallback()
+        }
         justInitData = true
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        ReadBook.inBookshelf = intent.getBooleanExtra("inBookshelf", true)
         val targetBookUrl = intent.getStringExtra("bookUrl")
         if (!targetBookUrl.isNullOrEmpty() && ReadBook.book?.bookUrl != targetBookUrl) {
             jumpBackStack.clear()
             hideJumpBackPill(immediate = true)
         }
-        viewModel.initData(intent)
+        updateBackPressedCallback()
+        viewModel.initData(intent) {
+            updateBackPressedCallback()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -343,6 +375,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         upSystemUiVisibility()
         if (hasFocus) {
             binding.readMenu.upBrightnessState()
+            updateBackPressedCallback()
         } else if (!menuLayoutIsVisible) {
             ReadBook.cancelPreDownloadTask()
         }
@@ -367,7 +400,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         if (bookChanged) {
             bookChanged = false
             ReadBook.callBack = this
-            viewModel.initData(intent)
+            viewModel.initData(intent) {
+                updateBackPressedCallback()
+            }
             justInitData = true
         } else {
             //web端阅读时，app处于阅读界面，本地记录会覆盖web保存的进度，在此处恢复
@@ -388,6 +423,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 ReadBook.syncProgress({ progress -> sureNewProgress(progress) })
             }
         }
+        updateBackPressedCallback()
     }
 
     override fun onPause() {
@@ -406,7 +442,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
         }
         if (!BuildConfig.DEBUG) {
-            Backup.autoBack(this)
+            Backup.autoBack(applicationContext)
         }
         justInitData = false
         networkChangedListener.unRegister()
@@ -1010,6 +1046,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         handler.post {
             upMenu()
             binding.readMenu.upBookView()
+            updateBackPressedCallback()
         }
     }
 
@@ -1027,6 +1064,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             ReadBook.readAloud()
         }
         loadStates = true
+        updateBackPressedCallback()
     }
 
     /**
@@ -1165,6 +1203,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             binding.readMenu.setAutoPage(true)
             screenTimeOut = -1L
             screenOffTimerStart()
+            updateBackPressedCallback()
         }
     }
 
@@ -1174,6 +1213,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             binding.readMenu.setAutoPage(false)
             dismissDialogFragment<AutoReadDialog>()
             upScreenTimeOut()
+            updateBackPressedCallback()
         }
     }
 
@@ -1268,6 +1308,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             binding.searchMenu.invisible()
             ReadBook.clearSearchResult()
             binding.readView.cancelSelect(true)
+            updateBackPressedCallback()
         }
     }
 
@@ -1276,6 +1317,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         if (confirmRestoreProcess == true) {
             clearJumpBackState()
             ReadBook.restoreLastBookProgress()
+            updateBackPressedCallback()
         } else if (confirmRestoreProcess == null) {
             alert(R.string.draw) {
                 setMessage(R.string.restore_last_book_process)
@@ -1283,16 +1325,19 @@ class ReadBookActivity : BaseReadBookActivity(),
                     confirmRestoreProcess = true
                     clearJumpBackState()
                     ReadBook.restoreLastBookProgress() //恢复启动全文搜索前的进度
+                    updateBackPressedCallback()
                 }
                 noButton {
                     ReadBook.lastBookProgress = null
                     confirmRestoreProcess = false
                     clearJumpBackState()
+                    updateBackPressedCallback()
                 }
                 onCancelled {
                     ReadBook.lastBookProgress = null
                     confirmRestoreProcess = false
                     clearJumpBackState()
+                    updateBackPressedCallback()
                 }
             }
         }
@@ -1525,6 +1570,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     override fun skipToChapter(index: Int) {
         recordJumpOrigin(index)
         ReadBook.saveCurrentBookProgress() //退出章节跳转恢复此时进度
+        updateBackPressedCallback()
         viewModel.openChapter(index)
     }
 
@@ -1539,6 +1585,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         if (!isShowingSearchResult && hasValidJumpBack()) {
             showJumpBackPill(forMenu = true, autoHide = false)
         }
+        updateBackPressedCallback()
     }
 
     override fun onMenuHide() {
@@ -1546,6 +1593,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         if (binding.llJumpBack.isVisible && hideJumpBackJob == null) {
             hideJumpBackPill(immediate = AppConfig.isEInkMode)
         }
+        updateBackPressedCallback()
     }
 
     private fun initJumpBackPill() {
@@ -1559,16 +1607,30 @@ class ReadBookActivity : BaseReadBookActivity(),
             jumpBackStack.clear()
             ReadBook.lastBookProgress = null
             hideJumpBackPill(immediate = AppConfig.isEInkMode)
+            updateBackPressedCallback()
         }
-        UiStyleHelper.applyPressFeedback(binding.llJumpBack, 0.96f)
+        UiStyleHelper.applyPressFeedback(binding.tvJumpBackLabel, 0.96f)
+        UiStyleHelper.applyPressFeedback(binding.tvJumpBackClose, 0.92f)
     }
 
     private fun styleJumpBackPill() {
         val surface = UiStyleHelper.cardSurfaceColor(backgroundColor)
         binding.llJumpBack.background = UiStyleHelper.createRoundedCardDrawable(surface, 18f, withStroke = true)
+        binding.llJumpBack.elevation = if (AppConfig.isEInkMode) 0f else 6f.dpToPx()
         binding.tvJumpBackLabel.setTextColor(accentColor)
         binding.vJumpBackDivider.setBackgroundColor(UiStyleHelper.hairlineColor(surface))
         binding.tvJumpBackClose.setTextColor(secondaryTextColor)
+    }
+
+    private fun getJumpBackBottomInset(): Int {
+        if (ReadBookConfig.hideNavigationBar && !menuLayoutIsVisible) {
+            return 0
+        }
+        val insetBottom = ViewCompat.getRootWindowInsets(binding.root)
+            ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom
+            ?: 0
+        val cachedHeight = binding.navigationBar.layoutParams?.height?.takeIf { it > 0 } ?: 0
+        return maxOf(insetBottom, binding.navigationBar.height, cachedHeight)
     }
 
     private fun hasValidJumpBack(): Boolean {
@@ -1629,7 +1691,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         } else {
             lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             lp.topMargin = 0
-            lp.bottomMargin = 46.dpToPx() + binding.navigationBar.height
+            lp.bottomMargin = 46.dpToPx() + getJumpBackBottomInset()
         }
         binding.llJumpBack.layoutParams = lp
 
@@ -1697,6 +1759,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         val point = jumpBackStack.removeLast()
         if (jumpBackStack.isEmpty()) {
             ReadBook.lastBookProgress = null
+            updateBackPressedCallback()
         }
         viewModel.openChapter(point.chapterIndex, point.chapterPos)
         if (jumpBackStack.isEmpty()) {
@@ -1779,7 +1842,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 AppWebDav.uploadBookProgress(it)
                 ensureActive()
                 it.update()
-                Backup.autoBack(this@ReadBookActivity)
+                Backup.autoBack(applicationContext)
             }
         }
     }
@@ -1811,6 +1874,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                     ReadBook.book?.removeType(BookType.notShelf)
                     ReadBook.book?.save()
                     ReadBook.inBookshelf = true
+                    updateBackPressedCallback()
                     setResult(RESULT_OK)
                 }
                 noButton { viewModel.removeFromBookshelf { super.finish() } }
@@ -1820,6 +1884,12 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
+        nextPageDebounce.cancel()
+        prevPageDebounce.cancel()
+        upSeekBarThrottle.cancel()
+        backupJob?.cancel()
+        hideJumpBackJob?.cancel()
         tts?.clearTts()
         textActionMenu.dismiss()
         popupAction.dismiss()
@@ -1829,7 +1899,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             viewModel.removeFromBookshelf(null)
         }
         if (!BuildConfig.DEBUG) {
-            Backup.autoBack(this)
+            Backup.autoBack(applicationContext)
         }
     }
 
@@ -1861,6 +1931,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
         }
         observeEvent<Int>(EventBus.ALOUD_STATE) {
+            updateBackPressedCallback()
             if (it == Status.STOP || it == Status.PAUSE) {
                 ReadBook.curTextChapter?.let { textChapter ->
                     val page = textChapter.getPageByReadPos(ReadBook.durChapterPos)
@@ -1872,7 +1943,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
         }
         observeEventSticky<Int>(EventBus.TTS_PROGRESS) { chapterStart ->
-            lifecycleScope.launch(IO) {
+            lifecycleScope.launch(Main) {
                 if (BaseReadAloudService.isPlay()) {
                     ReadBook.curTextChapter?.let { textChapter ->
                         ReadBook.durChapterPos = chapterStart

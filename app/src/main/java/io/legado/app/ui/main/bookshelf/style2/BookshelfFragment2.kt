@@ -2,6 +2,7 @@ package io.legado.app.ui.main.bookshelf.style2
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.view.Menu
 import android.view.View
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.isGone
@@ -78,6 +79,11 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
         initRecyclerView()
         initBookGroupData()
         initBooksData()
+    }
+
+    override fun onCompatCreateOptionsMenu(menu: Menu) {
+        super.onCompatCreateOptionsMenu(menu)
+        menu.findItem(R.id.menu_progress_filter)?.isVisible = false
     }
 
     private fun initRecyclerView() {
@@ -169,6 +175,10 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
 
                     4 -> list.sortedByDescending {
                         max(it.latestChapterTime, it.durChapterTime)
+                    }
+
+                    5 -> list.sortedWith { o1, o2 ->
+                        o1.author.cnCompare(o2.author)
                     }
 
                     else -> list.sortedByDescending {

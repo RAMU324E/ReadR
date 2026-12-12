@@ -326,6 +326,11 @@ class CoverImageView @JvmOverloads constructor(
         }
     }
 
+    private fun newDefaultDrawable(): Drawable {
+        return BookCover.defaultDrawable.constantState?.newDrawable(resources)
+            ?: BookCover.defaultDrawable
+    }
+
     fun load(
         path: String? = null,
         name: String? = null,
@@ -354,7 +359,7 @@ class CoverImageView @JvmOverloads constructor(
             lastLoadedPath = null
             defaultCover = true
             com.bumptech.glide.Glide.with(context).clear(this)
-            setImageDrawable(if (BookCover.drawBookName && !cleanName.isNullOrBlank()) null else BookCover.defaultDrawable)
+            setImageDrawable(if (BookCover.drawBookName && !cleanName.isNullOrBlank()) null else newDefaultDrawable())
             invalidate()
             onLoadFinish?.invoke()
             return
@@ -376,9 +381,10 @@ class CoverImageView @JvmOverloads constructor(
         } else {
             ImageLoader.load(context, path)//Glide自动识别http://,content://和file://
         }
+        val defaultDrawable = newDefaultDrawable()
         builder = builder.apply(options)
-            .placeholder(BookCover.defaultDrawable)
-            .error(BookCover.defaultDrawable)
+            .placeholder(defaultDrawable)
+            .error(defaultDrawable)
             .dontAnimate()
             .listener(glideListener)
         if (onLoadFinish != null) {

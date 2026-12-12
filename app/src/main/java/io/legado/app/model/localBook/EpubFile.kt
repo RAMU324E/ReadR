@@ -38,6 +38,7 @@ class EpubFile(var book: Book) {
         @Synchronized
         private fun getEFile(book: Book): EpubFile {
             if (eFile == null || eFile?.book?.bookUrl != book.bookUrl) {
+                eFile?.close()
                 eFile = EpubFile(book)
                 //对于Epub文件默认不启用替换
                 //io.legado.app.data.entities.Book getUseReplaceRule
@@ -70,17 +71,40 @@ class EpubFile(var book: Book) {
             return getEFile(book).upBookInfo()
         }
 
+        @Synchronized
         fun clear() {
+            eFile?.close()
             eFile = null
         }
     }
 
-    private var mCharset: Charset = Charset.defaultCharset()
+    private var mCharset: Charset = Charsets.UTF_8
+
+    private fun resourceCharset(res: Resource): Charset {
+        val encoding = res.inputEncoding
+        if (encoding.isNullOrBlank()) return mCharset
+        return runCatching { Charset.forName(encoding) }.getOrDefault(Charsets.UTF_8)
+    }
+
+    fun close() {
+        val zip = androidZipFile
+        androidZipFile = null
+        val pfd = fileDescriptor
+        fileDescriptor = null
+        if (zip != null) {
+            runCatching { zip.close() }
+        } else {
+            runCatching { pfd?.close() }
+        }
+        epubBook = null
+        epubBookContents = null
+    }
 
     /**
      *持有引用，避免被回收
      */
     private var fileDescriptor: ParcelFileDescriptor? = null
+    private var androidZipFile: AndroidZipFile? = null
     private var epubBook: EpubBook? = null
         get() {
             if (field == null || fileDescriptor == null) {
@@ -107,13 +131,30 @@ class EpubFile(var book: Book) {
         return kotlin.runCatching {
             //ContentScheme拷贝到私有文件夹采用懒加载防止OOM
             //val zipFile = BookHelp.getEpubFile(book)
-            BookHelp.getBookPFD(book)?.let {
-                fileDescriptor = it
-                val zipFile = AndroidZipFile(it, book.originName)
-                EpubReader().readEpubLazy(zipFile, "utf-8")
+            BookHelp.getBookPFD(book)?.let { pfd ->
+                var zipFile: AndroidZipFile? = null
+                try {
+                    zipFile = AndroidZipFile(pfd, book.originName)
+                    val parsed = EpubReader().readEpubLazy(zipFile, "utf-8")
+                    val prevZip = androidZipFile
+                    val prevPfd = fileDescriptor
+                    androidZipFile = zipFile
+                    fileDescriptor = pfd
+                    if (prevZip != null) {
+                        runCatching { prevZip.close() }
+                    } else if (prevPfd != null) {
+                        runCatching { prevPfd.close() }
+                    }
+                    parsed
+                } catch (t: Throwable) {
+                    if (zipFile != null) {
+                        runCatching { zipFile.close() }
+                    } else {
+                        runCatching { pfd.close() }
+                    }
+                    throw t
+                }
             }
-
-
         }.onFailure {
             AppLog.put("读取Epub文件失败\n${it.localizedMessage}", it)
             it.printOnDebug()
@@ -169,7 +210,7 @@ class EpubFile(var book: Book) {
         }
         //title标签中的内容不需要显示在正文中，去除
         elements.select("title").remove()
-        elements.select("[style*=display:none]").remove()
+        elements.select("[style~=(?i)(?:^|;)\\s*display\\s*:\\s*none\\s*(?:;|\$)]").remove()
         elements.select("img[src=\"cover.jpeg\"]").forEachIndexed { i, it ->
             if (i > 0) it.remove()
         }
@@ -207,7 +248,7 @@ class EpubFile(var book: Book) {
         splitEnd: Int? = null,
     ): Element {
         // Jsoup可能会修复不规范的xhtml文件 解析处理后再获取
-        var bodyElement = Jsoup.parse(String(res.data, mCharset)).body()
+        var bodyElement = Jsoup.parse(String(res.data, resourceCharset(res))).body()
         bodyElement.select("script, style").remove()
 
         /**
@@ -255,9 +296,15 @@ class EpubFile(var book: Book) {
         return bodyElement
     }
 
+    private fun materializeImageStream(res: Resource?): InputStream? {
+        return res?.inputStream?.use { ByteArrayInputStream(it.readBytes()) }
+    }
+
     private fun getImage(href: String): InputStream? {
         if (href == "cover.jpeg") {
-            return (epubBook?.coverImage ?: epubBook?.let { findFallbackCoverResource(it) })?.inputStream
+            return materializeImageStream(
+                epubBook?.coverImage ?: epubBook?.let { findFallbackCoverResource(it) }
+            )
         }
         if (href.startsWith("data:image/", ignoreCase = true)) {
             val bytes = EpubDomHelper.decodeDataImageUri(href)
@@ -266,18 +313,18 @@ class EpubFile(var book: Book) {
         val resources = epubBook?.resources ?: return null
         val decoded = EpubDomHelper.decodeUriPath(href)
         val trimmed = decoded.trimStart('/')
-        resources.getByHref(decoded)?.let { return it.inputStream }
+        resources.getByHref(decoded)?.let { return materializeImageStream(it) }
         if (trimmed != decoded) {
-            resources.getByHref(trimmed)?.let { return it.inputStream }
+            resources.getByHref(trimmed)?.let { return materializeImageStream(it) }
         }
         if (href != decoded) {
-            resources.getByHref(href)?.let { return it.inputStream }
+            resources.getByHref(href)?.let { return materializeImageStream(it) }
         }
         val match = resources.all.firstOrNull { res ->
             val resHref = EpubDomHelper.decodeUriPath(res.href).trimStart('/')
             resHref.equals(trimmed, ignoreCase = true)
         }
-        return match?.inputStream
+        return materializeImageStream(match)
     }
 
     private fun findFallbackCoverResource(eBook: EpubBook): Resource? {
@@ -287,7 +334,7 @@ class EpubFile(var book: Book) {
             .take(2)
         for ((idx, res) in spineHtmls.withIndex()) {
             val body = runCatching {
-                Jsoup.parse(String(res.data, mCharset)).body()
+                Jsoup.parse(String(res.data, resourceCharset(res))).body()
             }.getOrNull() ?: continue
             if (idx > 0 && !EpubDomHelper.isCoverPage(res.href, body)) continue
             val imgEl = body.selectFirst("img[src], image[xlink|href], image[href]") ?: continue
@@ -340,7 +387,10 @@ class EpubFile(var book: Book) {
 
     private fun upBookInfo() {
         if (epubBook == null) {
-            eFile = null
+            close()
+            if (eFile === this) {
+                eFile = null
+            }
             book.intro = "书籍导入异常"
         } else {
             upBookCover()
@@ -381,7 +431,7 @@ class EpubFile(var book: Book) {
                     if (TextUtils.isEmpty(title)) {
                         try {
                             val doc =
-                                Jsoup.parse(String(resource.data, mCharset))
+                                Jsoup.parse(String(resource.data, resourceCharset(resource)))
                             val elements = doc.getElementsByTag("title")
                             if (elements.isNotEmpty()) {
                                 title = elements[0].text()
@@ -492,7 +542,7 @@ class EpubFile(var book: Book) {
                 continue
             }
             val body = kotlin.runCatching {
-                Jsoup.parse(String(res.data, mCharset)).body().apply {
+                Jsoup.parse(String(res.data, resourceCharset(res))).body().apply {
                     select("script, style").remove()
                 }
             }.getOrNull()
@@ -547,7 +597,7 @@ class EpubFile(var book: Book) {
         durIndex = 0
         while (i < contents.size) {
             val content = contents[i]
-            if (!content.mediaType.toString().contains("htm")) {
+            if (!content.mediaType.toString().contains("htm", ignoreCase = true)) {
                 i++
                 continue
             }
@@ -561,7 +611,7 @@ class EpubFile(var book: Book) {
             var title = EpubDomHelper.cleanTocTitle(content.title)
             if (TextUtils.isEmpty(title)) {
                 val elements = Jsoup.parse(
-                    String(epubBook!!.resources.getByHref(content.href).data, mCharset)
+                    String(content.data, resourceCharset(content))
                 ).getElementsByTag("title")
                 title =
                     if (elements.isNotEmpty() && elements[0].text().isNotBlank())
@@ -639,7 +689,7 @@ class EpubFile(var book: Book) {
 
 
     protected fun finalize() {
-        fileDescriptor?.close()
+        close()
     }
 
 }

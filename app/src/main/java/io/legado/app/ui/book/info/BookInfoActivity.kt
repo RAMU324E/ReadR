@@ -141,8 +141,12 @@ class BookInfoActivity :
             return@registerForActivityResult
         }
         book?.let { book ->
-            viewModel.bookSource = appDb.bookSourceDao.getBookSource(book.origin)
-            viewModel.refreshBook(book)
+            lifecycleScope.launch {
+                viewModel.bookSource = withContext(IO) {
+                    appDb.bookSourceDao.getBookSource(book.origin)
+                }
+                viewModel.refreshBook(book)
+            }
         }
     }
     private var chapterChanged = false
@@ -176,7 +180,14 @@ class BookInfoActivity :
         }
         binding.flAction.applyNavigationBarPadding()
         binding.tvShelf.setTextColor(getPrimaryTextColor(ColorUtils.isColorLight(bottomBackground)))
-        if (!AppConfig.isEInkMode) {
+        if (AppConfig.isEInkMode) {
+            binding.tvShelf.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 23f.dpToPx()
+                setColor(android.graphics.Color.WHITE)
+                setStroke(1.dpToPx(), android.graphics.Color.BLACK)
+            }
+        } else {
             binding.tvShelf.background =
                 io.legado.app.lib.theme.UiStyleHelper.createRoundedCardDrawable(
                     io.legado.app.lib.theme.UiStyleHelper.tonalSurfaceColor(bottomBackground),
@@ -361,6 +372,7 @@ class BookInfoActivity :
         tvName.text = book.name
         tvAuthor.text = getString(R.string.author_show, book.getRealAuthor())
         tvOrigin.text = getString(R.string.origin_show, book.originName)
+        tvChangeSource.gone(book.isLocal)
         tvLasted.text = getString(R.string.lasted_show, book.latestChapterTitle)
         tvIntro.text = book.getDisplayIntro()
         llToc?.visible(!book.isWebFile)
@@ -392,6 +404,7 @@ class BookInfoActivity :
 
     private fun showCover(book: Book) {
         binding.ivCover.load(book.getDisplayCover(), book.name, book.author, false, book.origin) {
+            if (isDestroyed || isFinishing) return@load
             if (!AppConfig.isEInkMode) {
                 BookCover.loadBlur(this, book.getDisplayCover(), false, book.origin)
                     .into(binding.bgBook)
@@ -487,12 +500,17 @@ class BookInfoActivity :
         tvOrigin.setOnClickListener {
             viewModel.getBook()?.let { book ->
                 if (book.isLocal) return@let
-                if (!appDb.bookSourceDao.has(book.origin)) {
-                    toastOnUi(R.string.error_no_source)
-                    return@let
-                }
-                editSourceResult.launch {
-                    putExtra("sourceUrl", book.origin)
+                lifecycleScope.launch {
+                    val hasSource = withContext(IO) {
+                        appDb.bookSourceDao.has(book.origin)
+                    }
+                    if (!hasSource) {
+                        toastOnUi(R.string.error_no_source)
+                        return@launch
+                    }
+                    editSourceResult.launch {
+                        putExtra("sourceUrl", book.origin)
+                    }
                 }
             }
         }
@@ -529,6 +547,9 @@ class BookInfoActivity :
             viewModel.getBook(false)?.let { book ->
                 startActivity<SearchActivity> {
                     putExtra("key", book.author)
+                    if (book.isLocal) {
+                        putExtra("bookshelfOnly", true)
+                    }
                 }
             }
         }
@@ -536,6 +557,9 @@ class BookInfoActivity :
             viewModel.getBook(false)?.let { book ->
                 startActivity<SearchActivity> {
                     putExtra("key", book.name)
+                    if (book.isLocal) {
+                        putExtra("bookshelfOnly", true)
+                    }
                 }
             }
         }

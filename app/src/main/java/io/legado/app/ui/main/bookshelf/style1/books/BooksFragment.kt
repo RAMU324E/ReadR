@@ -187,7 +187,7 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
                 val list = when (progressFilter) {
                     FILTER_READING -> rawList.filter { book ->
                         val started = book.durChapterIndex > 0 || book.durChapterPos > 0
-                        val finished = book.totalChapterNum > 0 && book.durChapterIndex >= book.totalChapterNum - 1
+                        val finished = started && book.totalChapterNum > 0 && book.durChapterIndex >= book.totalChapterNum - 1
                         started && !finished
                     }
 
@@ -196,13 +196,14 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
                     }
 
                     FILTER_FINISHED -> rawList.filter { book ->
-                        book.totalChapterNum > 0 && book.durChapterIndex >= book.totalChapterNum - 1
+                        val started = book.durChapterIndex > 0 || book.durChapterPos > 0
+                        started && book.totalChapterNum > 0 && book.durChapterIndex >= book.totalChapterNum - 1
                     }
 
                     else -> rawList
                 }
                 //排序
-                when (bookSort) {
+                val sorted = when (bookSort) {
                     1 -> list.sortedByDescending { it.latestChapterTime }
                     2 -> list.sortedWith { o1, o2 ->
                         o1.name.cnCompare(o2.name)
@@ -221,14 +222,24 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books),
 
                     else -> list.sortedByDescending { it.durChapterTime }
                 }
+                Pair(rawList.isNotEmpty(), sorted)
             }.flowWithLifecycleAndDatabaseChangeFirst(
                 viewLifecycleOwner.lifecycle,
                 Lifecycle.State.RESUMED,
                 AppDatabase.BOOK_TABLE_NAME
             ).catch {
                 AppLog.put("书架更新出错", it)
-            }.conflate().flowOn(Dispatchers.Default).collect { list ->
+            }.conflate().flowOn(Dispatchers.Default).collect { (hasRawBooks, list) ->
                 binding.tvEmptyMsg.isGone = list.isNotEmpty()
+                if (list.isEmpty()) {
+                    binding.tvEmptyMsg.setText(
+                        if (hasRawBooks && progressFilter != FILTER_ALL) {
+                            R.string.bookshelf_filter_empty
+                        } else {
+                            R.string.bookshelf_empty
+                        }
+                    )
+                }
                 binding.refreshLayout.isEnabled = enableRefresh && list.isNotEmpty()
                 booksAdapter.setItems(list)
                 delay(100)

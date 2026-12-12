@@ -154,6 +154,7 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
         UiStyleHelper.performLightHaptic(binding.titleBar)
         val bar = binding.llProgressFilter
         if (bar.isVisible) {
+            bar.animate().cancel()
             bar.visibility = View.GONE
             if (progressFilter != BooksFragment.FILTER_ALL) {
                 progressFilter = BooksFragment.FILTER_ALL
@@ -161,9 +162,14 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
                 fragmentMap.values.forEach { it.upProgressFilter(progressFilter) }
             }
         } else {
-            bar.alpha = 0f
+            bar.animate().cancel()
             bar.visibility = View.VISIBLE
-            bar.animate().alpha(1f).setDuration(150L).start()
+            if (AppConfig.isEInkMode) {
+                bar.alpha = 1f
+            } else {
+                bar.alpha = 0f
+                bar.animate().alpha(1f).setDuration(150L).start()
+            }
         }
     }
 

@@ -9,6 +9,7 @@ import io.legado.app.api.controller.ReplaceRuleController
 import io.legado.app.api.controller.RssSourceController
 import io.legado.app.api.controller.TtsController
 import io.legado.app.api.controller.WebAudioData
+import io.legado.app.api.controller.WebImageData
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.service.WebService
 import io.legado.app.utils.GSON
@@ -20,6 +21,7 @@ import okio.Pipe
 import okio.buffer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.net.URI
 
 class HttpServer(port: Int) : NanoHTTPD(port) {
     private val assetsWeb = AssetsWeb("web")
@@ -36,18 +38,45 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
             "${session.method.name} - $uri - ${session.queryParameterString} - Start($startAt)"
         }
 
+        val origin = session.headers["origin"]
+        val host = session.headers["host"]
+        val originAllowed = isAllowedOrigin(origin, host)
+
         try {
             when (session.method) {
                 Method.OPTIONS -> {
+                    if (!origin.isNullOrBlank() && !originAllowed) {
+                        return jsonErrorResponse(Response.Status.FORBIDDEN, "跨站请求被拒绝")
+                    }
                     val response = newFixedLengthResponse("")
-                    response.addHeader("Access-Control-Allow-Methods", "POST")
+                    response.addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
                     response.addHeader("Access-Control-Allow-Headers", "content-type")
-                    response.addHeader("Access-Control-Allow-Origin", session.headers["origin"])
-                    //response.addHeader("Access-Control-Max-Age", "3600");
+                    if (originAllowed && origin != null) {
+                        response.addHeader("Access-Control-Allow-Origin", origin)
+                        response.addHeader("Vary", "Origin")
+                    }
                     return response
                 }
 
                 Method.POST -> {
+                    if (!origin.isNullOrBlank() && !originAllowed) {
+                        return jsonErrorResponse(
+                            Response.Status.FORBIDDEN,
+                            "跨站请求被拒绝",
+                            closeConnection = true
+                        )
+                    }
+                    val maxBodyBytes = if (uri == "/addLocalBook") MAX_UPLOAD_BODY_BYTES else MAX_JSON_BODY_BYTES
+                    val contentLength = session.headers["content-length"]?.trim()?.toLongOrNull()
+                    if (contentLength != null && contentLength > maxBodyBytes) {
+                        val limitMb = maxBodyBytes / (1024 * 1024)
+                        return jsonErrorResponse(
+                            Response.Status.PAYLOAD_TOO_LARGE,
+                            "请求体超过限制（最大 ${limitMb}MB）",
+                            closeConnection = true
+                        )
+                    }
+
                     val files = HashMap<String, String>()
                     session.parseBody(files)
                     val postData = files["postData"]
@@ -107,58 +136,75 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                 return assetsWeb.getResponse(uri)
             }
 
-            val response = if (returnData.data is WebAudioData) {
-                val audio = returnData.data as WebAudioData
-                newFixedLengthResponse(
-                    Response.Status.OK,
-                    audio.contentType,
-                    ByteArrayInputStream(audio.bytes),
-                    audio.bytes.size.toLong()
-                ).apply {
-                    addHeader("Cache-Control", "no-store")
-                }
-            } else if (returnData.data is Bitmap) {
-                val isCover = uri == "/cover"
-                val outputStream = ByteArrayOutputStream()
-                val format = if (isCover) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG
-                val quality = if (isCover) 82 else 100
-                val mime = if (isCover) "image/jpeg" else "image/png"
-                (returnData.data as Bitmap).compress(format, quality, outputStream)
-                val byteArray = outputStream.toByteArray()
-                outputStream.close()
-                val inputStream = ByteArrayInputStream(byteArray)
-                newFixedLengthResponse(
-                    Response.Status.OK,
-                    mime,
-                    inputStream,
-                    byteArray.size.toLong()
-                ).apply {
-                    addHeader("Cache-Control", "public, max-age=3600")
-                }
-            } else {
-                val data = returnData.data
-                if (data is List<*> && data.size > 3000) {
-                    val pipe = Pipe(16 * 1024)
-                    Coroutine.async {
-                        pipe.sink.buffer().outputStream().bufferedWriter(Charsets.UTF_8).use {
-                            GSON.toJson(returnData, it)
-                        }
-                    }
-                    newChunkedResponse(
-                        Response.Status.OK,
-                        "application/json; charset=utf-8",
-                        pipe.source.buffer().inputStream()
-                    )
-                } else {
+            val response = when (val data = returnData.data) {
+                is WebAudioData -> {
                     newFixedLengthResponse(
                         Response.Status.OK,
-                        "application/json; charset=utf-8",
-                        GSON.toJson(returnData)
-                    )
+                        data.contentType,
+                        ByteArrayInputStream(data.bytes),
+                        data.bytes.size.toLong()
+                    ).apply {
+                        addHeader("Cache-Control", "no-store")
+                    }
+                }
+
+                is WebImageData -> {
+                    newFixedLengthResponse(
+                        Response.Status.OK,
+                        data.contentType,
+                        ByteArrayInputStream(data.bytes),
+                        data.bytes.size.toLong()
+                    ).apply {
+                        addHeader("Cache-Control", "public, max-age=3600")
+                    }
+                }
+
+                is Bitmap -> {
+                    val isCover = uri == "/cover"
+                    val format = if (isCover) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG
+                    val quality = if (isCover) 82 else 100
+                    val mime = if (isCover) "image/jpeg" else "image/png"
+                    val byteArray = ByteArrayOutputStream().use { outputStream ->
+                        data.compress(format, quality, outputStream)
+                        outputStream.toByteArray()
+                    }
+                    newFixedLengthResponse(
+                        Response.Status.OK,
+                        mime,
+                        ByteArrayInputStream(byteArray),
+                        byteArray.size.toLong()
+                    ).apply {
+                        addHeader("Cache-Control", "public, max-age=3600")
+                    }
+                }
+
+                else -> {
+                    if (data is List<*> && data.size > 3000) {
+                        val pipe = Pipe(16 * 1024)
+                        Coroutine.async {
+                            pipe.sink.buffer().outputStream().bufferedWriter(Charsets.UTF_8).use {
+                                GSON.toJson(returnData, it)
+                            }
+                        }
+                        newChunkedResponse(
+                            Response.Status.OK,
+                            "application/json; charset=utf-8",
+                            pipe.source.buffer().inputStream()
+                        )
+                    } else {
+                        newFixedLengthResponse(
+                            Response.Status.OK,
+                            "application/json; charset=utf-8",
+                            GSON.toJson(returnData)
+                        )
+                    }
                 }
             }
             response.addHeader("Access-Control-Allow-Methods", "GET, POST")
-            response.addHeader("Access-Control-Allow-Origin", session.headers["origin"])
+            if (originAllowed && origin != null) {
+                response.addHeader("Access-Control-Allow-Origin", origin)
+                response.addHeader("Vary", "Origin")
+            }
             LogUtils.d(TAG) {
                 "${session.method.name} - $uri - ${session.queryParameterString} - End($startAt)"
             }
@@ -167,13 +213,49 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
             LogUtils.d(TAG) {
                 "${session.method.name} - $uri - ${session.queryParameterString} - Error End($startAt)\n$e\n${e.stackTraceStr}"
             }
-            return newFixedLengthResponse(e.message)
+            val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            return jsonErrorResponse(Response.Status.INTERNAL_ERROR, msg, closeConnection = true)
         }
 
     }
 
+    private fun jsonErrorResponse(
+        status: Response.IStatus,
+        msg: String,
+        closeConnection: Boolean = false
+    ): Response {
+        return newFixedLengthResponse(
+            status,
+            "application/json; charset=utf-8",
+            GSON.toJson(ReturnData().setErrorMsg(msg))
+        ).apply {
+            if (closeConnection) {
+                closeConnection(true)
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "HttpServer"
+        private const val MAX_JSON_BODY_BYTES = 20L * 1024 * 1024
+        private const val MAX_UPLOAD_BODY_BYTES = 250L * 1024 * 1024
+
+        fun isAllowedOrigin(origin: String?, host: String?): Boolean {
+            if (origin.isNullOrBlank()) return false
+            val originUri = runCatching { URI(origin.trim()) }.getOrNull() ?: return false
+            val scheme = originUri.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") return false
+            if (originUri.userInfo != null) return false
+            val originHost = originUri.host?.lowercase()?.trim('[', ']')
+                ?.takeIf { it.isNotEmpty() } ?: return false
+            if (originHost == "localhost" || originHost == "127.0.0.1" || originHost == "::1") {
+                return true
+            }
+            val requestHost = host?.trim()?.takeIf { it.isNotEmpty() }?.let { rawHost ->
+                runCatching { URI("http://$rawHost").host?.lowercase()?.trim('[', ']') }.getOrNull()
+            } ?: return false
+            return originHost == requestHost
+        }
     }
 
 }

@@ -4,6 +4,7 @@ package io.legado.app.lib.theme
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import androidx.annotation.ColorInt
 import androidx.core.content.ContextCompat
@@ -142,7 +143,13 @@ val Context.elevation: Float
 val Context.filletBackground: GradientDrawable
     get() {
         val background = GradientDrawable()
-        background.cornerRadius = 3f.dpToPx()
-        background.setColor(backgroundColor)
+        val bgColor = backgroundColor
+        background.cornerRadius = 18f.dpToPx()
+        background.setColor(bgColor)
+        if (AppConfig.isEInkMode) {
+            background.setStroke(1.dpToPx(), Color.BLACK)
+        } else {
+            background.setStroke(1, UiStyleHelper.hairlineColor(bgColor))
+        }
         return background
     }

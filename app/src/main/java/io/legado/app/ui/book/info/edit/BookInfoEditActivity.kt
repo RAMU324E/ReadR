@@ -4,8 +4,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
+import android.webkit.MimeTypeMap
 import androidx.activity.viewModels
 import androidx.core.view.WindowInsetsCompat
+import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.BookType
@@ -23,11 +26,14 @@ import io.legado.app.utils.FileUtils
 import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.externalFiles
 import io.legado.app.utils.inputStream
-import io.legado.app.utils.readUri
+import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import splitties.views.bottomPadding
 import java.io.FileOutputStream
@@ -148,19 +154,36 @@ class BookInfoEditActivity :
     }
 
     private fun coverChangeTo(uri: Uri) {
-        readUri(uri) { fileDoc, inputStream ->
-            runCatching {
-                inputStream.use {
-                    var file = this.externalFiles
-                    val suffix = fileDoc.name.substringAfterLast(".")
-                    val fileName = uri.inputStream(this).getOrThrow().use {
-                        MD5Utils.md5Encode(it) + ".$suffix"
+        val ctx = applicationContext
+        lifecycleScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = uri.inputStream(ctx).getOrThrow().use { it.readBytes() }
+                    if (bytes.isEmpty()) throw IllegalStateException("所选图片为空")
+                    val mime = if (uri.isContentScheme()) ctx.contentResolver.getType(uri) else null
+                    val extFromMime = mime?.let {
+                        MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
                     }
-                    file = FileUtils.createFileIfNotExist(file, "covers", fileName)
+                    val docName = if (uri.isContentScheme()) {
+                        DocumentFile.fromSingleUri(ctx, uri)?.name
+                    } else {
+                        uri.lastPathSegment
+                    }
+                    val ext = extFromMime?.takeIf { it.isNotBlank() }
+                        ?: docName?.substringAfterLast('.', "")
+                            ?.takeIf { it.length in 2..5 && it.all(Char::isLetterOrDigit) }
+                        ?: "jpg"
+                    val fileName = MD5Utils.md5Encode(bytes.inputStream()) + "." + ext.lowercase()
+                    val file = FileUtils.createFileIfNotExist(ctx.externalFiles, "covers", fileName)
                     FileOutputStream(file).use { outputStream ->
-                        inputStream.copyTo(outputStream)
+                        outputStream.write(bytes)
                     }
-                    coverChangeTo(file.absolutePath)
+                    file.absolutePath
+                }
+            }
+            savedPath.onSuccess { path ->
+                if (!isDestroyed && !isFinishing) {
+                    coverChangeTo(path)
                 }
             }.onFailure {
                 appCtx.toastOnUi(it.localizedMessage)

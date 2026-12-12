@@ -187,7 +187,8 @@ object BookCover {
         sourceOrigin: String? = null,
     ): RequestBuilder<Drawable> {
         val loadBlur = ImageLoader.load(context, defaultDrawable)
-            .transform(BlurTransformation(25), CenterCrop())
+            .override(120, 168)
+            .transform(CenterCrop(), BlurTransformation(12))
         if (AppConfig.useDefaultCover) {
             return loadBlur
         }
@@ -197,7 +198,8 @@ object BookCover {
         }
         return ImageLoader.load(context, path)
             .apply(options)
-            .transform(BlurTransformation(25), CenterCrop())
+            .override(120, 168)
+            .transform(CenterCrop(), BlurTransformation(12))
             .transition(DrawableTransitionOptions.withCrossFade(1500))
             .thumbnail(loadBlur)
     }

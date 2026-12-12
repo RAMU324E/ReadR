@@ -37,26 +37,41 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
 
     fun upBookTocRule(book: Book, complete: (Throwable?) -> Unit) {
         execute {
+            val oldBook = appDb.bookDao.getBook(book.bookUrl)
             val oldChapter = appDb.bookChapterDao.getChapter(book.bookUrl, book.durChapterIndex)
-            appDb.bookDao.update(book)
-            LocalBook.getChapterList(book).let { chapters ->
-                if (oldChapter != null) {
-                    val matchedIdx = chapters.indexOfFirst {
-                        !it.isVolume && it.url == oldChapter.url
-                    }.takeIf { it >= 0 } ?: chapters.indexOfFirst {
-                        it.title == oldChapter.title
-                    }
-                    if (matchedIdx >= 0) {
-                        book.durChapterIndex = matchedIdx
-                        book.durChapterTitle = chapters[matchedIdx].title
-                    }
+            val candidateBook = book.copy()
+            val chapters = try {
+                LocalBook.getChapterList(candidateBook)
+            } catch (t: Throwable) {
+                if (oldBook != null) {
+                    book.tocUrl = oldBook.tocUrl
+                    bookData.postValue(oldBook)
                 }
-                appDb.bookChapterDao.delByBook(book.bookUrl)
-                appDb.bookChapterDao.insert(*chapters.toTypedArray())
-                appDb.bookDao.update(book)
-                ReadBook.onChapterListUpdated(book)
-                bookData.postValue(book)
+                throw t
             }
+            if (oldChapter != null) {
+                val matchedIdx = LocalBook.matchOldChapterIndex(candidateBook, oldChapter, chapters)
+                if (matchedIdx >= 0) {
+                    candidateBook.durChapterIndex = matchedIdx
+                    candidateBook.durChapterTitle = chapters[matchedIdx].title
+                }
+            }
+            appDb.runInTransaction {
+                appDb.bookChapterDao.delByBook(candidateBook.bookUrl)
+                appDb.bookChapterDao.insert(*chapters.toTypedArray())
+                appDb.bookDao.update(candidateBook)
+            }
+            book.tocUrl = candidateBook.tocUrl
+            book.charset = candidateBook.charset
+            book.wordCount = candidateBook.wordCount
+            book.intro = candidateBook.intro
+            book.totalChapterNum = candidateBook.totalChapterNum
+            book.latestChapterTitle = candidateBook.latestChapterTitle
+            book.latestChapterTime = candidateBook.latestChapterTime
+            book.durChapterIndex = candidateBook.durChapterIndex
+            book.durChapterTitle = candidateBook.durChapterTitle
+            ReadBook.onChapterListUpdated(candidateBook, resetChapterIndex = true)
+            bookData.postValue(candidateBook)
         }.onSuccess {
             complete.invoke(null)
         }.onError {

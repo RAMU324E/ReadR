@@ -209,7 +209,8 @@ object HttpTtsFormCodec {
         var apiKey = ""
         var extraHeadersJson = ""
         if (rawHeader.isNotEmpty()) {
-            val parsedHeader = runCatching { JsonParser.parseString(rawHeader) }.getOrNull()
+            val shieldedHeader = shieldUnquotedPlaceholders(rawHeader)
+            val parsedHeader = runCatching { JsonParser.parseString(shieldedHeader.text) }.getOrNull()
             if (parsedHeader == null || !parsedHeader.isJsonObject) {
                 return TtsFormState(
                     endpoint = rawUrl,
@@ -222,20 +223,25 @@ object HttpTtsFormCodec {
             val remaining = JsonObject()
             for ((k, v) in hdrObj.entrySet()) {
                 val strVal = if (v.isJsonPrimitive) v.asString else compactGson.toJson(v)
+                val isShieldedExpr = shieldedHeader.tokens.containsKey(strVal)
                 when {
-                    k.equals("Authorization", ignoreCase = true) &&
+                    !isShieldedExpr &&
+                        k.equals("Authorization", ignoreCase = true) &&
                         strVal.startsWith("Bearer ", ignoreCase = true) &&
                         authMode == AuthMode.NONE -> {
                         authMode = AuthMode.BEARER
                         apiKey = strVal.substring(7).trim()
                     }
 
-                    k.equals("api-key", ignoreCase = true) && authMode == AuthMode.NONE -> {
+                    !isShieldedExpr &&
+                        k.equals("api-key", ignoreCase = true) &&
+                        authMode == AuthMode.NONE -> {
                         authMode = AuthMode.API_KEY
                         apiKey = strVal.trim()
                     }
 
-                    k.equals("Content-Type", ignoreCase = true) &&
+                    !isShieldedExpr &&
+                        k.equals("Content-Type", ignoreCase = true) &&
                         strVal.equals("application/json", ignoreCase = true) &&
                         method == HttpMethod.POST &&
                         isLikelyJson(body) -> {
@@ -246,7 +252,7 @@ object HttpTtsFormCodec {
                 }
             }
             if (remaining.size() > 0) {
-                extraHeadersJson = prettyGson.toJson(remaining)
+                extraHeadersJson = unshieldPlaceholders(prettyGson.toJson(remaining), shieldedHeader.tokens)
             }
         }
 
@@ -309,10 +315,13 @@ object HttpTtsFormCodec {
         }
 
         val hdrObj = JsonObject()
+        val hdrTokens = linkedMapOf<String, String>()
         val extraHdrTrim = state.extraHeadersJson.trim()
         if (extraHdrTrim.isNotEmpty()) {
-            val parsed = runCatching { JsonParser.parseString(extraHdrTrim) }.getOrNull()
+            val shieldedHdr = shieldUnquotedPlaceholders(extraHdrTrim)
+            val parsed = runCatching { JsonParser.parseString(shieldedHdr.text) }.getOrNull()
             if (parsed != null && parsed.isJsonObject) {
+                hdrTokens.putAll(shieldedHdr.tokens)
                 for ((k, v) in parsed.asJsonObject.entrySet()) {
                     hdrObj.add(k, v)
                 }
@@ -338,7 +347,11 @@ object HttpTtsFormCodec {
             hdrObj.addProperty("Content-Type", "application/json")
         }
 
-        val compiledHeader = if (hdrObj.size() == 0) null else compactGson.toJson(hdrObj)
+        val compiledHeader = if (hdrObj.size() == 0) {
+            null
+        } else {
+            unshieldPlaceholders(compactGson.toJson(hdrObj), hdrTokens)
+        }
         return compiledUrl to compiledHeader
     }
 
@@ -352,6 +365,23 @@ object HttpTtsFormCodec {
         } else {
             raw
         }
+    }
+
+    /**
+     * Validates that a non-blank string is a valid JSON object (allowing `{{...}}` placeholders).
+     * Returns null when blank or valid, otherwise returns an actionable error message.
+     */
+    fun validateJsonObject(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val shielded = shieldUnquotedPlaceholders(trimmed)
+        val parsed = runCatching { JsonParser.parseString(shielded.text) }.getOrElse { e ->
+            return "JSON 格式错误：${e.localizedMessage ?: "语法无效"}"
+        }
+        if (!parsed.isJsonObject) {
+            return "必须是 JSON 对象（以 { 开头、} 结尾）"
+        }
+        return null
     }
 
     private data class ShieldedJson(
@@ -393,7 +423,7 @@ object HttpTtsFormCodec {
                 continue
             }
             if (ch == '{' && i + 1 < n && input[i + 1] == '{') {
-                val end = input.indexOf("}}", i + 2)
+                val end = findPlaceholderEnd(input, i + 2)
                 if (end != -1) {
                     val expr = input.substring(i, end + 2)
                     val key = "__READR_EXPR_${idx++}__"
@@ -407,6 +437,54 @@ object HttpTtsFormCodec {
             i++
         }
         return ShieldedJson(sb.toString(), tokens)
+    }
+
+    /**
+     * Finds the index of the closing `}}` matching an opening `{{` whose body starts at [startIndex],
+     * tracking nested `{`/`}` brace depth while ignoring quoted string literals.
+     */
+    private fun findPlaceholderEnd(input: String, startIndex: Int): Int {
+        var j = startIndex
+        val n = input.length
+        var braceDepth = 0
+        var quoteChar = '\u0000'
+        var escaped = false
+        while (j < n) {
+            val c = input[j]
+            if (quoteChar != '\u0000') {
+                if (escaped) {
+                    escaped = false
+                } else if (c == '\\') {
+                    escaped = true
+                } else if (c == quoteChar) {
+                    quoteChar = '\u0000'
+                }
+                j++
+                continue
+            }
+            if (c == '"' || c == '\'' || c == '`') {
+                quoteChar = c
+                j++
+                continue
+            }
+            if (c == '{') {
+                braceDepth++
+                j++
+                continue
+            }
+            if (c == '}') {
+                if (braceDepth == 0 && j + 1 < n && input[j + 1] == '}') {
+                    return j
+                }
+                if (braceDepth > 0) {
+                    braceDepth--
+                }
+                j++
+                continue
+            }
+            j++
+        }
+        return -1
     }
 
     private fun unshieldPlaceholders(json: String, tokens: Map<String, String>): String {
