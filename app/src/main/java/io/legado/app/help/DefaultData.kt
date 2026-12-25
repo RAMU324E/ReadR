@@ -117,8 +117,10 @@ object DefaultData {
     }
 
     fun importDefaultHttpTTS() {
-        appDb.httpTTSDao.deleteDefault()
-        appDb.httpTTSDao.insert(*httpTTS.toTypedArray())
+        appDb.runInTransaction {
+            appDb.httpTTSDao.deleteDefault()
+            appDb.httpTTSDao.insert(*httpTTS.toTypedArray())
+        }
     }
 
     fun importDefaultTocRules() {

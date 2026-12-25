@@ -266,9 +266,9 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     const val defaultSpeechRate = 5
 
     var ttsSpeechRate: Int
-        get() = appCtx.getPrefInt(PreferKey.ttsSpeechRate, defaultSpeechRate)
+        get() = appCtx.getPrefInt(PreferKey.ttsSpeechRate, defaultSpeechRate).coerceIn(0, 45)
         set(value) {
-            appCtx.putPrefInt(PreferKey.ttsSpeechRate, value)
+            appCtx.putPrefInt(PreferKey.ttsSpeechRate, value.coerceIn(0, 45))
         }
 
     var ttsTimer: Int
@@ -366,9 +366,14 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         }
 
     var ttsEngine: String?
-        get() = appCtx.getPrefString(PreferKey.ttsEngine)
+        get() = appCtx.getPrefString(PreferKey.ttsEngine)?.takeIf { it.isNotBlank() }
         set(value) {
-            appCtx.putPrefString(PreferKey.ttsEngine, value)
+            val normalized = value?.takeIf { it.isNotBlank() }
+            if (normalized == null) {
+                appCtx.removePref(PreferKey.ttsEngine)
+            } else {
+                appCtx.putPrefString(PreferKey.ttsEngine, normalized)
+            }
         }
 
     var webPort: Int

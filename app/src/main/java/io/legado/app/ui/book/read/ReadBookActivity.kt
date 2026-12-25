@@ -95,6 +95,7 @@ import io.legado.app.ui.book.read.config.BgTextConfigDialog.Companion.TEXT_COLOR
 import io.legado.app.ui.book.read.config.MoreConfigDialog
 import io.legado.app.ui.book.read.config.ReadAloudDialog
 import io.legado.app.ui.book.read.config.ReadStyleDialog
+import io.legado.app.ui.book.read.config.SpeakEngineDialog
 import io.legado.app.ui.book.read.config.TipConfigDialog.Companion.TIP_COLOR
 import io.legado.app.ui.book.read.config.TipConfigDialog.Companion.TIP_DIVIDER_COLOR
 import io.legado.app.ui.book.read.page.ContentTextView
@@ -363,6 +364,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         window.setBackgroundDrawable(ColorDrawable(readerBg))
         viewModel.initData(intent) {
             updateBackPressedCallback()
+            refreshAloudSummaries()
         }
         justInitData = true
     }
@@ -379,6 +381,20 @@ class ReadBookActivity : BaseReadBookActivity(),
         updateBackPressedCallback()
         viewModel.initData(intent) {
             updateBackPressedCallback()
+            refreshAloudSummaries()
+        }
+    }
+
+    private fun refreshAloudSummaries(
+        fragments: List<androidx.fragment.app.Fragment> = supportFragmentManager.fragments,
+        depth: Int = 0
+    ) {
+        if (depth > 2) return
+        fragments.forEach { fragment ->
+            (fragment as? SpeakEngineDialog.CallBack)?.upSpeakEngineSummary()
+            if (fragment.isAdded) {
+                refreshAloudSummaries(fragment.childFragmentManager.fragments, depth + 1)
+            }
         }
     }
 

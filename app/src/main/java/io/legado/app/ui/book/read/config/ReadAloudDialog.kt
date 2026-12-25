@@ -28,6 +28,7 @@ import io.legado.app.ui.widget.seekbar.SeekBarChangeListener
 import io.legado.app.utils.*
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -36,6 +37,7 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
     SpeakEngineDialog.CallBack {
     private val callBack: CallBack? get() = activity as? CallBack
     private val binding by viewBinding(DialogReadAloudBinding::bind)
+    private var summaryJob: Job? = null
 
     override fun onStart() {
         super.onStart()
@@ -164,13 +166,15 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
             upTtsSpeechRate()
         }
         ivTtsSpeechReduce.setOnClickListener {
-            seekTtsSpeechRate.progress = AppConfig.ttsSpeechRate - 1
-            AppConfig.ttsSpeechRate -= 1
+            val next = (AppConfig.ttsSpeechRate - 1).coerceIn(0, 45)
+            seekTtsSpeechRate.progress = next
+            AppConfig.ttsSpeechRate = next
             upTtsSpeechRate()
         }
         ivTtsSpeechAdd.setOnClickListener {
-            seekTtsSpeechRate.progress = AppConfig.ttsSpeechRate + 1
-            AppConfig.ttsSpeechRate += 1
+            val next = (AppConfig.ttsSpeechRate + 1).coerceIn(0, 45)
+            seekTtsSpeechRate.progress = next
+            AppConfig.ttsSpeechRate = next
             upTtsSpeechRate()
         }
         ivTimer.setOnClickListener {
@@ -210,7 +214,7 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
             }
 
             override fun onStopTrackingTouch(seekBar: SeekBar) {
-                AppConfig.ttsSpeechRate = seekBar.progress
+                AppConfig.ttsSpeechRate = seekBar.progress.coerceIn(0, 45)
                 upTtsSpeechRate()
             }
         })
@@ -297,24 +301,19 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
 
     @SuppressLint("SetTextI18n")
     override fun upSpeakEngineSummary() {
-        lifecycleScope.launch {
-            val engineName = resolveTtsEngineName()
-            if (!isAdded) return@launch
-            binding.tvTtsEngine.text = "$engineName ▾"
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        summaryJob?.cancel()
+        val snapshotBook = ReadBook.book
+        val snapshotUrl = snapshotBook?.bookUrl
+        summaryJob = owner.lifecycleScope.launch {
+            val resolved = ReadAloud.resolveEffectiveEngine(snapshotBook)
+            if (view == null || ReadBook.book?.bookUrl != snapshotUrl) return@launch
+            binding.tvTtsEngine.text = if (resolved.isBookOverride) {
+                getString(R.string.tts_pill_book_bound, resolved.displayName)
+            } else {
+                "${resolved.displayName} ▾"
+            }
         }
-    }
-
-    private suspend fun resolveTtsEngineName(): String {
-        val defaultName = getString(R.string.system_tts)
-        val ttsEngine = ReadAloud.ttsEngine ?: return defaultName
-        if (StringUtils.isNumeric(ttsEngine)) {
-            val id = ttsEngine.toLongOrNull() ?: return defaultName
-            return withContext(IO) {
-                appDb.httpTTSDao.getName(id)
-            } ?: defaultName
-        }
-        return GSON.fromJsonObject<SelectItem<String>>(ttsEngine).getOrNull()?.title
-            ?: defaultName
     }
 
     private fun upTimerText(timeMinute: Int) {
@@ -334,10 +333,11 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
 
     private fun upTtsSpeechRate() {
         ReadAloud.upTtsSpeechRate(requireContext())
-        if (BaseReadAloudService.isPlay()) {
-            ReadAloud.pause(requireContext())
-            ReadAloud.resume(requireContext())
-        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        upSpeakEngineSummary()
     }
 
     override fun observeLiveBus() {

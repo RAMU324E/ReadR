@@ -1038,6 +1038,7 @@ class HttpReadAloudService : BaseReadAloudService(),
             for (i in start..speakTextLength) {
                 val displayOffset = (mapSpeakOffset(nowSpeak, speakBase + i.toInt()) - paragraphStartPos)
                     .coerceAtLeast(0)
+                currentDisplayCursor = (readAloudNumber + displayOffset).coerceAtLeast(0)
                 if (pageIndex + 1 < textChapter.pageSize
                     && readAloudNumber + displayOffset > textChapter.getReadLength(pageIndex + 1)
                 ) {
@@ -1050,14 +1051,38 @@ class HttpReadAloudService : BaseReadAloudService(),
         }
     }
 
+    override fun onStreamModeChanged() {
+        playGeneration.incrementAndGet()
+        playIndexJob?.cancel()
+        playIndexJob = null
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        cancelActiveDownload()
+        if (pause) {
+            pageChanged = true
+        } else {
+            play()
+        }
+    }
+
     /**
      * 更新朗读速度
      */
     override fun upSpeechRate(reset: Boolean) {
+        val newRate = AppConfig.speechRatePlay + 5
+        if (speechRate == newRate && !reset) return
+        if (speechRate == newRate && !pause && exoPlayer.mediaItemCount > 0) return
+        speechRate = newRate
         playGeneration.incrementAndGet()
+        playIndexJob?.cancel()
+        playIndexJob = null
         exoPlayer.stop()
+        exoPlayer.clearMediaItems()
         cancelActiveDownload()
-        speechRate = AppConfig.speechRatePlay + 5
+        if (pause) {
+            pageChanged = true
+            return
+        }
         if (AppConfig.streamReadAloudAudio) {
             downloadAndPlayAudiosStream()
         } else {

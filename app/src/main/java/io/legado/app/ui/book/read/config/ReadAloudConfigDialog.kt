@@ -37,6 +37,7 @@ import io.legado.app.utils.postEvent
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -116,24 +117,11 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         SharedPreferences.OnSharedPreferenceChangeListener {
 
         private val bookReadAloudUseRubyKey = "bookReadAloudUseRuby"
-
-        private suspend fun resolveSpeakEngineSummary(): String {
-            val defaultSummary = getString(R.string.system_tts)
-            val ttsEngine = ReadAloud.ttsEngine ?: return defaultSummary
-            if (StringUtils.isNumeric(ttsEngine)) {
-                val id = ttsEngine.toLongOrNull() ?: return defaultSummary
-                return withContext(IO) {
-                    appDb.httpTTSDao.getName(id)
-                } ?: defaultSummary
-            }
-            return GSON.fromJsonObject<SelectItem<String>>(ttsEngine).getOrNull()?.title
-                ?: defaultSummary
-        }
+        private var summaryJob: Job? = null
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             addPreferencesFromResource(R.xml.pref_config_aloud)
             setupBookRubyPreference()
-            upSpeakEngineSummary()
             findPreference<SwitchPreference>(PreferKey.pauseReadAloudWhilePhoneCalls)?.let {
                 it.isEnabled = AppConfig.ignoreAudioFocus
             }
@@ -224,11 +212,14 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             listView.setEdgeEffectColor(primaryColor)
             listView.clipToPadding = false
             listView.applyNavigationBarPadding(withInitialPadding = true)
+            upSpeakEngineSummary()
         }
 
         override fun onResume() {
             super.onResume()
             preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(this)
+            upSpeakEngineSummary()
+            upBookRubySummary()
         }
 
         override fun onPause() {
@@ -253,15 +244,13 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             key: String?
         ) {
             when (key) {
-                PreferKey.readAloudByPage, PreferKey.streamReadAloudAudio -> {
-                    if (BaseReadAloudService.isRun) {
-                        postEvent(EventBus.MEDIA_BUTTON, false)
-                    }
-                }
-
                 PreferKey.readAloudUseRuby -> {
                     upBookRubySummary()
-                    if (ReadBook.book != null && ReadBook.book?.getReadAloudUseRubyOverride() == null) {
+                    val isBookActive = ReadBook.callBack != null || BaseReadAloudService.isRun
+                    if (isBookActive &&
+                        ReadBook.book != null &&
+                        ReadBook.book?.getReadAloudUseRubyOverride() == null
+                    ) {
                         ReadBook.loadContent(false)
                     }
                 }
@@ -289,9 +278,22 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         override fun upSpeakEngineSummary() {
             (parentFragment?.parentFragment as? SpeakEngineDialog.CallBack)?.upSpeakEngineSummary()
-            lifecycleScope.launch {
-                val summary = resolveSpeakEngineSummary()
-                if (!isAdded) return@launch
+            val owner = viewLifecycleOwnerLiveData.value ?: return
+            summaryJob?.cancel()
+            val snapshotBook = ReadBook.book
+            val snapshotUrl = snapshotBook?.bookUrl
+            summaryJob = owner.lifecycleScope.launch {
+                val resolved = ReadAloud.resolveEffectiveEngine(snapshotBook)
+                if (view == null || ReadBook.book?.bookUrl != snapshotUrl) return@launch
+                val summary = if (snapshotBook != null) {
+                    if (resolved.isBookOverride) {
+                        getString(R.string.tts_summary_book_only, resolved.displayName)
+                    } else {
+                        getString(R.string.tts_summary_follow_global, resolved.displayName)
+                    }
+                } else {
+                    resolved.displayName
+                }
                 upPreferenceSummary(
                     findPreference(PreferKey.ttsEngine),
                     summary

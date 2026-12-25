@@ -241,11 +241,11 @@ data class Book(
     }
 
     fun setTtsEngine(ttsEngine: String?) {
-        config.ttsEngine = ttsEngine
+        config.ttsEngine = ttsEngine?.takeIf { it.isNotBlank() }
     }
 
     fun getTtsEngine(): String? {
-        return config.ttsEngine
+        return config.ttsEngine?.takeIf { it.isNotBlank() }
     }
 
     fun getReadAloudUseRuby(): Boolean {

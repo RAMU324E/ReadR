@@ -50,7 +50,8 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
     @Synchronized
     private fun initTts() {
         ttsInitFinish = false
-        val engine = GSON.fromJsonObject<SelectItem<String>>(ReadAloud.ttsEngine).getOrNull()?.value
+        val spec = ReadAloud.resolvedEngineSpec ?: ReadAloud.ttsEngine
+        val engine = GSON.fromJsonObject<SelectItem<String>>(spec).getOrNull()?.value
         LogUtils.d(TAG, "initTts engine:$engine")
         textToSpeech = if (engine.isNullOrBlank()) {
             TextToSpeech(this, this)
@@ -75,7 +76,9 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
             textToSpeech?.let {
                 it.setOnUtteranceProgressListener(ttsUtteranceListener)
                 ttsInitFinish = true
-                play()
+                if (!pause) {
+                    play()
+                }
             }
         } else {
             toastOnUi(R.string.tts_init_failed)
@@ -165,6 +168,9 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
         } else {
             val speechRate = (AppConfig.ttsSpeechRate + 5) / 10f
             textToSpeech?.setSpeechRate(speechRate)
+            if (reset && !pause && ttsInitFinish) {
+                play()
+            }
         }
     }
 
@@ -228,6 +234,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
                 }
                 val displayOffset = (mapSpeakOffset(nowSpeak, speakBase + start) - paragraphStartPos)
                     .coerceAtLeast(0)
+                currentDisplayCursor = (readAloudNumber + displayOffset).coerceAtLeast(0)
                 if (pageIndex + 1 < it.pageSize
                     && readAloudNumber + displayOffset > it.getReadLength(pageIndex + 1)
                 ) {

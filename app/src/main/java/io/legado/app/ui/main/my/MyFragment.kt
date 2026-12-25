@@ -219,6 +219,10 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config), MainFragmentInte
                     putExtra("configTag", ConfigTag.THEME_CONFIG)
                 }
 
+                "tts_setting" -> startActivity<ConfigActivity> {
+                    putExtra("configTag", ConfigTag.TTS_CONFIG)
+                }
+
                 "fileManage" -> startActivity<FileManageActivity>()
                 "readRecord" -> startActivity<ReadRecordActivity>()
                 "about" -> startActivity<AboutActivity>()

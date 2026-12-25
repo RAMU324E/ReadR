@@ -46,7 +46,13 @@ class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
         id = httpTTS.id
         execute {
             appDb.httpTTSDao.insert(httpTTS)
-            if (ReadAloud.ttsEngine == httpTTS.id.toString()) ReadAloud.upReadAloudClass()
+            val idStr = httpTTS.id.toString()
+            if (ReadAloud.httpTTS?.id == httpTTS.id ||
+                ReadAloud.resolvedEngineSpec == idStr ||
+                ReadAloud.ttsEngine == idStr
+            ) {
+                ReadAloud.upReadAloudClass(true)
+            }
         }.onSuccess {
             success?.invoke()
         }

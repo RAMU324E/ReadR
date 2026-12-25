@@ -93,6 +93,7 @@ object ReadBook : CoroutineScope by MainScope() {
     private const val SAVE_READ_DEBOUNCE_MS = 1500L
     private val saveLock = Any()
     private var saveSeq = 0L
+    private val pendingFullSaveBooks = HashMap<String, Long>()
     private var saveReadJob: Job? = null
     private var pendingSaveSnapshot: SaveReadSnapshot? = null
     private var upReadTimeSeq = 0L
@@ -987,6 +988,9 @@ object ReadBook : CoroutineScope by MainScope() {
             saveSeq++
             val seq = saveSeq
             shouldDebounce = pageChanged && !isChapterChanged
+            if (!shouldDebounce) {
+                pendingFullSaveBooks[curBook.bookUrl] = seq
+            }
             snapshot = SaveReadSnapshot(
                 seq = seq,
                 book = curBook,
@@ -1043,11 +1047,48 @@ object ReadBook : CoroutineScope by MainScope() {
                         )
                     }
                 }
-                val stillLatest = synchronized(saveLock) {
-                    snapshot.seq == saveSeq
+                val (stillLatest, needsFullSave, requiredFullSeq) = synchronized(saveLock) {
+                    val reqSeq = pendingFullSaveBooks[targetBook.bookUrl]
+                    Triple(
+                        snapshot.seq == saveSeq,
+                        !snapshot.pageChanged || reqSeq != null,
+                        reqSeq
+                    )
                 }
-                if (stillLatest || targetBook.bookUrl != book?.bookUrl) {
-                    appDb.bookDao.update(targetBook)
+                if (stillLatest || needsFullSave || targetBook.bookUrl != book?.bookUrl) {
+                    if (!needsFullSave) {
+                        appDb.bookDao.upReadProgress(
+                            bookUrl = targetBook.bookUrl,
+                            durChapterIndex = snapshot.chapterIndex,
+                            durChapterPos = snapshot.chapterPos,
+                            durChapterTitle = targetBook.durChapterTitle,
+                            durChapterTime = snapshot.chapterTime
+                        )
+                    } else {
+                        appDb.runInTransaction {
+                            val latestDbBook = appDb.bookDao.getBook(targetBook.bookUrl)
+                            val toSave = targetBook.copy()
+                            toSave.lastCheckCount = 0
+                            toSave.durChapterIndex = snapshot.chapterIndex
+                            toSave.durChapterPos = snapshot.chapterPos
+                            toSave.durChapterTitle = targetBook.durChapterTitle
+                            toSave.durChapterTime = snapshot.chapterTime
+                            if (latestDbBook != null) {
+                                val mergedConfig = (toSave.readConfig?.copy() ?: latestDbBook.readConfig?.copy())
+                                    ?.apply {
+                                        ttsEngine = latestDbBook.readConfig?.ttsEngine
+                                    }
+                                toSave.readConfig = mergedConfig
+                            }
+                            appDb.bookDao.update(toSave)
+                        }
+                        synchronized(saveLock) {
+                            val curReq = pendingFullSaveBooks[targetBook.bookUrl]
+                            if (curReq != null && (snapshot.seq >= curReq || requiredFullSeq == curReq)) {
+                                pendingFullSaveBooks.remove(targetBook.bookUrl)
+                            }
+                        }
+                    }
                 }
             }.onFailure {
                 AppLog.put("保存书籍阅读进度信息出错\n$it", it)
