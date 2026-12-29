@@ -13,7 +13,9 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Credentials
 import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.ConcurrentHashMap
@@ -45,6 +47,17 @@ val cookieJar by lazy {
         }
 
     }
+}
+
+internal fun cookieInterceptor(saveResponse: (Response) -> Unit = CookieManager::saveResponse) = Interceptor { chain ->
+    var request = CookieManager.redirectHeaders(chain.request(), chain.call().request().url)
+    val enabled = request.header(cookieJarHeader) != null
+    if (enabled) {
+        request = CookieManager.loadRequest(request)
+    } else if (request.header(CookieManager.inheritedCookieHeader) != null) {
+        request = request.newBuilder().removeHeader(CookieManager.inheritedCookieHeader).build()
+    }
+    chain.proceed(request).also { if (enabled) saveResponse(it) }
 }
 
 val okHttpClient: OkHttpClient by lazy {
@@ -80,23 +93,7 @@ val okHttpClient: OkHttpClient by lazy {
             builder.addHeader("Cache-Control", "no-cache")
             chain.proceed(builder.build())
         }
-        .addNetworkInterceptor { chain ->
-            var request = chain.request()
-            val enableCookieJar = request.header(cookieJarHeader) != null
-
-            if (enableCookieJar) {
-                val requestBuilder = request.newBuilder()
-                requestBuilder.removeHeader(cookieJarHeader)
-                request = CookieManager.loadRequest(requestBuilder.build())
-            }
-
-            val networkResponse = chain.proceed(request)
-
-            if (enableCookieJar) {
-                CookieManager.saveResponse(networkResponse)
-            }
-            networkResponse
-        }
+        .addNetworkInterceptor(cookieInterceptor())
     if (AppConfig.isCronet) {
         if (Cronet.loader?.install() == true) {
             Cronet.interceptor?.let {

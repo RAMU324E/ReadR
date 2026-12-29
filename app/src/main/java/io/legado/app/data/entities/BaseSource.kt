@@ -11,6 +11,7 @@ import io.legado.app.help.CacheManager
 import io.legado.app.help.JsExtensions
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.crypto.SymmetricCryptoAndroid
+import io.legado.app.help.http.CookieManager
 import io.legado.app.help.http.CookieStore
 import io.legado.app.help.source.getShareScope
 import io.legado.app.utils.GSON
@@ -101,7 +102,7 @@ interface BaseSource : JsExtensions {
     /**
      * 解析header规则
      */
-    fun getHeaderMap(hasLoginHeader: Boolean = false) = HashMap<String, String>().apply {
+    fun getHeaderMap(hasLoginHeader: Boolean = false) = LinkedHashMap<String, String>().apply {
         header?.let {
             try {
                 val json = when {
@@ -127,7 +128,16 @@ interface BaseSource : JsExtensions {
         }
         if (hasLoginHeader) {
             getLoginHeaderMap()?.let {
+                if (it.keys.any { name -> name.equals(AppConst.UA_NAME, true) }) {
+                    keys.removeAll { name -> name.equals(AppConst.UA_NAME, true) }
+                }
+                val defaults = entries.lastOrNull { entry -> entry.key.equals("Cookie", true) }?.value
+                val login = it.entries.lastOrNull { entry -> entry.key.equals("Cookie", true) }?.value
                 putAll(it)
+                if (login != null) {
+                    keys.removeAll { name -> name.equals("Cookie", true) }
+                    CookieManager.mergeCookies(defaults, login)?.let { value -> put("Cookie", value) }
+                }
             }
         }
     }
@@ -149,7 +159,7 @@ interface BaseSource : JsExtensions {
      */
     fun putLoginHeader(header: String) {
         val headerMap = GSON.fromJsonObject<Map<String, String>>(header).getOrNull()
-        val cookie = headerMap?.get("Cookie") ?: headerMap?.get("cookie")
+        val cookie = headerMap?.entries?.lastOrNull { it.key.equals("Cookie", true) }?.value
         cookie?.let {
             CookieStore.replaceCookie(getKey(), it)
         }

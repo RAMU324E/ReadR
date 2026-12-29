@@ -22,13 +22,14 @@ class NewCallBack(originalRequest: Request, mCall: Call, readTimeoutMillis: Int)
 
     @Throws(IOException::class)
     override fun waitForDone(urlRequest: UrlRequest): Response {
-        urlRequest.start()
-        startCheckCancelJob(urlRequest)
-        //DebugLog.i(javaClass.simpleName, "start ${originalRequest.method} ${originalRequest.url}")
-        return if (mCall.timeout().timeoutNanos() > 0) {
-            responseFuture.get(mCall.timeout().timeoutNanos(), TimeUnit.NANOSECONDS)
-        } else {
-            return responseFuture.get()
+        startWatching(urlRequest)
+        val timeout = mCall.timeout().timeoutNanos()
+        return try {
+            if (timeout > 0) responseFuture.get(timeout, TimeUnit.NANOSECONDS) else responseFuture.get()
+        } catch (e: Exception) {
+            cancelActive()
+            if (e is InterruptedException) Thread.currentThread().interrupt()
+            throw IOException("Cronet response failed", e)
         }
 
     }

@@ -28,13 +28,13 @@ import androidx.lifecycle.lifecycleScope
 import com.script.rhino.runScriptWithContext
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
-import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppConst.imagePathKey
 import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.RssSource
 import io.legado.app.databinding.ActivityRssReadBinding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.http.CookieManager
+import io.legado.app.help.http.WebViewVerificationHelper
 import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.accentColor
@@ -64,7 +64,11 @@ import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.toggleSystemBar
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import io.legado.app.utils.visible
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.apache.commons.text.StringEscapeUtils
 import org.jsoup.Jsoup
 import splitties.views.bottomPadding
@@ -91,6 +95,7 @@ class ReadRssActivity : VMBaseActivity<ActivityRssReadBinding, ReadRssViewModel>
         }
     }
     private val rssJsExtensions by lazy { RssJsExtensions(this) }
+    private val pageLoader by lazy { RssPageLoader(lifecycleScope) }
 
     fun getSource(): RssSource? {
         return viewModel.rssSource
@@ -287,30 +292,27 @@ class ReadRssActivity : VMBaseActivity<ActivityRssReadBinding, ReadRssViewModel>
     private fun initLiveData() {
         viewModel.contentLiveData.observe(this) { content ->
             viewModel.rssArticle?.let {
-                upJavaScriptEnable()
                 val url = NetworkUtils.getAbsoluteURL(it.origin, it.link)
                 val html = viewModel.clHtml(content)
-                binding.webView.settings.userAgentString =
-                    viewModel.headerMap[AppConst.UA_NAME] ?: AppConfig.userAgent
-                if (viewModel.rssSource?.loadWithBaseUrl == true) {
-                    binding.webView
-                        .loadDataWithBaseURL(url, html, "text/html", "utf-8", url)//不想用baseUrl进else
-                } else {
-                    binding.webView
-                        .loadDataWithBaseURL(null, html, "text/html;charset=utf-8", "utf-8", url)
+                val baseUrl = url.takeIf { viewModel.rssSource?.loadWithBaseUrl == true }
+                pageLoader.load(baseUrl) {
+                    configurePage(viewModel.headerMap)
+                    val mime = if (baseUrl == null) "text/html;charset=utf-8" else "text/html"
+                    binding.webView.loadDataWithBaseURL(baseUrl, html, mime, "utf-8", url)
                 }
             }
         }
-        viewModel.urlLiveData.observe(this) {
-            upJavaScriptEnable()
-            CookieManager.applyToWebView(it.url)
-            binding.webView.settings.userAgentString = it.getUserAgent()
-            binding.webView.loadUrl(it.url, it.headerMap)
+        viewModel.urlLiveData.observe(this) { request ->
+            pageLoader.load(request.url) {
+                configurePage(request.headerMap)
+                binding.webView.loadUrl(request.url, WebViewVerificationHelper.webViewHeaders(request.headerMap))
+            }
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun upJavaScriptEnable() {
+    private fun configurePage(headers: Map<String, String>) {
+        binding.webView.settings.userAgentString = WebViewVerificationHelper.userAgent(headers, AppConfig.userAgent)
         if (viewModel.rssSource?.enableJs == true) {
             binding.webView.settings.javaScriptEnabled = true
         }
@@ -448,6 +450,13 @@ class ReadRssActivity : VMBaseActivity<ActivityRssReadBinding, ReadRssViewModel>
 
         override fun onPageFinished(view: WebView, url: String) {
             super.onPageFinished(view, url)
+            if (view.url == url) {
+                pageLoader.targetFor(url)?.let { target ->
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        CookieManager.syncFromWebView(url, target.url, target.initialClearance)
+                    }
+                }
+            }
             view.title?.let { title ->
                 if (title != url
                     && title != view.url
@@ -529,4 +538,27 @@ class ReadRssActivity : VMBaseActivity<ActivityRssReadBinding, ReadRssViewModel>
 
     }
 
+}
+
+internal class RssPageLoader(
+    private val scope: CoroutineScope,
+    private val prepare: (String) -> Set<String> = CookieManager::prepareWebView
+) {
+    data class Target(val url: String, val initialClearance: Set<String>)
+
+    private var loadJob: Job? = null
+    private var target: Target? = null
+
+    fun load(url: String?, show: () -> Unit) {
+        loadJob?.cancel()
+        target = null
+        loadJob = scope.launch {
+            if (url != null) {
+                target = withContext(Dispatchers.IO) { Target(url, prepare(url)) }
+            }
+            show()
+        }
+    }
+
+    fun targetFor(url: String) = target?.takeIf { WebViewVerificationHelper.isVerificationPage(url, it.url) }
 }

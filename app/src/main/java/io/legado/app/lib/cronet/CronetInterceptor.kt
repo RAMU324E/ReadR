@@ -3,8 +3,6 @@ package io.legado.app.lib.cronet
 import android.annotation.SuppressLint
 import android.os.Build
 import androidx.annotation.Keep
-import io.legado.app.help.http.CookieManager
-import io.legado.app.help.http.CookieManager.cookieJarHeader
 import io.legado.app.utils.printOnDebug
 import okhttp3.Call
 import okhttp3.CookieJar
@@ -45,13 +43,7 @@ class CronetInterceptor(private val cookieJar: CookieJar) : Interceptor {
                 }
             }
 
-            var newReq = builder.build()
-
-            if (newReq.header(cookieJarHeader) != null) {
-                newReq = CookieManager.loadRequest(newReq)
-            }
-
-            return proceedWithCronet(newReq, chain.call(), chain.readTimeoutMillis())!!
+            return proceedWithCronet(builder.build(), chain.call(), chain.readTimeoutMillis())!!
         } catch (e: Exception) {
             cronetException = e
             //不能抛出错误,抛出错误会导致应用崩溃
@@ -78,7 +70,7 @@ class CronetInterceptor(private val cookieJar: CookieJar) : Interceptor {
         } else {
             OldCallback(request, call, readTimeoutMillis)
         }
-        buildRequest(request, callBack)?.let {
+        buildRequest(callBack.networkRequest(), callBack)?.let {
             return callBack.waitForDone(it)
         }
         return null

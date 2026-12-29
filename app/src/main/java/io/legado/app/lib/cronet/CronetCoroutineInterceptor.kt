@@ -1,6 +1,7 @@
 package io.legado.app.lib.cronet
 
 import androidx.annotation.Keep
+import io.legado.app.help.http.CookieManager.cookieJarHeader
 import io.legado.app.utils.printOnDebug
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -13,9 +14,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.internal.http.receiveHeaders
 import org.chromium.net.UrlRequest
-import org.chromium.net.UrlResponseInfo
 import java.io.IOException
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 @Keep
@@ -35,7 +34,7 @@ class CronetCoroutineInterceptor(private val cookieJar: CookieJar) : Interceptor
             //移除Keep-Alive,手动设置会导致400 BadRequest
             builder.removeHeader("Keep-Alive")
             builder.removeHeader("Accept-Encoding")
-            if (cookieJar != CookieJar.NO_COOKIES) {
+            if (original.header(cookieJarHeader) == null && cookieJar != CookieJar.NO_COOKIES) {
                 val cookieStr = getCookie(original.url)
                 //设置Cookie
                 if (cookieStr.length > 3) {
@@ -49,12 +48,12 @@ class CronetCoroutineInterceptor(private val cookieJar: CookieJar) : Interceptor
                 if (timeout > 0) {
                     withTimeout(timeout) {
                         proceedWithCronet(newReq, chain.call(), chain.readTimeoutMillis()).also { response ->
-                            cookieJar.receiveHeaders(newReq.url, response.headers)
+                            cookieJar.receiveHeaders(response.request.url, response.headers)
                         }
                     }
                 } else {
                     proceedWithCronet(newReq, chain.call(), chain.readTimeoutMillis()).also { response ->
-                        cookieJar.receiveHeaders(newReq.url, response.headers)
+                        cookieJar.receiveHeaders(response.request.url, response.headers)
                     }
                 }
             }
@@ -86,25 +85,19 @@ class CronetCoroutineInterceptor(private val cookieJar: CookieJar) : Interceptor
                 }
 
                 override fun onError(error: IOException) {
-                    coroutine.resumeWithException(error)
+                    if (coroutine.isActive) coroutine.resumeWithException(error)
                 }
 
                 override fun onSuccess(response: Response) {
-                    coroutine.resume(response)
-                }
-
-                override fun onCanceled(request: UrlRequest?, info: UrlResponseInfo?) {
-                    super.onCanceled(request, info)
-                    coroutine.cancel()
+                    coroutine.resume(response) { _, undelivered, _ -> undelivered.close() }
                 }
 
 
             }
 
-            val req = buildRequest(request, callBack)?.also { it.start() }
-            coroutine.invokeOnCancellation {
-                req?.cancel()
-            }
+            val req = buildRequest(callBack.networkRequest(), callBack) ?: throw IOException("Cronet unavailable")
+            coroutine.invokeOnCancellation { callBack.cancelActive() }
+            if (coroutine.isActive) callBack.startWatching(req)
 
 
         }

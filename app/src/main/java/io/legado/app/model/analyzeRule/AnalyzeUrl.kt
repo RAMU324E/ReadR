@@ -26,7 +26,6 @@ import io.legado.app.help.exoplayer.ExoPlayerHelper
 import io.legado.app.help.glide.GlideHeaders
 import io.legado.app.help.http.BackstageWebView
 import io.legado.app.help.http.CookieManager
-import io.legado.app.help.http.CookieManager.mergeCookies
 import io.legado.app.help.http.CookieStore
 import io.legado.app.help.http.RequestMethod
 import io.legado.app.help.http.StrResponse
@@ -54,6 +53,7 @@ import io.legado.app.utils.isXml
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.ByteArrayInputStream
@@ -66,6 +66,10 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.max
+
+internal fun Response.toHexResponse(): StrResponse = use {
+    StrResponse(it, HexUtil.encodeHexStr(it.body.bytes()))
+}
 
 /**
  * Created by GKF on 2018/1/24.
@@ -88,7 +92,8 @@ class AnalyzeUrl(
     private val callTimeout: Long? = null,
     private var coroutineContext: CoroutineContext = EmptyCoroutineContext,
     headerMapF: Map<String, String>? = null,
-    hasLoginHeader: Boolean = true
+    hasLoginHeader: Boolean = true,
+    headerOrigin: String? = null
 ) : JsExtensions {
 
     var ruleUrl = ""
@@ -98,6 +103,12 @@ class AnalyzeUrl(
     var type: String? = null
         private set
     val headerMap = LinkedHashMap<String, String>()
+    private val inheritedOrigin = if (headerMapF == null) {
+        source?.let(CookieManager::credentialOrigin).orEmpty()
+    } else headerOrigin
+    private val inheritedCredentials: Map<String, String>
+    private var inheritedCookie: String? = null
+    private val contentType get() = headerMap.get("Content-Type", true)
     private var body: String? = null
     private var urlNoQuery: String = ""
     private var encodedForm: String? = null
@@ -109,7 +120,6 @@ class AnalyzeUrl(
     private var useWebView: Boolean = false
     private var webJs: String? = null
     private val enabledCookieJar = source?.enabledCookieJar == true
-    private val domain: String
     private var webViewDelayTime: Long = 0
     private val concurrentRateLimiter = ConcurrentRateLimiter(source)
 
@@ -130,8 +140,10 @@ class AnalyzeUrl(
                 headerMap.remove("proxy")
             }
         }
+        inheritedCredentials = headerMap.filterKeys {
+            inheritedOrigin != null && (CookieManager.isOriginCredential(it) || it.equals("Cookie", true))
+        }
         initUrl()
-        domain = NetworkUtils.getSubDomain(source?.getKey() ?: url)
     }
 
     /**
@@ -219,6 +231,7 @@ class AnalyzeUrl(
         NetworkUtils.getBaseUrl(url)?.let {
             baseUrl = it
         }
+        val inherited = inheritedCredentials.toMutableMap()
         if (urlNoOption.length != ruleUrl.length) {
             val urlOptionStr = ruleUrl.substring(urlMatcher.end())
             var urlOption = GSONStrict.fromJsonObject<UrlOption>(urlOptionStr).getOrNull()
@@ -232,8 +245,11 @@ class AnalyzeUrl(
                 option.getMethod()?.let {
                     if (it.equals("POST", true)) method = RequestMethod.POST
                 }
-                option.getHeaderMap()?.forEach { entry ->
-                    headerMap[entry.key.toString()] = entry.value.toString()
+                option.getHeaderMap()?.forEach { (key, value) ->
+                    val name = key.toString()
+                    inherited.keys.removeAll { it.equals(name, true) }
+                    headerMap.keys.removeAll { it.equals(name, true) }
+                    headerMap[name] = value.toString()
                 }
                 option.getBody()?.let {
                     body = it
@@ -252,6 +268,16 @@ class AnalyzeUrl(
                 webViewDelayTime = max(0, option.getWebViewDelayTime() ?: 0)
             }
         }
+        // Resolve the final URL before restricting unchanged defaults. Options and scripts may override them.
+        if (inheritedCredentials.isNotEmpty()) {
+            val allowed = CookieManager.sourceHeaders(inheritedCredentials, inheritedOrigin, url)
+            inheritedCookie = allowed.entries.lastOrNull { it.key.equals("Cookie", true) }?.value
+            inherited.forEach { (name, value) ->
+                if ((name !in allowed || name.equals("Cookie", true)) && headerMap[name] == value) {
+                    headerMap.remove(name)
+                }
+            }
+        }
         urlNoQuery = url
         when (method) {
             RequestMethod.GET -> {
@@ -263,7 +289,7 @@ class AnalyzeUrl(
             }
 
             RequestMethod.POST -> body?.let {
-                if (!it.isJson() && !it.isXml() && headerMap["Content-Type"].isNullOrEmpty()) {
+                if (!it.isJson() && !it.isXml() && contentType.isNullOrEmpty()) {
                     analyzeFields(it)
                 }
             }
@@ -403,22 +429,18 @@ class AnalyzeUrl(
         useWebView: Boolean = true,
     ): StrResponse {
         if (type != null) {
-            return StrResponse(url, HexUtil.encodeHexStr(getByteArrayAwait()))
+            getByteArrayIfDataUri()?.let { return StrResponse(url, HexUtil.encodeHexStr(it)) }
+            return getResponseAwait().toHexResponse()
         }
         concurrentRateLimiter.withLimit {
-            setCookie()
+            val headers = requestHeaders(useNetworkJar = !this.useWebView || !useWebView || isPost())
             val strResponse: StrResponse
             if (this.useWebView && useWebView) {
                 strResponse = when (method) {
                     RequestMethod.POST -> {
                         val res = getClient().newCallStrResponse(retry) {
-                            addHeaders(headerMap)
-                            url(urlNoQuery)
-                            if (!encodedForm.isNullOrEmpty() || body.isNullOrBlank()) {
-                                postForm(encodedForm ?: "")
-                            } else {
-                                postJson(body)
-                            }
+                            addHeaders(headers)
+                            applyPost(this)
                         }
                         BackstageWebView(
                             url = res.url,
@@ -426,7 +448,9 @@ class AnalyzeUrl(
                             tag = source?.getKey(),
                             javaScript = webJs ?: jsStr,
                             sourceRegex = sourceRegex,
-                            headerMap = headerMap,
+                            headerMap = CookieManager.webViewRedirectHeaders(
+                                url, res.url, headers, emptyBody = res.body.isNullOrEmpty()
+                            ),
                             delayTime = webViewDelayTime
                         ).getStrResponse()
                     }
@@ -436,30 +460,14 @@ class AnalyzeUrl(
                         tag = source?.getKey(),
                         javaScript = webJs ?: jsStr,
                         sourceRegex = sourceRegex,
-                        headerMap = headerMap,
+                        headerMap = headers,
                         delayTime = webViewDelayTime
                     ).getStrResponse()
                 }
             } else {
                 strResponse = getClient().newCallStrResponse(retry) {
-                    addHeaders(headerMap)
-                    when (method) {
-                        RequestMethod.POST -> {
-                            url(urlNoQuery)
-                            val contentType = headerMap["Content-Type"]
-                            val body = body
-                            if (!encodedForm.isNullOrEmpty() || body.isNullOrBlank()) {
-                                postForm(encodedForm ?: "")
-                            } else if (!contentType.isNullOrBlank()) {
-                                val requestBody = body.toRequestBody(contentType.toMediaType())
-                                post(requestBody)
-                            } else {
-                                postJson(body)
-                            }
-                        }
-
-                        else -> get(urlNoQuery, encodedQuery)
-                    }
+                    addHeaders(headers)
+                    if (isPost()) applyPost(this) else get(urlNoQuery, encodedQuery)
                 }.let {
                     val isXml = it.raw.body.contentType()?.toString()
                         ?.matches(AppPattern.xmlContentTypeRegex) == true
@@ -488,33 +496,27 @@ class AnalyzeUrl(
      */
     suspend fun getResponseAwait(): Response {
         concurrentRateLimiter.withLimit {
-            setCookie()
+            val requestHeaders = requestHeaders()
             val response = getClient().newCallResponse(retry) {
-                addHeaders(headerMap)
-                when (method) {
-                    RequestMethod.POST -> {
-                        url(urlNoQuery)
-                        val contentType = headerMap["Content-Type"]
-                        val body = body
-                        if (!encodedForm.isNullOrEmpty() || body.isNullOrBlank()) {
-                            postForm(encodedForm ?: "")
-                        } else if (!contentType.isNullOrBlank()) {
-                            val requestBody = body.toRequestBody(contentType.toMediaType())
-                            post(requestBody)
-                        } else {
-                            postJson(body)
-                        }
-                    }
-
-                    else -> get(urlNoQuery, encodedQuery)
-                }
+                addHeaders(requestHeaders)
+                if (isPost()) applyPost(this) else get(urlNoQuery, encodedQuery)
             }
             return response
         }
     }
 
-    private fun getClient(): OkHttpClient {
-        val client = getProxyClient(proxy)
+    internal fun applyPost(builder: Request.Builder) {
+        builder.url(urlNoQuery)
+        val type = contentType
+        val text = body
+        when {
+            !type.isNullOrBlank() -> builder.post(text.orEmpty().toRequestBody(type.toMediaType()))
+            !encodedForm.isNullOrEmpty() || text.isNullOrBlank() -> builder.postForm(encodedForm.orEmpty())
+            else -> builder.postJson(text)
+        }
+    }
+
+    internal fun getClient(client: OkHttpClient = getProxyClient(proxy)): OkHttpClient {
         if (readTimeout == null && callTimeout == null) {
             return client
         }
@@ -605,56 +607,30 @@ class AnalyzeUrl(
      * 设置cookie 优先级
      * urlOption临时cookie > 数据库cookie
      */
-    private fun setCookie() {
-        val cookie = kotlin.run {
-            /* 每次调用getXX cookieJar已经保存过了
-            if (enabledCookieJar) {
-                val key = "${domain}_cookieJar"
-                CacheManager.getFromMemory(key)?.let {
-                    return@run it
-                }
-            }
-            */
-            CookieStore.getCookie(domain)
+    internal fun requestHeaders(useNetworkJar: Boolean = true): LinkedHashMap<String, String> {
+        val headers = LinkedHashMap(headerMap)
+        headers.keys.removeAll(CookieManager::isInternalHeader)
+        if (enabledCookieJar && useNetworkJar) {
+            headers[CookieManager.cookieJarHeader] = "1"
+            inheritedCookie?.let { headers[CookieManager.inheritedCookieHeader] = it }
+            return headers
         }
-        if (cookie.isNotEmpty()) {
-            mergeCookies(cookie, headerMap["Cookie"])?.let {
-                headerMap.put("Cookie", it)
-            }
-        }
-        if (enabledCookieJar) {
-            headerMap[CookieManager.cookieJarHeader] = "1"
-        } else {
-            headerMap.remove(CookieManager.cookieJarHeader)
-        }
-    }
-
-    /**
-     * 保存cookieJar中的cookie在访问结束时就保存,不等到下次访问
-     */
-    private fun saveCookie() {
-        //书源启用保存cookie时 添加内存中的cookie到数据库
-        if (enabledCookieJar) {
-            val key = "${domain}_cookieJar"
-            CacheManager.getFromMemory(key)?.let {
-                if (it is String) {
-                    CookieStore.replaceCookie(domain, it)
-                    CacheManager.deleteMemory(key)
-                }
-            }
-        }
+        val explicit = headers.entries.lastOrNull { it.key.equals("Cookie", true) }?.value
+        headers.keys.removeAll { it.equals("Cookie", true) }
+        val cookie = CookieManager.requestCookies(url, inheritedCookie, explicit)
+        if (cookie.isNotEmpty()) headers["Cookie"] = cookie
+        return headers
     }
 
     /**
      *获取处理过阅读定义的urlOption和cookie的GlideUrl
      */
     fun getGlideUrl(): GlideUrl {
-        setCookie()
-        return GlideUrl(url, GlideHeaders(headerMap))
+        return GlideUrl(url, GlideHeaders(requestHeaders()))
     }
 
     fun getUserAgent(): String {
-        return headerMap.get(UA_NAME, true) ?: AppConfig.userAgent
+        return headerMap.entries.lastOrNull { it.key.equals(UA_NAME, true) }?.value ?: AppConfig.userAgent
     }
 
     fun isPost(): Boolean {
@@ -671,9 +647,10 @@ class AnalyzeUrl(
         private val queryEncoder =
             RFC3986.UNRESERVED.orNew(PercentCodec.of("!$%&()*+,/:;=?@[\\]^`{|}"))
 
-        fun AnalyzeUrl.getMediaItem(): MediaItem {
-            setCookie()
-            return ExoPlayerHelper.createMediaItem(url, headerMap)
+        fun AnalyzeUrl.getMediaItem(): MediaItem = getMediaItem(ExoPlayerHelper::createMediaItem)
+
+        internal fun <T> AnalyzeUrl.getMediaItem(create: (String, Map<String, String>) -> T): T {
+            return create(url, requestHeaders())
         }
 
     }

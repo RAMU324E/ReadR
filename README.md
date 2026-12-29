@@ -72,6 +72,10 @@
 - 保留单章预下载，新增 **2 并发有界预合成**（消除云端 AI TTS 段间停顿）、ExoPlayer 纯语音 `AudioAttributes`（禁用空间音频染音）与 16MB 缓冲封顶、HTTP 状态码校验、429/5xx 指数退避重试、长段落按句末标点切分无缝拼接、缓存 Key 隔离、64MB LRU 磁盘自动清理与原子写入，兼容 `JSON + base64` 与音频 URL 响应。
 - 单击「朗读」先打开控制面板——顶部直显当前朗读引擎（一键切换）与 **「读完本章停止」** 快捷定时开关；长按「朗读」可一键直接开播。
 
+### 网络验证与 Cookie 同步加固
+- **Cloudflare 验证页与自动退出修复**：为内置验证与登录 WebView 启用第三方 Cookie 支持，统一大小写不敏感的 `User-Agent` 解析（与 OkHttp / Cronet 保持严格一致），强化 Cloudflare 挑战页与新 `cf_clearance` 检测及页内轮询，通过验证后自动落盘并退出；修复点击右上角「✓」确认按钮在复查异常或 403 拦截时静默无响应的问题，补齐 15 秒超时限制与同源有效正文兜底。
+- **Cookie 隔离、优先级与彻底清理**：修复旧会话 Cookie、过期 `loginHeader` 及 Chromium host-only 重复 `cf_clearance` 覆盖新票据的缺陷，明确遵循「继承默认 < 实时 CookieStore < 显式目标覆盖」优先级；自动按实际请求域名隔离 Cookie 并在跨站重定向时剥离 `Cookie` / `Authorization` / `api-key` 凭据；修复「清除 Cookie」遗漏 HTTPS `Secure` 与泛域名 `cf_clearance` 的问题。
+
 ### 启动、排版与内存性能优化
 - 移除调试期协程追踪开销，精简冷启动预建 Tab 与复用池，启动维护任务延迟执行并按 12 小时节流，自动清理过期 `httpTTS` 音频缓存与孤立封面文件，冷启动实测优化至 ~412ms。
 - 封面加载启用 `RGB_565`、同路径短路复用、`BlurTransformation` 缓存与先下采样再模糊；Glide 磁盘缓存上限 250MB 并解除与写盘队列的争用；`ImageProvider` 移除淘汰期同步 `recycle()` 防并发崩溃。

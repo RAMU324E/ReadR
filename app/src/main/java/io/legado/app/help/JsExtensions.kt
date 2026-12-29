@@ -14,6 +14,7 @@ import io.legado.app.data.entities.BaseSource
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.http.BackstageWebView
+import io.legado.app.help.http.CookieManager
 import io.legado.app.help.http.CookieManager.cookieJarHeader
 import io.legado.app.help.http.CookieStore
 import io.legado.app.help.http.SSLHelper
@@ -160,6 +161,18 @@ interface JsExtensions : JsEncodeUtils {
         }
     }
 
+    private fun webViewSourceHeaders(url: String?) = getSource()?.let {
+        val headers = CookieManager.sourceHeaders(it.getHeaderMap(true), CookieManager.credentialOrigin(it), url)
+            .toMutableMap()
+        val inherited = headers.entries.lastOrNull { entry -> entry.key.equals("Cookie", true) }?.value
+        if (url != null && inherited != null) {
+            headers.keys.removeAll { name -> name.equals("Cookie", true) }
+            val cookie = CookieManager.requestCookies(url, inherited)
+            if (cookie.isNotEmpty()) headers["Cookie"] = cookie
+        }
+        headers
+    }
+
     /**
      * 使用webView访问网络
      * @param html 直接用webView载入的html, 如果html为空直接访问url
@@ -176,7 +189,7 @@ interface JsExtensions : JsEncodeUtils {
                 url = url,
                 html = html,
                 javaScript = js,
-                headerMap = getSource()?.getHeaderMap(true),
+                headerMap = webViewSourceHeaders(url),
                 tag = getSource()?.getKey()
             ).getStrResponse().body
         }
@@ -194,7 +207,7 @@ interface JsExtensions : JsEncodeUtils {
                 url = url,
                 html = html,
                 javaScript = js,
-                headerMap = getSource()?.getHeaderMap(true),
+                headerMap = webViewSourceHeaders(url),
                 tag = getSource()?.getKey(),
                 sourceRegex = sourceRegex
             ).getStrResponse().body
@@ -218,7 +231,7 @@ interface JsExtensions : JsEncodeUtils {
                 url = url,
                 html = html,
                 javaScript = js,
-                headerMap = getSource()?.getHeaderMap(true),
+                headerMap = webViewSourceHeaders(url),
                 tag = getSource()?.getKey(),
                 overrideUrlRegex = overrideUrlRegex
             ).getStrResponse().body

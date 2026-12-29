@@ -5,7 +5,7 @@ package io.legado.app.lib.cronet
 
 import androidx.annotation.Keep
 import io.legado.app.constant.AppLog
-import io.legado.app.help.http.CookieManager.cookieJarHeader
+import io.legado.app.help.http.CookieManager
 import io.legado.app.help.http.SSLHelper
 import io.legado.app.help.http.okHttpClient
 import io.legado.app.utils.DebugLog
@@ -70,6 +70,12 @@ val options by lazy {
     options.toString()
 }
 
+internal inline fun Headers.forEachCronetHeader(add: (String, String) -> Unit) {
+    for ((name, value) in this) {
+        if (!CookieManager.isInternalHeader(name)) add(name, value)
+    }
+}
+
 fun buildRequest(request: Request, callback: UrlRequest.Callback): UrlRequest? {
     val url = request.url.toString()
     val headers: Headers = request.headers
@@ -81,10 +87,7 @@ fun buildRequest(request: Request, callback: UrlRequest.Callback): UrlRequest? {
     )?.apply {
         setHttpMethod(request.method)//设置
         allowDirectExecutor()
-        headers.forEachIndexed { index, _ ->
-            if (headers.name(index) == cookieJarHeader) return@forEachIndexed
-            addHeader(headers.name(index), headers.value(index))
-        }
+        headers.forEachCronetHeader { name, value -> addHeader(name, value) }
         if (requestBody != null) {
             val contentType: MediaType? = requestBody.contentType()
             if (contentType != null) {

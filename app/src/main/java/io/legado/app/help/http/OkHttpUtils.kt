@@ -1,5 +1,6 @@
 package io.legado.app.help.http
 
+import io.legado.app.constant.AppConst
 import io.legado.app.utils.EncodingDetect
 import io.legado.app.utils.GSON
 import io.legado.app.utils.Utf8BomUtils
@@ -23,23 +24,19 @@ import java.io.File
 import java.io.IOException
 import java.nio.charset.Charset
 import java.util.zip.ZipInputStream
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 suspend fun OkHttpClient.newCallResponse(
     retry: Int = 0,
     builder: Request.Builder.() -> Unit
 ): Response {
-    val requestBuilder = Request.Builder()
-    requestBuilder.apply(builder)
-    var response: Response? = null
-    for (i in 0..retry) {
-        response = newCall(requestBuilder.build()).await()
-        if (response.isSuccessful) {
-            return response
-        }
+    val request = Request.Builder().apply(builder).build()
+    repeat(retry.coerceAtLeast(0)) {
+        val response = newCall(request).await()
+        if (response.isSuccessful) return response
+        response.close()
     }
-    return response!!
+    return newCall(request).await()
 }
 
 suspend fun OkHttpClient.newCallResponseBody(
@@ -70,7 +67,16 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { block ->
         }
 
         override fun onResponse(call: Call, response: Response) {
-            block.resume(response)
+            if (!block.isActive) {
+                response.close()
+                return
+            }
+            try {
+                block.resume(response) { _, undelivered, _ -> undelivered.close() }
+            } catch (e: IllegalStateException) {
+                response.close()
+                throw e
+            }
         }
     })
 
@@ -111,8 +117,14 @@ fun ResponseBody.decompressed(): ResponseBody {
 }
 
 fun Request.Builder.addHeaders(headers: Map<String, String>) {
-    headers.forEach {
-        addHeader(it.key, it.value)
+    headers.forEach { (name, value) ->
+        if (name.equals(AppConst.UA_NAME, true) || name.equals("Cookie", true) ||
+            CookieManager.isOriginCredential(name)
+        ) {
+            header(name, value)
+        } else {
+            addHeader(name, value)
+        }
     }
 }
 

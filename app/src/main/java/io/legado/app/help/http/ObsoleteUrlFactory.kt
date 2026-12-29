@@ -2,7 +2,6 @@ package io.legado.app.help.http
 
 import android.os.Build
 import androidx.annotation.RequiresApi
-import io.legado.app.help.http.CookieManager.cookieJarHeader
 import io.legado.app.help.http.SSLHelper.unsafeTrustManager
 import okhttp3.Call
 import okhttp3.Callback
@@ -378,23 +377,7 @@ class ObsoleteUrlFactory(private var client: OkHttpClient) : URLStreamHandlerFac
 
             clientBuilder.networkInterceptors().clear()
             clientBuilder.networkInterceptors().add(networkInterceptor)
-            clientBuilder.addNetworkInterceptor { chain ->
-                var request1 = chain.request()
-                val enableCookieJar = request1.header(cookieJarHeader) != null
-
-                if (enableCookieJar) {
-                    val requestBuilder = request1.newBuilder()
-                    requestBuilder.removeHeader(cookieJarHeader)
-                    request1 = CookieManager.loadRequest(requestBuilder.build())
-                }
-
-                val networkResponse = chain.proceed(request1)
-
-                if (enableCookieJar) {
-                    CookieManager.saveResponse(networkResponse)
-                }
-                networkResponse
-            }
+            clientBuilder.addNetworkInterceptor(cookieInterceptor())
 
             // Use a separate dispatcher so that limits aren't impacted. But use the same executor service!
             clientBuilder.dispatcher(Dispatcher(client.dispatcher.executorService))

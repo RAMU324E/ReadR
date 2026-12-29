@@ -1,14 +1,17 @@
 package io.legado.app.lib.cronet
 
 import androidx.annotation.Keep
-import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.http.CookieManager
 import io.legado.app.help.http.CookieManager.cookieJarHeader
 import io.legado.app.help.http.okHttpClient
 import io.legado.app.utils.DebugLog
 import io.legado.app.utils.asIOException
 import io.legado.app.utils.splitNotBlank
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.EventListener
@@ -37,6 +40,12 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal fun remainingReadNanos(readMillis: Int, callNanos: Long, elapsedNanos: Long): Long {
+    val readNanos = TimeUnit.MILLISECONDS.toNanos(readMillis.toLong())
+    if (callNanos == 0L) return readNanos
+    return minOf(readNanos, (callNanos - elapsedNanos).coerceAtLeast(0L))
+}
+
 
 @Keep
 abstract class AbsCallBack(
@@ -49,15 +58,16 @@ abstract class AbsCallBack(
 
     var mResponse: Response
     private var followCount = 0
-    private var request: UrlRequest? = null
+    @Volatile
+    private var activeRequest: UrlRequest? = null
     private var finished = AtomicBoolean(false)
     private val canceled = AtomicBoolean(false)
     private val callbackResults = ArrayBlockingQueue<CallbackResult>(2)
     private val urlResponseInfoChain = arrayListOf<UrlResponseInfo>()
-    private var cancelJob: Coroutine<*>? = null
-    private var followRedirect = false
+    private var cancelJob: Job? = null
     private var enableCookieJar = false
     private var redirectRequest: Request? = null
+    private val startedNanos = System.nanoTime()
 
     init {
         if (readTimeoutMillis == 0) {
@@ -70,6 +80,10 @@ abstract class AbsCallBack(
         }
     }
 
+
+    // Keep the redirect template free of cookies added for a single network attempt.
+    internal fun networkRequest(): Request =
+        if (enableCookieJar) CookieManager.loadRequest(originalRequest) else originalRequest
 
     @Throws(IOException::class)
     abstract fun waitForDone(urlRequest: UrlRequest): Response
@@ -92,56 +106,41 @@ abstract class AbsCallBack(
         info: UrlResponseInfo,
         newLocationUrl: String
     ) {
-        if (followCount > MAX_FOLLOW_COUNT) {
-            request.cancel()
-            onError(IOException("Too many redirect"))
-            return
-        }
-        if (mCall.isCanceled()) {
-            onError(IOException("Cronet Request Canceled"))
-            request.cancel()
+        if (mCall.isCanceled() || canceled.get()) {
+            cancelActive()
             return
         }
         followCount += 1
-        urlResponseInfoChain.add(info)
         val client = okHttpClient
-        if (originalRequest.url.isHttps
-            && newLocationUrl.startsWith("http://")
-            && client.followSslRedirects
-        ) {
-            followRedirect = true
-        } else if (!originalRequest.url.isHttps
-            && newLocationUrl.startsWith("https://")
-            && client.followSslRedirects
-        ) {
-            followRedirect = true
-        } else if (okHttpClient.followRedirects) {
-            followRedirect = true
+        val schemeChanged = originalRequest.url.isHttps != newLocationUrl.startsWith("https:", true)
+        if (followCount > MAX_FOLLOW_COUNT || !client.followRedirects || (schemeChanged && !client.followSslRedirects)) {
+            onError(IOException("Redirect not allowed or redirect limit exceeded"))
+            cancelActive()
+            return
         }
-
-        if (!followRedirect) {
-            onError(IOException("Too many redirect"))
-        } else {
+        try {
             val response = toResponse(originalRequest, info, urlResponseInfoChain)
             if (enableCookieJar) {
                 CookieManager.saveResponse(response)
             }
+            urlResponseInfoChain.add(info)
             redirectRequest = buildRedirectRequest(response, originalRequest.method, newLocationUrl)
+        } catch (e: Exception) {
+            onError(e.asIOException())
+            cancelActive()
+            return
         }
         request.cancel()
     }
 
 
     override fun onResponseStarted(request: UrlRequest, info: UrlResponseInfo) {
-        this.request = request
-
         val response: Response
         try {
             response = toResponse(originalRequest, info, urlResponseInfoChain, CronetBodySource())
         } catch (e: IOException) {
-            request.cancel()
-            cancelJob?.cancel()
             onError(e)
+            cancelActive()
             return
         }
 
@@ -190,7 +189,7 @@ abstract class AbsCallBack(
     //UrlResponseInfo可能为null
     override fun onFailed(request: UrlRequest, info: UrlResponseInfo?, error: CronetException) {
         callbackResults.add(CallbackResult(CallbackStep.ON_FAILED, null, error))
-        cancelJob?.cancel()
+        cancelActive()
         DebugLog.e(javaClass.name, error.message.toString())
         onError(error.asIOException())
         eventListener?.callFailed(mCall, error)
@@ -198,13 +197,16 @@ abstract class AbsCallBack(
     }
 
     override fun onCanceled(request: UrlRequest?, info: UrlResponseInfo?) {
-        if (followRedirect) {
-            followRedirect = false
-            if (enableCookieJar) {
-                val newRequest = CookieManager.loadRequest(redirectRequest!!)
-                buildRequest(newRequest, this)?.start()
-            } else {
-                buildRequest(redirectRequest!!, this)?.start()
+        val next = redirectRequest
+        redirectRequest = null
+        if (next != null && !mCall.isCanceled() && !canceled.get()) {
+            try {
+                originalRequest = next
+                val redirected = buildRequest(networkRequest(), this) ?: throw IOException("Cronet unavailable")
+                startRequest(redirected)
+            } catch (e: Exception) {
+                cancelActive()
+                onError(e.asIOException())
             }
             return
         }
@@ -216,12 +218,32 @@ abstract class AbsCallBack(
         onError(IOException("Cronet Request Canceled"))
     }
 
-    fun startCheckCancelJob(request: UrlRequest) {
-        cancelJob = Coroutine.async {
-            while (!mCall.isCanceled()) {
+    @Synchronized
+    internal fun startRequest(request: UrlRequest) {
+        if (mCall.isCanceled() || canceled.get()) throw IOException("Cronet request canceled")
+        activeRequest = request
+        request.start()
+    }
+
+    @Synchronized
+    internal fun cancelActive() {
+        if (canceled.getAndSet(true)) return
+        cancelJob?.cancel()
+        activeRequest?.cancel()
+    }
+
+    internal fun startWatching(request: UrlRequest) {
+        cancelJob = CoroutineScope(Dispatchers.IO).launch {
+            while (!mCall.isCanceled() && !canceled.get()) {
                 delay(1000)
             }
-            request.cancel()
+            cancelActive()
+        }
+        try {
+            startRequest(request)
+        } catch (e: Exception) {
+            cancelActive()
+            throw e
         }
     }
 
@@ -412,7 +434,9 @@ abstract class AbsCallBack(
                 }
             }
 
-            return requestBuilder.url(newLocationUrl).build()
+            return CookieManager.redirectHeaders(
+                requestBuilder.url(newLocationUrl).build(), userResponse.request.url
+            )
         }
 
         private fun toResponse(
@@ -434,7 +458,6 @@ abstract class AbsCallBack(
 
         private var buffer = ByteBuffer.allocateDirect(32 * 1024)
         private var closed = false
-        private val timeout = readTimeoutMillis.toLong()
 
         override fun close() {
             cancelJob?.cancel()
@@ -443,7 +466,7 @@ abstract class AbsCallBack(
             }
             closed = true
             if (!finished.get()) {
-                request?.cancel()
+                cancelActive()
             }
         }
 
@@ -464,12 +487,19 @@ abstract class AbsCallBack(
                 buffer.limit(byteCount.toInt())
             }
 
-            request?.read(buffer)
-
-            val result = callbackResults.poll(timeout, TimeUnit.MILLISECONDS)
+            // Cronet owns the body stream after returning headers to OkHttp.
+            val remaining = remainingReadNanos(
+                readTimeoutMillis, mCall.timeout().timeoutNanos(), System.nanoTime() - startedNanos
+            )
+            if (remaining == 0L) {
+                cancelActive()
+                throw IOException("Cronet call timed out")
+            }
+            activeRequest?.read(buffer)
+            val result = callbackResults.poll(remaining, TimeUnit.NANOSECONDS)
             if (result == null) {
-                request?.cancel()
-                throw IOException("Cronet request body read timeout after wait $timeout ms")
+                cancelActive()
+                throw IOException("Cronet response body read timed out")
             }
 
             return when (result.callbackStep) {

@@ -19,21 +19,18 @@ class OldCallback(originalRequest: Request, mCall: Call, readTimeoutMillis: Int)
     override fun waitForDone(urlRequest: UrlRequest): Response {
         //获取okhttp call的完整请求的超时时间
         val timeOutMs: Long = mCall.timeout().timeoutNanos() / 1000000
-        urlRequest.start()
-        startCheckCancelJob(urlRequest)
+        startWatching(urlRequest)
         if (timeOutMs > 0) {
-            mResponseCondition.block(timeOutMs)
+            if (!mResponseCondition.block(timeOutMs)) {
+                cancelActive()
+                throw IOException("Cronet timeout after wait $timeOutMs ms")
+            }
         } else {
             mResponseCondition.block()
         }
-        //ConditionVariable 正常open或者超时open后，检查urlRequest是否完成
-        if (!urlRequest.isDone) {
-            urlRequest.cancel()
-            mException = IOException("Cronet timeout after wait " + timeOutMs + "ms")
-        }
-
-        if (mException != null) {
-            throw mException as IOException
+        mException?.let {
+            cancelActive()
+            throw it
         }
         return mResponse
     }

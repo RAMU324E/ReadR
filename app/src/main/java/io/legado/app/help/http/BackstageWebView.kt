@@ -6,13 +6,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.AndroidRuntimeException
-import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import io.legado.app.constant.AppConst
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
@@ -20,13 +18,13 @@ import io.legado.app.utils.runOnUI
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import org.apache.commons.text.StringEscapeUtils
 import splitties.init.appCtx
-import java.lang.ref.WeakReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -48,8 +46,23 @@ class BackstageWebView(
     private val mHandler = Handler(Looper.getMainLooper())
     private var callback: Callback? = null
     private var mWebView: WebView? = null
+    private var initialClearance = emptySet<String>()
+    @Volatile
+    private var isDestroyed = false
+
+    internal suspend fun prepareCookies(
+        applyCookies: (String) -> Unit = { CookieManager.applyToWebView(it) },
+        readCookies: (String) -> List<String> = { CookieManager.webViewCookies(it) }
+    ) {
+        val target = url ?: return
+        initialClearance = withContext(IO) {
+            if (html.isNullOrEmpty()) applyCookies(target)
+            readCookies(target).flatMap(WebViewVerificationHelper::clearances).toSet()
+        }
+    }
 
     suspend fun getStrResponse(): StrResponse = withTimeout(60000L) {
+        prepareCookies()
         suspendCancellableCoroutine { block ->
             block.invokeOnCancellation {
                 runOnUI {
@@ -69,10 +82,12 @@ class BackstageWebView(
                 }
             }
             runOnUI {
+                if (isDestroyed || !block.isActive) return@runOnUI
                 try {
                     load()
                 } catch (error: Throwable) {
-                    block.resumeWithException(error)
+                    destroy()
+                    if (block.isActive) block.resumeWithException(error)
                 }
             }
         }
@@ -97,11 +112,12 @@ class BackstageWebView(
                 else -> if (headerMap == null) {
                     webView.loadUrl(url!!)
                 } else {
-                    webView.loadUrl(url!!, headerMap)
+                    webView.loadUrl(url!!, WebViewVerificationHelper.webViewHeaders(headerMap, keepCookie = true))
                 }
             }
         } catch (e: Exception) {
             callback?.onError(e)
+            destroy()
         }
     }
 
@@ -112,7 +128,7 @@ class BackstageWebView(
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.blockNetworkImage = true
-        settings.userAgentString = headerMap?.get(AppConst.UA_NAME) ?: AppConfig.userAgent
+        settings.userAgentString = WebViewVerificationHelper.userAgent(headerMap.orEmpty(), AppConfig.userAgent)
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         if (sourceRegex.isNullOrBlank() && overrideUrlRegex.isNullOrBlank()) {
             webView.webViewClient = HtmlWebViewClient()
@@ -122,7 +138,15 @@ class BackstageWebView(
         return webView
     }
 
-    private fun destroy() {
+    internal fun guardedTask(action: () -> Unit) = Runnable {
+        if (!isDestroyed) action()
+    }
+
+    internal fun destroy() {
+        if (isDestroyed) return
+        isDestroyed = true
+        mHandler.removeCallbacksAndMessages(null)
+        callback = null
         mWebView?.destroy()
         mWebView = null
     }
@@ -137,10 +161,10 @@ class BackstageWebView(
     }
 
     private fun setCookie(url: String) {
-        tag?.let {
+        if (!WebViewVerificationHelper.isTargetUrl(url)) return
+        if (tag != null) {
             Coroutine.async(executeContext = IO) {
-                val cookie = CookieManager.getInstance().getCookie(url)
-                CookieStore.setCookie(it, cookie)
+                CookieManager.syncFromWebView(url, this@BackstageWebView.url.orEmpty(), initialClearance)
             }
         }
     }
@@ -163,9 +187,10 @@ class BackstageWebView(
         }
 
         override fun onPageFinished(view: WebView, url: String) {
+            if (isDestroyed || mWebView !== view) return
             setCookie(url)
             if (runnable == null) {
-                runnable = EvalJsRunnable(view, url, getJs())
+                runnable = EvalJsRunnable(url, getJs())
             }
             mHandler.removeCallbacks(runnable!!)
             mHandler.postDelayed(runnable!!, 1000 + delayTime)
@@ -181,42 +206,42 @@ class BackstageWebView(
         }
 
         private inner class EvalJsRunnable(
-            webView: WebView,
             private val url: String,
             private val mJavaScript: String
         ) : Runnable {
             var retry = 0
-            private val mWebView: WeakReference<WebView> = WeakReference(webView)
             override fun run() {
-                mWebView.get()?.evaluateJavascript(mJavaScript) {
+                if (isDestroyed) return
+                mWebView?.evaluateJavascript(mJavaScript) {
                     handleResult(it)
                 }
             }
 
-            private fun handleResult(result: String) = Coroutine.async {
-                if (result.isNotEmpty() && result != "null") {
+            private fun handleResult(result: String?) {
+                if (isDestroyed || mWebView == null) return
+                // Schedule retries on the same thread as teardown.
+                if (result.isNullOrEmpty() || result == "null") {
+                    if (retry++ > 30) {
+                        callback?.onError(NoStackTraceException("js执行超时"))
+                        destroy()
+                    } else {
+                        mHandler.postDelayed(this, 1000)
+                    }
+                    return
+                }
+                Coroutine.async {
                     val content = StringEscapeUtils.unescapeJson(result)
                         .replace(quoteRegex, "")
-                    try {
-                        val response = buildStrResponse(content)
-                        callback?.onResult(response)
-                    } catch (e: Exception) {
-                        callback?.onError(e)
-                    }
-                    mHandler.post {
+                    runOnUI {
+                        if (isDestroyed || mWebView == null) return@runOnUI
+                        try {
+                            callback?.onResult(buildStrResponse(content))
+                        } catch (e: Exception) {
+                            callback?.onError(e)
+                        }
                         destroy()
                     }
-                    return@async
                 }
-                if (retry > 30) {
-                    callback?.onError(NoStackTraceException("js执行超时"))
-                    mHandler.post {
-                        destroy()
-                    }
-                    return@async
-                }
-                retry++
-                mHandler.postDelayed(this@EvalJsRunnable, 1000)
             }
 
             private fun buildStrResponse(content: String): StrResponse {
@@ -264,6 +289,7 @@ class BackstageWebView(
         }
 
         private fun shouldOverrideUrlLoading(requestUrl: String): Boolean {
+            if (isDestroyed || mWebView == null) return true
             overrideUrlRegex?.let {
                 if (requestUrl.matches(it.toRegex())) {
                     try {
@@ -280,6 +306,7 @@ class BackstageWebView(
         }
 
         override fun onLoadResource(view: WebView, resUrl: String) {
+            if (isDestroyed || mWebView !== view) return
             sourceRegex?.let {
                 if (resUrl.matches(it.toRegex())) {
                     try {
@@ -294,10 +321,12 @@ class BackstageWebView(
         }
 
         override fun onPageFinished(webView: WebView, url: String) {
+            if (isDestroyed || mWebView !== webView) return
             setCookie(url)
             if (!javaScript.isNullOrEmpty()) {
-                val runnable = LoadJsRunnable(webView, javaScript)
-                mHandler.postDelayed(runnable, 1000L + delayTime)
+                mHandler.postDelayed(guardedTask {
+                    mWebView?.loadUrl("javascript:$javaScript")
+                }, 1000L + delayTime)
             }
         }
 
@@ -308,16 +337,6 @@ class BackstageWebView(
             error: SslError?
         ) {
             handler?.proceed()
-        }
-
-        private inner class LoadJsRunnable(
-            webView: WebView,
-            private val mJavaScript: String?
-        ) : Runnable {
-            private val mWebView: WeakReference<WebView> = WeakReference(webView)
-            override fun run() {
-                mWebView.get()?.loadUrl("javascript:${mJavaScript}")
-            }
         }
 
     }
