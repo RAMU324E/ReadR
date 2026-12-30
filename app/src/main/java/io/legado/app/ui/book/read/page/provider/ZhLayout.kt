@@ -19,7 +19,8 @@ class ZhLayout(
     width: Int,
     words: List<String>,
     widths: List<Float>,
-    indentSize: Int
+    indentSize: Int,
+    gapBefore: FloatArray? = null,
 ) : Layout(text, textPaint, width, Alignment.ALIGN_NORMAL, 0f, 0f) {
     companion object {
         private val postPanc = hashSetOf(
@@ -56,24 +57,26 @@ class ZhLayout(
         var lineW = 0f
         var cwPre = 0f
         var length = 0
+        var firstWord = 0
         words.forEachIndexed { index, s ->
-            val cw = widths[index]
+            val gap = if (index == firstWord) 0f else gapBefore?.get(length) ?: 0f
+            val cw = widths[index] + gap
             var breakMod: BreakMod
             var breakLine = false
             lineW += cw
             var offset = 0f
             var breakCharCnt = 0
 
-            if (lineW > width) {
+            if (lineW > width && length > lineStart[line]) {
                 /*禁止在行尾的标点处理*/
-                breakMod = if (index >= 1 && isPrePanc(words[index - 1])) {
-                    if (index >= 2 && isPrePanc(words[index - 2])) BreakMod.CPS_2//如果后面还有一个禁首标点则异常
+                breakMod = if (isPrePanc(words[index - 1])) {
+                    if (index >= firstWord + 2 && isPrePanc(words[index - 2])) BreakMod.CPS_2//如果后面还有一个禁首标点则异常
                     else BreakMod.BREAK_ONE_CHAR //无异常场景
                 }
                 /*禁止在行首的标点处理*/
                 else if (isPostPanc(words[index])) {
-                    if (index >= 1 && isPostPanc(words[index - 1])) BreakMod.CPS_1//如果后面还有一个禁首标点则异常，不过三个连续行尾标点的用法不通用
-                    else if (index >= 2 && isPrePanc(words[index - 2])) BreakMod.CPS_3//如果后面还有一个禁首标点则异常
+                    if (isPostPanc(words[index - 1])) BreakMod.CPS_1//如果后面还有一个禁首标点则异常，不过三个连续行尾标点的用法不通用
+                    else if (index >= firstWord + 2 && isPrePanc(words[index - 2])) BreakMod.CPS_3//如果后面还有一个禁首标点则异常
                     else BreakMod.BREAK_ONE_CHAR //无异常场景
                 } else {
                     BreakMod.NORMAL //无异常场景
@@ -98,7 +101,7 @@ class ZhLayout(
                 /*特殊标点使用难保证显示效果，所以不考虑间隔，直接查找到能满足条件的分割字*/
                 var breakLength = 0
                 if (reCheck && index > 2) {
-                    val startPos = if (line == 0) indentSize else getLineStart(line)
+                    val startPos = if (line == 0) indentSize else firstWord
                     breakMod = BreakMod.NORMAL
                     for (i in (index) downTo 1 + startPos) {
                         if (i == index) {
@@ -107,7 +110,7 @@ class ZhLayout(
                         } else {
                             breakIndex++
                             breakLength += words[i].length
-                            cwPre += widths[i]
+                            cwPre += widths[i] + (gapBefore?.get(length - breakLength) ?: 0f)
                         }
                         if (!isPostPanc(words[i]) && !isPrePanc(words[i - 1])) {
                             breakMod = BreakMod.BREAK_MORE_CHAR
@@ -135,23 +138,17 @@ class ZhLayout(
                         breakCharCnt = breakIndex + 1
                     }
 
-                    BreakMod.CPS_1 -> {//模式3 两个后置标点压缩
+                    BreakMod.CPS_1, BreakMod.CPS_2, BreakMod.CPS_3 -> {
                         offset = 0f
                         lineStart[line + 1] = length + s.length
                         breakCharCnt = 0
                     }
-
-                    BreakMod.CPS_2 -> { //模式4 前置标点压缩+前置标点压缩+字
-                        offset = 0f
-                        lineStart[line + 1] = length + s.length
-                        breakCharCnt = 0
-                    }
-
-                    BreakMod.CPS_3 -> {//模式5 前置标点压缩+字+后置标点压缩
-                        offset = 0f
-                        lineStart[line + 1] = length + s.length
-                        breakCharCnt = 0
-                    }
+                }
+                // Punctuation backtracking must leave at least one whole cluster on this line.
+                if (lineStart[line + 1] <= lineStart[line]) {
+                    lineStart[line + 1] = length
+                    offset = cw
+                    breakCharCnt = 1
                 }
                 breakLine = true
             }
@@ -159,27 +156,18 @@ class ZhLayout(
             /*当前行写满情况下的断行*/
             if (breakLine) {
                 lineWidth[line] = lineW - offset
-                lineW = offset
+                firstWord = index + 1 - breakCharCnt
+                val leadingGap = if (breakCharCnt > 0) gapBefore?.get(lineStart[line + 1]) ?: 0f else 0f
+                lineW = offset - leadingGap
                 addLineArray(++line)
-            }
-            /*已到最后一个字符*/
-            if ((words.lastIndex) == index) {
-                if (!breakLine) {
-                    offset = 0f
-                    lineStart[line + 1] = length + s.length
-                    lineWidth[line] = lineW - offset
-                    lineW = offset
-                    addLineArray(++line)
-                }
-                /*写满断行、段落末尾、且需要下移字符，这种特殊情况下要额外多一行*/
-                else if (breakCharCnt > 0) {
-                    lineStart[line + 1] = lineStart[line] + breakCharCnt
-                    lineWidth[line] = lineW
-                    addLineArray(++line)
-                }
             }
             length += s.length
             cwPre = cw
+        }
+        if (length > lineStart[line]) {
+            lineStart[line + 1] = length
+            lineWidth[line] = lineW
+            addLineArray(++line)
         }
 
         lineCount = line

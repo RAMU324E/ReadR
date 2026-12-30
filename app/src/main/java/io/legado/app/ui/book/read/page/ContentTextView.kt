@@ -424,20 +424,27 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
             val textPage = relativePage(relativePos)
             for ((lineIndex, textLine) in textPage.lines.withIndex()) {
                 if (textLine.isTouch(x, y, relativeOffset)) {
-                    for ((charIndex, textColumn) in textLine.columns.withIndex()) {
-                        if (textColumn.isTouch(x)) {
-                            touched.invoke(
-                                relativeOffset,
-                                TextPos(relativePos, lineIndex, charIndex),
-                                textPage, textLine, textColumn
-                            )
-                            return
-                        }
-                    }
+                    val index = columnAt(textLine.columns, x) ?: continue
+                    touched.invoke(
+                        relativeOffset,
+                        TextPos(relativePos, lineIndex, index),
+                        textPage, textLine, textLine.columns[index]
+                    )
                     return
                 }
             }
         }
+    }
+
+    private fun columnAt(columns: List<BaseColumn>, x: Float): Int? {
+        for (i in columns.indices) {
+            val column = columns[i]
+            if (x >= column.start && x <= column.end) return i
+            if (i < columns.lastIndex && x > column.end && x < columns[i + 1].start) {
+                return if (x > (column.end + columns[i + 1].start) * 0.5f) i + 1 else i
+            }
+        }
+        return null
     }
 
     /**
@@ -478,16 +485,15 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
                         }
                     }
                     val columns = textLine.columns
-                    for (charIndex in columns.indices) {
-                        val textColumn = columns[charIndex]
-                        if (textColumn.isTouch(x)) {
-                            touched.invoke(
-                                relativeOffset,
-                                TextPos(relativePos, lineIndex, charIndex),
-                                textPage, textLine, textColumn
-                            )
-                            return
-                        }
+                    if (columns.isEmpty()) continue
+                    val index = columnAt(columns, x)
+                    if (index != null) {
+                        touched.invoke(
+                            relativeOffset,
+                            TextPos(relativePos, lineIndex, index),
+                            textPage, textLine, columns[index]
+                        )
+                        return
                     }
                     val isLast = columns.first().start < x
                     val charIndex = if (isLast) columns.lastIndex + 1 else -1

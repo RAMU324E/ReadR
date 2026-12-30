@@ -18,6 +18,7 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.lib.prefs.SwitchPreference
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.backgroundColor
@@ -26,6 +27,7 @@ import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
+import io.legado.app.ui.config.notifyTypographyChanged
 import io.legado.app.ui.widget.number.NumberPickerDialog
 import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
@@ -136,9 +138,19 @@ class MoreConfigDialog : BasePrefDialogFragment() {
 
         override fun onResume() {
             super.onResume()
+            syncTypography()
             preferenceManager
                 .sharedPreferences
                 ?.registerOnSharedPreferenceChangeListener(this)
+        }
+
+        private fun syncTypography() {
+            upPreferenceSummary(PreferKey.rubyFontScale, AppConfig.rubyFontScale.toString())
+            for (key in listOf(PreferKey.rubySoftColor, PreferKey.useZhLayout,
+                PreferKey.textFullJustify, PreferKey.textBottomJustify)) {
+                findPreference<SwitchPreference>(key)?.isChecked =
+                    getPrefBoolean(key, key != PreferKey.useZhLayout)
+            }
         }
 
         override fun onPause() {
@@ -173,9 +185,21 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                 PreferKey.textFullJustify,
                 PreferKey.textBottomJustify,
                 PreferKey.useZhLayout,
+                PreferKey.rubyFontScale,
                 PreferKey.rubySoftColor -> {
-                    postEvent(EventBus.UP_CONFIG, arrayListOf(5))
+                    syncTypography()
+                    notifyTypographyChanged()
                 }
+
+                PreferKey.quoteHighlightEnable,
+                PreferKey.quoteColorPreset,
+                PreferKey.quoteCustomColorLight,
+                PreferKey.quoteCustomColorDark,
+                PreferKey.quoteBoldEnable,
+                PreferKey.quoteInnerDistinct,
+                PreferKey.panguSpacingEnable,
+                PreferKey.titleDecorStyle,
+                PreferKey.sceneDividerStyle -> notifyTypographyChanged()
 
                 PreferKey.showBrightnessView -> {
                     postEvent(PreferKey.showBrightnessView, "")
@@ -240,12 +264,7 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                         .setMaxValue(70)
                         .setMinValue(30)
                         .setValue(AppConfig.rubyFontScale)
-                        .show {
-                            AppConfig.rubyFontScale = it
-                            upPreferenceSummary(PreferKey.rubyFontScale, it.toString())
-                            ChapterProvider.upStyle()
-                            ReadBook.loadContent(false)
-                        }
+                        .show { AppConfig.rubyFontScale = it }
                 }
             }
             return super.onPreferenceTreeClick(preference)

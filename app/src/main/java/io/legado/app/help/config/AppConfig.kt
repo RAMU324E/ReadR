@@ -6,6 +6,7 @@ import io.legado.app.BuildConfig
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
+import io.legado.app.ui.book.read.page.provider.TypographyStyleHelper
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefInt
@@ -512,6 +513,66 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
 
     val rubySoftColor: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.rubySoftColor, true)
+
+    var quoteHighlightEnable: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.quoteHighlightEnable, true)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.quoteHighlightEnable, value)
+        }
+
+    var quoteColorPreset: String
+        get() = appCtx.getPrefString(PreferKey.quoteColorPreset) ?: TypographyStyleHelper.PRESET_AUTO
+        set(value) {
+            appCtx.putPrefString(PreferKey.quoteColorPreset, value)
+        }
+
+    var quoteCustomColorLight: Int
+        get() = appCtx.getPrefInt(
+            PreferKey.quoteCustomColorLight,
+            TypographyStyleHelper.DEFAULT_CUSTOM_LIGHT
+        )
+        set(value) {
+            appCtx.putPrefInt(PreferKey.quoteCustomColorLight, value)
+        }
+
+    var quoteCustomColorDark: Int
+        get() = appCtx.getPrefInt(
+            PreferKey.quoteCustomColorDark,
+            TypographyStyleHelper.DEFAULT_CUSTOM_DARK
+        )
+        set(value) {
+            appCtx.putPrefInt(PreferKey.quoteCustomColorDark, value)
+        }
+
+    var quoteBoldEnable: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.quoteBoldEnable, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.quoteBoldEnable, value)
+        }
+
+    var quoteInnerDistinct: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.quoteInnerDistinct, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.quoteInnerDistinct, value)
+        }
+
+    var panguSpacingEnable: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.panguSpacingEnable, true)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.panguSpacingEnable, value)
+        }
+
+    var titleDecorStyle: String
+        get() = appCtx.getPrefString(PreferKey.titleDecorStyle) ?: TypographyStyleHelper.TITLE_DECOR_LINE
+        set(value) {
+            appCtx.putPrefString(PreferKey.titleDecorStyle, value)
+        }
+
+    var sceneDividerStyle: String
+        get() = appCtx.getPrefString(PreferKey.sceneDividerStyle) ?: TypographyStyleHelper.SCENE_DIVIDER_LINE
+        set(value) {
+            appCtx.putPrefString(PreferKey.sceneDividerStyle, value)
+        }
 
     val doublePageHorizontal: String?
         get() = appCtx.getPrefString(PreferKey.doublePageHorizontal)

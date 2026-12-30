@@ -5,21 +5,25 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import androidx.annotation.Keep
+import androidx.core.graphics.withScale
+import io.legado.app.help.PaintPool
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.lib.theme.ThemeStore
-import io.legado.app.utils.ColorUtils
 import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextLine.Companion.emptyTextLine
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.book.read.page.provider.RubyLayoutHelper
+import io.legado.app.ui.book.read.page.provider.TypographyStyleHelper
+import io.legado.app.utils.ColorUtils
 
 @Keep
-data class RubyColumn(
+data class RubyColumn @JvmOverloads constructor(
     override var start: Float,
     override var end: Float,
     val ruby: String,
+    val quoteKind: Byte = TypographyStyleHelper.QUOTE_NONE,
 ) : BaseColumn {
 
     override var textLine: TextLine = emptyTextLine
@@ -173,18 +177,13 @@ data class RubyColumn(
         } else {
             ChapterProvider.contentRubyPaint
         }
-        val baseColor = if (textLine.isReadAloud) {
-            ThemeStore.accentColor
-        } else {
-            ReadBookConfig.textColor
-        }
-        val textColor = if (!textLine.isReadAloud && AppConfig.rubySoftColor && !AppConfig.isEInkMode) {
-            ColorUtils.withAlpha(baseColor, 0.74f)
-        } else {
-            baseColor
-        }
-        if (rubyPaint.color != textColor) {
-            rubyPaint.color = textColor
+        val soft = AppConfig.rubySoftColor && !AppConfig.isEInkMode
+        val textColor = when {
+            textLine.isReadAloud -> ThemeStore.accentColor
+            quoteKind != TypographyStyleHelper.QUOTE_NONE && !AppConfig.isEInkMode &&
+                AppConfig.quoteHighlightEnable -> ChapterProvider.resolveQuoteColor(quoteKind, softRuby = soft)
+            soft -> ColorUtils.withAlpha(ReadBookConfig.textColor, 0.74f)
+            else -> ReadBookConfig.textColor
         }
         val baseline = textLine.rubyTopPadding - rubyPaint.fontMetrics.descent
         val rubyWidth = ensureMetrics(rubyPaint)
@@ -275,13 +274,19 @@ data class RubyColumn(
         val drawCenterX = resolvedCenterX
         val scaleX = resolvedScaleX
         val drawX = drawCenterX - cachedExactCenterX
-        if (scaleX < 1f) {
-            canvas.save()
-            canvas.scale(scaleX, 1f, drawCenterX, 0f)
-            canvas.drawText(ruby, drawX, baseline, rubyPaint)
-            canvas.restore()
-        } else {
-            canvas.drawText(ruby, drawX, baseline, rubyPaint)
+        val paint = PaintPool.obtain()
+        try {
+            paint.set(rubyPaint)
+            paint.color = textColor
+            if (scaleX < 1f) {
+                canvas.withScale(scaleX, 1f, drawCenterX, 0f) {
+                    drawText(ruby, drawX, baseline, paint)
+                }
+            } else {
+                canvas.drawText(ruby, drawX, baseline, paint)
+            }
+        } finally {
+            PaintPool.recycle(paint)
         }
     }
 

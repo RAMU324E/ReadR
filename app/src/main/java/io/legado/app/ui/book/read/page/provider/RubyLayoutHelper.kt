@@ -91,6 +91,7 @@ object RubyLayoutHelper {
         rubySpans: List<RubySpan>,
         lineStart: Int,
         lineEnd: Int,
+        includeSilent: Boolean = false,
     ): List<RubySpan> {
         if (rubySpans.isEmpty() || lineEnd <= lineStart) {
             return emptyList()
@@ -111,7 +112,7 @@ object RubyLayoutHelper {
             val clippedStart = max(span.start, lineStart)
             val clippedEnd = min(span.end, lineEnd)
             val rubySlice = sliceRubyText(span, clippedStart, clippedEnd)
-            if (rubySlice.isNotBlank()) {
+            if (includeSilent || rubySlice.isNotBlank()) {
                 result.add(RubySpan(clippedStart, clippedEnd, rubySlice))
             }
         }

@@ -1267,4 +1267,62 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="default_and_candidate_covers">Default &amp; Candidate Covers</string>
     <string name="searching_cover_from_source">Searching covers from sources…</string>
     <string name="bookshelf_filter_empty">No books match the current filter</string>
+
+    <string name="typography_setting">Reading typography</string>
+    <string name="typography_setting_s">Dialogue colors, CJK spacing, chapter titles, scene dividers, and ruby text</string>
+    <string name="typography_category_dialogue">Dialogue and text</string>
+    <string name="typography_category_decor">Chapter titles and scene dividers</string>
+    <string name="typography_category_layout">Layout and ruby text</string>
+    <string name="quote_highlight_title">Color quoted dialogue</string>
+    <string name="quote_highlight_summary">Color dialogue between matching quotation marks. Styling is simplified on E Ink displays.</string>
+    <string name="quote_color_style_title">Dialogue colors</string>
+    <string name="quote_color_style_summary">Choose an adaptive palette, a preset, or custom colors</string>
+    <string name="quote_preset_auto">Adaptive</string>
+    <string name="quote_preset_terracotta">Terracotta</string>
+    <string name="quote_preset_pine">Pine green</string>
+    <string name="quote_preset_slate">Slate blue</string>
+    <string name="quote_preset_custom">Custom colors</string>
+    <string name="quote_preset_custom_short">Custom</string>
+    <string name="quote_pick_custom_color">Pick a color</string>
+    <string name="quote_preview_prose">My teacher stopped me as soon as I walked in.</string>
+    <string name="quote_preview_dialogue">「There’s been a change to this morning’s schedule.」</string>
+    <string name="quote_preview_inner">『Was it because of what happened…?』</string>
+    <string name="quote_bold_title">Slightly bolder dialogue</string>
+    <string name="quote_bold_summary">Make quoted speech a little heavier to distinguish it from narration</string>
+    <string name="quote_inner_distinct_title">Distinguish double corner quotes 『』</string>
+    <string name="quote_inner_distinct_summary">Use a softer secondary color for thoughts, letters, or quotations inside 『』</string>
+    <string name="pangu_spacing_title">Space CJK text from Latin letters and numbers</string>
+    <string name="pangu_spacing_summary">Add a small gap between CJK characters and Latin letters or numbers without changing the text</string>
+    <string name="title_decor_title">Chapter title decoration</string>
+    <string name="title_decor_none">None</string>
+    <string name="title_decor_line">Thin line below</string>
+    <string name="title_decor_bar">Vertical bar on the left</string>
+    <string name="scene_divider_title">Scene divider style</string>
+    <string name="scene_divider_none">Keep original symbols</string>
+    <string name="scene_divider_line">Centered hairline</string>
+    <string name="scene_divider_stars">Three stars</string>
+    <string name="typography_quick_button">Typography</string>
+    <string name="typography_quick_title">Typography styles</string>
+    <string name="typography_more_settings">All typography settings</string>
+
+    <string-array name="title_decor_titles">
+        <item>@string/title_decor_none</item>
+        <item>@string/title_decor_line</item>
+        <item>@string/title_decor_bar</item>
+    </string-array>
+    <string-array name="title_decor_values" translatable="false">
+        <item>none</item>
+        <item>line</item>
+        <item>bar</item>
+    </string-array>
+    <string-array name="scene_divider_titles">
+        <item>@string/scene_divider_none</item>
+        <item>@string/scene_divider_line</item>
+        <item>@string/scene_divider_stars</item>
+    </string-array>
+    <string-array name="scene_divider_values" translatable="false">
+        <item>none</item>
+        <item>line</item>
+        <item>stars</item>
+    </string-array>
 </resources>

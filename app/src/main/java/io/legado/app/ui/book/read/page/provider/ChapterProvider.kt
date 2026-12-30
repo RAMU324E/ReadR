@@ -9,6 +9,7 @@ import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.core.graphics.toColorInt
 import androidx.core.os.postDelayed
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
@@ -18,6 +19,7 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.book.BookContent
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.page.entities.TextChapter
@@ -167,6 +169,76 @@ object ChapterProvider {
     }
 
     private var upViewSizeRunnable: Runnable? = null
+
+    private class QuoteColors(
+        val solidBackground: String?,
+        val background: Int,
+        val text: Int,
+        val accent: Int,
+        val preset: String,
+        val light: Int,
+        val dark: Int,
+    ) {
+        private fun resolve(kind: Byte) = TypographyStyleHelper.resolveQuoteColor(
+            background, text, accent, preset, light, dark,
+            innerQuote = kind == TypographyStyleHelper.QUOTE_INNER
+        )
+
+        val primary = resolve(TypographyStyleHelper.QUOTE_PRIMARY)
+        val inner = resolve(TypographyStyleHelper.QUOTE_INNER)
+        val softPrimary by lazy { soften(primary) }
+        val softInner by lazy { soften(inner) }
+
+        private fun soften(color: Int): Int {
+            val alpha = TypographyStyleHelper.resolveSoftRubyAlpha(color, background)
+            return (alpha shl 24) or (color and 0xFFFFFF)
+        }
+    }
+
+    @Volatile
+    private var quoteColors: QuoteColors? = null
+
+    fun effectiveQuoteBackgroundColor(): Int = currentQuoteColors().background
+
+    private fun currentQuoteColors(): QuoteColors {
+        val config = ReadBookConfig.durConfig
+        val cached = quoteColors
+        val text = config.curTextColor()
+        // Solid themes can change before upBg refreshes the drawable and its mean color.
+        val solid = if (config.curBgType() == 0) config.curBgStr() else null
+        val solidColor = when {
+            solid == null -> null
+            cached != null && cached.solidBackground == solid -> cached.background
+            else -> runCatching { solid.toColorInt() }.getOrNull()
+        }
+        // Image means sample the footer, which can have the opposite polarity to the text area.
+        val background = solidColor ?: if (cached != null && cached.solidBackground == null &&
+            cached.text == text
+        ) cached.background else TypographyStyleHelper.imageReferenceBackground(text)
+        val accent = ThemeStore.accentColor
+        val preset = AppConfig.quoteColorPreset
+        val light = AppConfig.quoteCustomColorLight
+        val dark = AppConfig.quoteCustomColorDark
+        return if (cached != null && cached.background == background &&
+            cached.text == text && cached.accent == accent && cached.preset == preset &&
+            cached.light == light && cached.dark == dark
+        ) {
+            cached
+        } else {
+            val source = if (solidColor != null) solid else null
+            QuoteColors(source, background, text, accent, preset, light, dark).also { quoteColors = it }
+        }
+    }
+
+    @JvmOverloads
+    fun resolveQuoteColor(quoteKind: Byte, softRuby: Boolean = false): Int {
+        val colors = currentQuoteColors()
+        return if (quoteKind == TypographyStyleHelper.QUOTE_INNER) {
+            if (softRuby) colors.softInner else colors.inner
+        } else {
+            if (softRuby) colors.softPrimary else colors.primary
+        }
+    }
 
     init {
         upStyle()

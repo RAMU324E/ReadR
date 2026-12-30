@@ -72,6 +72,13 @@
             app:iconSpaceReserved="false" />
 
         <io.legado.app.lib.prefs.Preference
+            android:icon="@drawable/ic_cfg_typography"
+            android:key="typography_setting"
+            android:summary="@string/typography_setting_s"
+            android:title="@string/typography_setting"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.Preference
             android:icon="@drawable/ic_cfg_tts"
             android:key="tts_setting"
             android:summary="@string/tts_setting_s"

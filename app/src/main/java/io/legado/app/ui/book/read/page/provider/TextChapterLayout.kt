@@ -41,7 +41,6 @@ import kotlinx.coroutines.launch
 import java.util.LinkedList
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 class TextChapterLayout(
     scope: CoroutineScope,
@@ -59,6 +58,7 @@ class TextChapterLayout(
 
     companion object {
         private val EMPTY_INT_ARRAY = IntArray(0)
+        private val NO_QUOTES = ByteArray(0)
         private val IMAGE_IDENTITY_MAP = intArrayOf(0, 1)
     }
 
@@ -96,6 +96,12 @@ class TextChapterLayout(
     private val textFullJustify = ReadBookConfig.textFullJustify
     private val pageAnim = book.getPageAnim()
     private val readAloudUseRuby = book.getReadAloudUseRuby()
+    private val quoteHighlightEnable = AppConfig.quoteHighlightEnable && !AppConfig.isEInkMode
+    private val quoteInnerDistinct = AppConfig.quoteInnerDistinct
+    private val panguSpacingEnable = AppConfig.panguSpacingEnable
+    private val panguGap = contentPaint.textSize * 0.16f
+    private val titleDecorStyle = AppConfig.titleDecorStyle
+    private val sceneDividerStyle = AppConfig.sceneDividerStyle
 
     private var pendingTextPage = TextPage()
 
@@ -173,6 +179,13 @@ class TextChapterLayout(
         textPage.isCompleted = true
         textPage.textChapter = textChapter
         textPage.upLinesPosition()
+        // Bridge final line spacing only between title lines in the same page column.
+        for (i in 0 until textPage.lines.lastIndex) {
+            val line = textPage.lines[i]
+            val next = textPage.lines[i + 1]
+            if (!line.isTitle || line.isTitleCentered || !next.isTitle) break
+            if (line.isLeftLine == next.isLeftLine) line.titleBarHeight = next.lineTop - line.lineTop
+        }
         textPage.upRenderHeight()
         textPages.add(textPage)
         channel.trySend(textPage)
@@ -230,7 +243,7 @@ class TextChapterLayout(
 
         if (titleMode != 2 || bookChapter.isVolume || contents.isEmpty()) {
             //标题非隐藏
-            displayTitle.splitNotBlank("\n").forEach { text ->
+            displayTitle.splitNotBlank("\n").forEachIndexed { index, text ->
                 setTypeText(
                     book,
                     if (AppConfig.enableReview) text + ChapterProvider.reviewChar else text,
@@ -239,12 +252,14 @@ class TextChapterLayout(
                     titlePaintFontMetrics,
                     imageStyle,
                     isTitle = true,
+                    isFirstLine = index == 0,
                     emptyContent = contents.isEmpty(),
                     isVolumeTitle = bookChapter.isVolume
                 )
                 pendingTextPage.lines.last().isParagraphEnd = true
                 stringBuilder.append("\n")
             }
+            pendingTextPage.lines.lastOrNull()?.isTitleLastLine = true
             durY += titleBottomSpacing
 
             // 如果是单图模式且当前页有内容，强制分页
@@ -259,6 +274,9 @@ class TextChapterLayout(
             currentCoroutineContext().ensureActive()
             val paragraphRuby = rubyList.getOrNull(index).orEmpty()
             val paragraphFootnotes = footnoteList.getOrNull(index).orEmpty()
+            val isSceneDivider = paragraphFootnotes.isEmpty() && paragraphRuby.isEmpty() &&
+                sceneDividerStyle != TypographyStyleHelper.SCENE_DIVIDER_NONE &&
+                TypographyStyleHelper.isSceneDividerLine(content)
             if (isTextImageStyle) {
                 //图片样式为文字嵌入类型
                 var text = content.replace(ChapterProvider.srcReplaceChar, "▣")
@@ -294,7 +312,9 @@ class TextChapterLayout(
                     imageStyle,
                     srcList = srcList,
                     rubySpans = remappedRuby,
-                    footnoteSpans = remappedFootnotes
+                    footnoteSpans = remappedFootnotes,
+                    quoteKinds = scanQuotes(text),
+                    isSceneDivider = isSceneDivider
                 )
             } else {
                 if (isSingleImageStyle && isSetTypedImage) {
@@ -302,7 +322,15 @@ class TextChapterLayout(
                     prepareNextPageIfNeed()
                 }
                 var start = 0
-                if (content.contains("<img")) {
+                var displayStart = 0
+                val hasImages = content.contains("<img")
+                // A block image occupies one display position, regardless of its markup length.
+                val quoteKinds = if (hasImages && quoteHighlightEnable) {
+                    scanQuotes(AppPattern.imgPattern.matcher(content).replaceAll(ChapterProvider.srcReplaceChar))
+                } else {
+                    scanQuotes(content)
+                }
+                if (hasImages) {
                     val matcher = AppPattern.imgPattern.matcher(content)
                     while (matcher.find()) {
                         currentCoroutineContext().ensureActive()
@@ -328,7 +356,8 @@ class TextChapterLayout(
                                 imageStyle,
                                 isFirstLine = start == 0,
                                 rubySpans = sliceRuby,
-                                footnoteSpans = sliceFootnotes
+                                footnoteSpans = sliceFootnotes,
+                                quoteKinds = quoteKinds.forSlice(displayStart, text.length)
                             )
                         }
                         setTypeImage(
@@ -338,6 +367,7 @@ class TextChapterLayout(
                             imageStyle
                         )
                         isSetTypedImage = true
+                        displayStart += text.length + ChapterProvider.srcReplaceChar.length
                         start = matcher.end()
                     }
                 }
@@ -367,7 +397,9 @@ class TextChapterLayout(
                             imageStyle,
                             isFirstLine = start == 0,
                             rubySpans = sliceRuby,
-                            footnoteSpans = sliceFootnotes
+                            footnoteSpans = sliceFootnotes,
+                            quoteKinds = quoteKinds.forSlice(displayStart, text.length),
+                            isSceneDivider = isSceneDivider
                         )
                     }
                 }
@@ -388,6 +420,15 @@ class TextChapterLayout(
         onPageCompleted()
         onCompleted()
     }
+
+    private fun scanQuotes(text: String): ByteArray = if (quoteHighlightEnable) {
+        TypographyStyleHelper.computeParagraphQuoteKinds(text, quoteInnerDistinct)
+    } else {
+        NO_QUOTES
+    }
+
+    private fun ByteArray.forSlice(start: Int, length: Int): ByteArray =
+        if (isEmpty() || length == size) this else copyOfRange(start, start + length)
 
     /**
      * 排版图片
@@ -470,6 +511,30 @@ class TextChapterLayout(
         durY += textHeight * paragraphSpacing / 10f
     }
 
+    private fun panguGaps(
+        text: String,
+        widths: FloatArray,
+        indentSize: Int,
+        footnotes: List<FootnoteSpan>,
+    ): FloatArray? {
+        var gaps: FloatArray? = null
+        var previous = indentSize
+        for (next in indentSize + 1 until text.length) {
+            if (widths[next] == 0f && !isZeroWidthChar(text[next])) continue
+            // The first code point is the base, before any trailing variation selectors.
+            val nextBase = text.codePointAt(next)
+            if (widths[previous] > 0f && widths[next] > 0f &&
+                TypographyStyleHelper.needsPanguSpace(text.codePointAt(previous), nextBase) &&
+                findOverlappingFootnote(footnotes, previous, next + Character.charCount(nextBase)) == null
+            ) {
+                if (gaps == null) gaps = FloatArray(text.length)
+                gaps[next] = panguGap
+            }
+            previous = next
+        }
+        return gaps
+    }
+
     /**
      * 排版文字
      */
@@ -487,30 +552,49 @@ class TextChapterLayout(
         isVolumeTitle: Boolean = false,
         srcList: LinkedList<String>? = null,
         rubySpans: List<RubySpan> = emptyList(),
-        footnoteSpans: List<FootnoteSpan> = emptyList()
+        footnoteSpans: List<FootnoteSpan> = emptyList(),
+        quoteKinds: ByteArray = NO_QUOTES,
+        isSceneDivider: Boolean = false,
     ) {
         val widthsArray = allocateFloatArray(text.length)
         textPaint.getTextWidthsCompat(text, widthsArray)
+        val hasIndent = !isTitle && isFirstLine && text.startsWith(paragraphIndent)
+        val indentSize = if (hasIndent) paragraphIndent.length else 0
+        val gapBefore = if (panguSpacingEnable && !isTitle && !isSceneDivider) {
+            panguGaps(text, widthsArray, indentSize, footnoteSpans)
+        } else null
+        val centerTitle = isTitle && (isMiddleTitle || emptyContent || isVolumeTitle ||
+            imageStyle?.uppercase() == Book.imgStyleSingle)
+        val titleBarGutter = if (isTitle && !centerTitle && titleDecorStyle == TypographyStyleHelper.TITLE_DECOR_BAR) {
+            10.dpToPx()
+        } else 0
+        val layoutWidth = (visibleWidth - titleBarGutter).coerceAtLeast(1)
         var zhWords: ArrayList<String>? = null
         var zhWidths: ArrayList<Float>? = null
-        val layout = if (useZhLayout) {
-            val (words, widths) = measureTextSplit(text, widthsArray)
-            zhWords = words
-            zhWidths = widths
-            val indentSize = if (isFirstLine) paragraphIndent.length else 0
-            ZhLayout(text, textPaint, visibleWidth, words, widths, indentSize)
-        } else {
-            StaticLayout(text, textPaint, visibleWidth, Layout.Alignment.ALIGN_NORMAL, 0f, 0f, true)
+        val lineEnds = when {
+            isSceneDivider -> intArrayOf(text.length)
+            useZhLayout -> {
+                val (words, widths) = measureTextSplit(text, widthsArray)
+                zhWords = words
+                zhWidths = widths
+                val layout = ZhLayout(text, textPaint, layoutWidth, words, widths, indentSize, gapBefore)
+                IntArray(layout.lineCount) { layout.getLineEnd(it) }
+            }
+            gapBefore != null -> TypographyStyleHelper.fitSpacedLines(text, widthsArray, gapBefore, layoutWidth)
+            else -> {
+                val layout = StaticLayout(text, textPaint, layoutWidth, Layout.Alignment.ALIGN_NORMAL, 0f, 0f, true)
+                IntArray(layout.lineCount) { layout.getLineEnd(it) }
+            }
         }
         durY = when {
             //标题y轴居中
             emptyContent && textPages.isEmpty() -> {
                 val textPage = pendingTextPage
                 if (textPage.lineSize == 0) {
-                    val ty = (visibleHeight - layout.lineCount * textHeight) / 2
+                    val ty = (visibleHeight - lineEnds.size * textHeight) / 2
                     if (ty > titleTopSpacing) ty else titleTopSpacing.toFloat()
                 } else {
-                    var textLayoutHeight = layout.lineCount * textHeight
+                    var textLayoutHeight = lineEnds.size * textHeight
                     val fistLine = textPage.getLine(0)
                     if (fistLine.lineTop < textLayoutHeight + titleTopSpacing) {
                         textLayoutHeight = fistLine.lineTop - titleTopSpacing
@@ -527,7 +611,7 @@ class TextChapterLayout(
             isTitle && textPages.isEmpty() && pendingTextPage.lines.isEmpty() -> {
                 when (imageStyle?.uppercase()) {
                     Book.imgStyleSingle -> {
-                        val ty = (visibleHeight - layout.lineCount * textHeight) / 2
+                        val ty = (visibleHeight - lineEnds.size * textHeight) / 2
                         if (ty > titleTopSpacing) ty else titleTopSpacing.toFloat()
                     }
 
@@ -539,11 +623,13 @@ class TextChapterLayout(
         }
         var zhWordIndex = 0
         var zhCharOffset = 0
-        for (lineIndex in 0 until layout.lineCount) {
-            val lineStart = layout.getLineStart(lineIndex)
-            val lineEnd = layout.getLineEnd(lineIndex)
+        for (lineIndex in lineEnds.indices) {
+            val lineStart = if (lineIndex == 0) 0 else lineEnds[lineIndex - 1]
+            val lineEnd = lineEnds[lineIndex]
+            if (lineEnd <= lineStart) continue
             val lineRubyPadding = resolveRubyPadding(rubySpans, lineStart, lineEnd, isTitle)
-            val textLine = TextLine(isTitle = isTitle)
+            val textLine = TextLine(isTitle = isTitle, isTitleCentered = centerTitle, isSceneDivider = isSceneDivider)
+            textLine.isTitleFirstLine = isTitle && isFirstLine && lineStart == 0
             prepareNextPageIfNeed(durY + textHeight + lineRubyPadding)
             val lineText = text.substring(lineStart, lineEnd)
             val words: List<String>
@@ -572,7 +658,10 @@ class TextChapterLayout(
                 words = split.first
                 widths = split.second
             }
-            val desiredWidth = widths.fastSum()
+            val gaps = gapBefore?.takeIf { boundaries ->
+                (lineStart + 1 until lineEnd).any { boundaries[it] > 0f }
+            }
+            textLine.hasPanguSpacing = gaps != null
             val lineFootnotes = sliceLineFootnotes(footnoteSpans, lineStart, lineEnd)
             textLine.text = lineText
             val hasLineRuby = readAloudUseRuby && rubySpans.isNotEmpty()
@@ -589,56 +678,33 @@ class TextChapterLayout(
                 textLine.readAloudDisplayToSpeakMap = readAloudLineData.displayToSpeakMap
             }
             when {
-                lineIndex == 0 && layout.lineCount > 1 && !isTitle && isFirstLine -> {
+                isSceneDivider -> addSceneDividerColumns(textLine, words)
+                lineIndex == 0 && lineEnds.size > 1 && hasIndent && words.size >= indentSize -> {
                     //多行的第一行 非标题
                     addCharsToLineFirst(
                         book, absStartX, textLine, words, textPaint,
-                        desiredWidth, widths, srcList, lineStart, lineFootnotes
+                        widths, srcList, lineStart, lineFootnotes, quoteKinds, gaps
                     )
                 }
 
-                lineIndex == layout.lineCount - 1 -> {
-                    //最后一行、单行
-                    //标题x轴居中
-                    val startX = if (
-                        isTitle &&
-                        (isMiddleTitle || emptyContent || isVolumeTitle
-                                || imageStyle?.uppercase() == Book.imgStyleSingle)
-                    ) {
-                        (visibleWidth - desiredWidth) / 2
-                    } else {
-                        0f
-                    }
+                lineIndex == lineEnds.lastIndex || centerTitle -> {
+                    val startX = if (centerTitle) (visibleWidth - widths.fastSum()) / 2 else titleBarGutter.toFloat()
                     addCharsToLineNatural(
                         book, absStartX, textLine, words,
-                        startX, !isTitle && lineIndex == 0, widths, srcList,
-                        lineStart, lineFootnotes
+                        startX, hasIndent && lineIndex == 0, widths, srcList,
+                        lineStart, lineFootnotes, quoteKinds, gaps
                     )
                 }
 
                 else -> {
-                    if (
-                        isTitle &&
-                        (isMiddleTitle || emptyContent || isVolumeTitle
-                                || imageStyle?.uppercase() == Book.imgStyleSingle)
-                    ) {
-                        //标题居中
-                        val startX = (visibleWidth - desiredWidth) / 2
-                        addCharsToLineNatural(
-                            book, absStartX, textLine, words,
-                            startX, false, widths, srcList,
-                            lineStart, lineFootnotes
-                        )
-                    } else {
-                        //中间行
-                        addCharsToLineMiddle(
-                            book, absStartX, textLine, words, textPaint,
-                            desiredWidth, 0f, widths, srcList,
-                            lineStart, lineFootnotes
-                        )
-                    }
+                    addCharsToLineMiddle(
+                        book, absStartX, textLine, words, textPaint,
+                        titleBarGutter.toFloat(), widths, srcList,
+                        lineStart, lineFootnotes, quoteKinds, gaps
+                    )
                 }
             }
+            if (quoteKinds.isNotEmpty()) textLine.quoteLineKind = classifyQuotes(textLine)
             addRubyColumns(textLine, rubySpans, lineStart, lineEnd)
             if (doublePage) {
                 textLine.isLeftLine = absStartX < viewWidth / 2
@@ -676,6 +742,17 @@ class TextChapterLayout(
         textLine.pagePosition = sbLength
     }
 
+    private fun addSceneDividerColumns(line: TextLine, words: List<String>) {
+        val width = TextLine.sceneDividerWidth(sceneDividerStyle, visibleWidth)
+        val left = absStartX + (visibleWidth - width) * 0.5f
+        line.startX = left
+        for (i in words.indices) {
+            val start = left + width * i / words.size
+            val end = left + width * (i + 1) / words.size
+            line.addColumn(TextColumn(start, end, words[i]))
+        }
+    }
+
     /**
      * 有缩进,两端对齐
      */
@@ -685,19 +762,19 @@ class TextChapterLayout(
         textLine: TextLine,
         words: List<String>,
         textPaint: TextPaint,
-        /**自然排版长度**/
-        desiredWidth: Float,
         textWidths: List<Float>,
         srcList: LinkedList<String>?,
         startCharOffset: Int,
-        lineFootnotes: List<FootnoteSpan>
+        lineFootnotes: List<FootnoteSpan>,
+        quoteKinds: ByteArray,
+        gaps: FloatArray?,
     ) {
         var x = 0f
         if (!textFullJustify) {
             addCharsToLineNatural(
                 book, absStartX, textLine, words,
                 x, true, textWidths, srcList,
-                startCharOffset, lineFootnotes
+                startCharOffset, lineFootnotes, quoteKinds, gaps
             )
             return
         }
@@ -724,8 +801,8 @@ class TextChapterLayout(
             val textWidths1 = textWidths.subList(bodyIndent.length, textWidths.size)
             addCharsToLineMiddle(
                 book, absStartX, textLine, text1, textPaint,
-                desiredWidth, x, textWidths1, srcList,
-                indentCharOffset, lineFootnotes
+                x, textWidths1, srcList,
+                indentCharOffset, lineFootnotes, quoteKinds, gaps
             )
         }
     }
@@ -739,67 +816,61 @@ class TextChapterLayout(
         textLine: TextLine,
         words: List<String>,
         textPaint: TextPaint,
-        /**自然排版长度**/
-        desiredWidth: Float,
         /**起始x坐标**/
         startX: Float,
         textWidths: List<Float>,
         srcList: LinkedList<String>?,
         startCharOffset: Int,
-        lineFootnotes: List<FootnoteSpan>
+        lineFootnotes: List<FootnoteSpan>,
+        quoteKinds: ByteArray,
+        gaps: FloatArray?,
     ) {
         if (!textFullJustify) {
             addCharsToLineNatural(
                 book, absStartX, textLine, words,
                 startX, false, textWidths, srcList,
-                startCharOffset, lineFootnotes
+                startCharOffset, lineFootnotes, quoteKinds, gaps
             )
             return
         }
-        val residualWidth = visibleWidth - desiredWidth
+        var residualWidth = visibleWidth - startX - textWidths.fastSum()
+        if (gaps != null) {
+            var offset = startCharOffset
+            for (index in 0 until words.lastIndex) {
+                offset += words[index].length
+                residualWidth -= gaps[offset]
+            }
+        }
         val spaceSize = words.count { it == " " }
         textLine.startX = absStartX + startX
         var charOffset = startCharOffset
-        if (spaceSize > 1) {
-            val d = residualWidth / spaceSize
-            textLine.wordSpacing = d
-            var x = startX
-            for (index in words.indices) {
-                val char = words[index]
-                val cw = textWidths[index]
-                val charEnd = charOffset + char.length
-                val x1 = if (char == " ") {
-                    if (index != words.lastIndex) (x + cw + d) else (x + cw)
-                } else {
-                    (x + cw)
-                }
-                addCharToLine(
-                    book, absStartX, textLine, char,
-                    x, x1, index + 1 == words.size, srcList,
-                    charOffset, charEnd, lineFootnotes
-                )
-                charOffset = charEnd
-                x = x1
-            }
+        val byWord = spaceSize > 1
+        val gapCount = if (byWord) {
+            if (words.last() == " ") spaceSize - 1 else spaceSize
         } else {
-            val gapCount: Int = words.lastIndex
-            val d = if (gapCount > 0) residualWidth / gapCount else 0f
+            words.lastIndex
+        }
+        val d = if (gapCount > 0) residualWidth / gapCount else 0f
+        if (byWord) {
+            textLine.wordSpacing = d
+        } else {
             textLine.extraLetterSpacingOffsetX = -d / 2
             textLine.extraLetterSpacing = d / textPaint.textSize
-            var x = startX
-            for (index in words.indices) {
-                val char = words[index]
-                val cw = textWidths[index]
-                val charEnd = charOffset + char.length
-                val x1 = if (index != words.lastIndex) (x + cw + d) else (x + cw)
-                addCharToLine(
-                    book, absStartX, textLine, char,
-                    x, x1, index + 1 == words.size, srcList,
-                    charOffset, charEnd, lineFootnotes
-                )
-                charOffset = charEnd
-                x = x1
-            }
+        }
+        var x = startX
+        for (index in words.indices) {
+            val char = words[index]
+            val charEnd = charOffset + char.length
+            val extra = if (index != words.lastIndex && (!byWord || char == " ")) d else 0f
+            val glyphEnd = x + textWidths[index]
+            val columnEnd = if (gaps == null) glyphEnd + extra else glyphEnd
+            addCharToLine(
+                book, absStartX, textLine, char, x, columnEnd, srcList,
+                charOffset, charEnd, lineFootnotes, quoteKinds
+            )
+            charOffset = charEnd
+            x = glyphEnd + extra
+            if (gaps != null && index != words.lastIndex) x += gaps[charEnd]
         }
         exceed(absStartX, textLine, words)
     }
@@ -817,7 +888,9 @@ class TextChapterLayout(
         textWidths: List<Float>,
         srcList: LinkedList<String>?,
         startCharOffset: Int,
-        lineFootnotes: List<FootnoteSpan>
+        lineFootnotes: List<FootnoteSpan>,
+        quoteKinds: ByteArray,
+        gaps: FloatArray?,
     ) {
         val indentLength = paragraphIndent.length
         var x = startX
@@ -829,14 +902,15 @@ class TextChapterLayout(
             val charEnd = charOffset + char.length
             val x1 = x + cw
             addCharToLine(
-                book, absStartX, textLine, char, x, x1, index + 1 == words.size, srcList,
-                charOffset, charEnd, lineFootnotes
+                book, absStartX, textLine, char, x, x1, srcList,
+                charOffset, charEnd, lineFootnotes, quoteKinds
             )
             charOffset = charEnd
             x = x1
             if (hasIndent && index == indentLength - 1) {
                 textLine.indentWidth = x
             }
+            if (gaps != null && index != words.lastIndex) x += gaps[charEnd]
         }
         exceed(absStartX, textLine, words)
     }
@@ -851,11 +925,11 @@ class TextChapterLayout(
         char: String,
         xStart: Float,
         xEnd: Float,
-        isLineEnd: Boolean,
         srcList: LinkedList<String>?,
         charStart: Int,
         charEnd: Int,
-        lineFootnotes: List<FootnoteSpan>
+        lineFootnotes: List<FootnoteSpan>,
+        quoteKinds: ByteArray,
     ) {
         val column = when {
             srcList != null && char == ChapterProvider.srcReplaceChar -> {
@@ -868,14 +942,6 @@ class TextChapterLayout(
                 )
             }
 
-//            isLineEnd && char == ChapterProvider.reviewChar -> {
-//                ReviewColumn(
-//                    start = absStartX + xStart,
-//                    end = absStartX + xEnd,
-//                    count = 100
-//                )
-//            }
-
             else -> {
                 val footnoteSpan = findOverlappingFootnote(lineFootnotes, charStart, charEnd)
                 if (footnoteSpan != null) {
@@ -886,11 +952,31 @@ class TextChapterLayout(
                     end = absStartX + xEnd,
                     charData = char,
                     footnoteLabel = footnoteSpan?.label,
-                    footnoteContent = footnoteSpan?.content
+                    footnoteContent = footnoteSpan?.content,
+                    quoteKind = quoteKinds.getOrElse(charStart) { TypographyStyleHelper.QUOTE_NONE }
                 )
             }
         }
         textLine.addColumn(column)
+    }
+
+    private fun classifyQuotes(line: TextLine): Byte {
+        var kind: Byte? = null
+        var quotedSpace = TypographyStyleHelper.QUOTE_NONE
+        for (column in line.columns) {
+            val text = column as? TextColumn
+            val current = text?.quoteKind ?: TypographyStyleHelper.QUOTE_NONE
+            if (text != null && text.charData.isBlank()) {
+                if (current != TypographyStyleHelper.QUOTE_NONE) quotedSpace = current
+                continue
+            }
+            if (kind != null && kind != current) return TextLine.QUOTE_LINE_MIXED
+            kind = current
+        }
+        if (kind == TypographyStyleHelper.QUOTE_NONE && quotedSpace != TypographyStyleHelper.QUOTE_NONE) {
+            return TextLine.QUOTE_LINE_MIXED
+        }
+        return kind ?: quotedSpace
     }
 
     private fun resolveRubyPadding(
@@ -940,7 +1026,8 @@ class TextChapterLayout(
                 RubyColumn(
                     start = startColumn.start,
                     end = endColumn.end,
-                    ruby = span.ruby
+                    ruby = span.ruby,
+                    quoteKind = (startColumn as? TextColumn)?.quoteKind ?: TypographyStyleHelper.QUOTE_NONE
                 )
             )
         }
@@ -955,25 +1042,27 @@ class TextChapterLayout(
         val visibleEnd = absStartX + visibleWidth
         val columns = textLine.columns
         var offset = 0
-        val endColumn = if (words.last() == " ") {
+        val endColumn = if (words.last() == " " && !textLine.hasPanguSpacing) {
             size--
             offset++
             columns[columns.lastIndex - 1]
         } else {
             columns.last()
         }
-        val endX = endColumn.end.roundToInt()
-        if (endX > visibleEnd) {
+        val overflow = endColumn.end - visibleEnd
+        if (overflow <= 0f) return
+        if (overflow >= 0.5f) {
             textLine.exceed = true
-            val cc = (endX - visibleEnd) / size
-            for (i in 0..<size) {
+            val gaps = (size - 1).coerceAtLeast(1)
+            for (i in 0 until size) {
+                val shift = overflow * (gaps - i) / gaps
                 textLine.getColumnReverseAt(i, offset).let {
-                    val py = cc * (size - i)
-                    it.start -= py
-                    it.end -= py
+                    it.start -= shift
+                    it.end -= shift
                 }
             }
         }
+        endColumn.end = visibleEnd.toFloat()
     }
 
     private suspend fun prepareNextPageIfNeed(requestHeight: Float = -1f) {
@@ -1173,7 +1262,7 @@ class TextChapterLayout(
             return ReadAloudLineData("", EMPTY_INT_ARRAY, EMPTY_INT_ARRAY)
         }
         val lineRubySpans = if (readAloudUseRuby && rubySpans.isNotEmpty()) {
-            RubyLayoutHelper.sliceLineSpans(rubySpans, lineStart, lineEnd)
+            RubyLayoutHelper.sliceLineSpans(rubySpans, lineStart, lineEnd, includeSilent = true)
                 .sortedBy { it.start }
         } else {
             emptyList()
@@ -1208,7 +1297,7 @@ class TextChapterLayout(
             cursor = endExclusive
         }
 
-        fun skipFootnote(endExclusive: Int) {
+        fun consumeSilentRange(endExclusive: Int) {
             val targetEnd = endExclusive.coerceAtMost(lineEnd)
             if (targetEnd <= cursor) {
                 return
@@ -1223,8 +1312,8 @@ class TextChapterLayout(
 
         fun appendRuby(span: RubySpan) {
             val baseLength = span.end - span.start
-            if (baseLength <= 0 || span.ruby.isBlank()) {
-                appendPlain(span.end)
+            if (baseLength <= 0 || span.ruby.isEmpty()) {
+                consumeSilentRange(span.end)
                 return
             }
             val speakStart = speakPos
@@ -1258,7 +1347,7 @@ class TextChapterLayout(
                 fnIdx++
                 if (fn.end <= cursor) continue
                 appendPlain(max(fn.start, cursor))
-                skipFootnote(fn.end)
+                consumeSilentRange(fn.end)
             } else {
                 val ruby = nextRuby!!
                 rubyIdx++
@@ -1273,7 +1362,7 @@ class TextChapterLayout(
         }
         appendPlain(lineEnd)
 
-        if (speakBuilder.isEmpty()) {
+        if (speakBuilder.isEmpty() && lineRubySpans.isEmpty()) {
             val singleSpaceDisplayToSpeak = IntArray(displayLength + 1) { if (it == 0) 0 else 1 }
             return ReadAloudLineData(
                 text = " ",

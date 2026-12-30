@@ -11,18 +11,20 @@ import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextLine.Companion.emptyTextLine
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
+import io.legado.app.ui.book.read.page.provider.TypographyStyleHelper
 import io.legado.app.utils.dpToPx
 
 /**
  * 文字列
  */
 @Keep
-data class TextColumn(
+data class TextColumn @JvmOverloads constructor(
     override var start: Float,
     override var end: Float,
     val charData: String,
     val footnoteLabel: String? = null,
     val footnoteContent: String? = null,
+    val quoteKind: Byte = TypographyStyleHelper.QUOTE_NONE,
 ) : BaseColumn {
 
     override var textLine: TextLine = emptyTextLine
@@ -53,17 +55,20 @@ data class TextColumn(
         } else {
             ChapterProvider.contentPaint
         }
-        val textColor = if (textLine.isReadAloud || isSearchResult) {
-            ThemeStore.accentColor
-        } else {
-            ReadBookConfig.textColor
+        val quoted = quoteKind != TypographyStyleHelper.QUOTE_NONE && !textLine.isTitle &&
+            footnoteContent == null && !AppConfig.isEInkMode && AppConfig.quoteHighlightEnable
+        val textColor = when {
+            textLine.isReadAloud || isSearchResult -> ThemeStore.accentColor
+            footnoteContent != null && !AppConfig.isEInkMode -> ThemeStore.accentColor
+            quoted -> ChapterProvider.resolveQuoteColor(quoteKind)
+            else -> ReadBookConfig.textColor
         }
         val y = textLine.lineBase - textLine.lineTop
         if (footnoteContent != null) {
             val paint = PaintPool.obtain()
             try {
                 paint.set(textPaint)
-                paint.color = if (AppConfig.isEInkMode) textColor else ThemeStore.accentColor
+                paint.color = textColor
                 paint.textSize = textPaint.textSize * 0.82f
                 val lineTextHeight = if (textLine.isTitle) {
                     ChapterProvider.titlePaintTextHeight
@@ -90,15 +95,24 @@ data class TextColumn(
                 PaintPool.recycle(paint)
             }
         } else {
-            if (textPaint.color != textColor) {
-                textPaint.color = textColor
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                val letterSpacing = textPaint.letterSpacing * textPaint.textSize
-                val letterSpacingHalf = letterSpacing * 0.5f
-                canvas.drawText(charData, start + letterSpacingHalf, y, textPaint)
+            val fakeBold = quoted && TextLine.useQuoteBold(textPaint)
+            val x = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                start + textPaint.letterSpacing * textPaint.textSize * 0.5f
             } else {
-                canvas.drawText(charData, start, y, textPaint)
+                start
+            }
+            if (fakeBold || textPaint.color != textColor) {
+                val paint = PaintPool.obtain()
+                try {
+                    paint.set(textPaint)
+                    paint.color = textColor
+                    if (fakeBold) paint.isFakeBoldText = true
+                    canvas.drawText(charData, x, y, paint)
+                } finally {
+                    PaintPool.recycle(paint)
+                }
+            } else {
+                canvas.drawText(charData, x, y, textPaint)
             }
         }
         if (selected) {

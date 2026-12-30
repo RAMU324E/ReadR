@@ -398,11 +398,18 @@ data class TextChapter(
     }
 
     private fun buildReadAloudSegment(lines: List<TextLine>): ReadAloudSegment {
+        // A complete display map can explicitly assign zero speech to a wrapped ruby slice.
+        fun speech(line: TextLine): String = if (line.readAloudDisplayToSpeakMap.size == line.text.length + 1) {
+            line.readAloudText
+        } else {
+            line.readAloudText.ifEmpty { line.text }
+        }
+
         val displayText = buildString {
             lines.forEach { append(it.text) }
         }
         val speakText = buildString {
-            lines.forEach { append(it.readAloudText.ifEmpty { it.text }) }
+            lines.forEach { append(speech(it)) }
         }
         val speakToDisplayMap = IntArray(speakText.length + 1)
         val displayToSpeakMap = IntArray(displayText.length + 1)
@@ -410,7 +417,7 @@ data class TextChapter(
         var speakOffset = 0
         lines.forEach { line ->
             val lineDisplayLen = line.text.length
-            val lineSpeakLen = line.readAloudText.ifEmpty { line.text }.length
+            val lineSpeakLen = speech(line).length
             val s2d = line.readAloudSpeakToDisplayMap
             if (s2d.size == lineSpeakLen + 1) {
                 for (i in 1..lineSpeakLen) {
@@ -445,6 +452,9 @@ data class TextChapter(
             }
             displayOffset += lineDisplayLen
             speakOffset += lineSpeakLen
+            if (lineSpeakLen == 0 && speakOffset > 0) {
+                speakToDisplayMap[speakOffset] = displayOffset
+            }
         }
         return ReadAloudSegment(
             displayText = displayText,

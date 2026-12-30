@@ -1,11 +1,17 @@
 package io.legado.app.ui.book.read.config
 
 import android.content.DialogInterface
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
+import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.view.children
 import androidx.core.view.get
 import com.github.liuyueyi.quick.transfer.constants.TransType
 import io.legado.app.R
@@ -24,6 +30,7 @@ import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.ReadBookActivity
+import io.legado.app.ui.config.contrastInk
 import io.legado.app.ui.font.FontSelectDialog
 import io.legado.app.utils.ChineseUtils
 import io.legado.app.utils.ColorUtils
@@ -98,6 +105,9 @@ class ReadStyleDialog : BaseDialogFragment(R.layout.dialog_read_book_style),
         tvPageAnim.setTextColor(textColor)
         tvBgTs.setTextColor(textColor)
         tvShareLayout.setTextColor(textColor)
+        rgPageAnim.children.filterIsInstance<TextView>().forEach {
+            it.styleReaderPill(bg, android.R.attr.state_checked)
+        }
         dsbTextSize.valueFormat = {
             (it + 5).toString()
         }
@@ -111,7 +121,7 @@ class ReadStyleDialog : BaseDialogFragment(R.layout.dialog_read_book_style),
         styleAdapter.addFooterView {
             ItemReadStyleBinding.inflate(layoutInflater, it, false).apply {
                 ivStyle.setPadding(6.dpToPx(), 6.dpToPx(), 6.dpToPx(), 6.dpToPx())
-                ivStyle.setText(null)
+                ivStyle.contentDescription = getString(R.string.add)
                 ivStyle.setColorFilter(textColor)
                 ivStyle.borderColor = textColor
                 ivStyle.setImageResource(R.drawable.ic_add)
@@ -152,6 +162,10 @@ class ReadStyleDialog : BaseDialogFragment(R.layout.dialog_read_book_style),
         tvPadding.setOnClickListener {
             dismissAllowingStateLoss()
             callBack?.showPaddingConfig()
+        }
+        tvTypography.setOnClickListener {
+            dismissAllowingStateLoss()
+            callBack?.showDialogFragment<TypographyQuickDialog>()
         }
         tvTip.setOnClickListener {
             TipConfigDialog().show(childFragmentManager, "tipConfigDialog")
@@ -245,16 +259,14 @@ class ReadStyleDialog : BaseDialogFragment(R.layout.dialog_read_book_style),
             payloads: MutableList<Any>
         ) {
             binding.apply {
-                ivStyle.setText(item.name.ifBlank { "文字" })
-                ivStyle.setTextColor(item.curTextColor())
+                val selected = ReadBookConfig.styleSelect == holder.layoutPosition
+                tvStyleName.text = item.name.ifBlank { getString(R.string.text) }
+                tvStyleName.setTextColor(item.curTextColor())
+                tvStyleName.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                ivStyle.contentDescription = tvStyleName.text
+                ivStyle.isSelected = selected
                 ivStyle.setImageDrawable(item.curBgDrawable(100, 150))
-                if (ReadBookConfig.styleSelect == holder.layoutPosition) {
-                    ivStyle.borderColor = accentColor
-                    ivStyle.setTextBold(true)
-                } else {
-                    ivStyle.borderColor = item.curTextColor()
-                    ivStyle.setTextBold(false)
-                }
+                ivStyle.borderColor = if (selected) accentColor else item.curTextColor()
             }
         }
 
@@ -274,4 +286,25 @@ class ReadStyleDialog : BaseDialogFragment(R.layout.dialog_read_book_style),
         }
 
     }
+}
+
+internal fun TextView.styleReaderPill(surface: Int, activeState: Int) {
+    val eink = AppConfig.isEInkMode
+    val accent = if (eink) Color.BLACK else context.accentColor
+    val checkedText = contrastInk(accent, if (ColorUtils.isColorLight(accent)) Color.BLACK else Color.WHITE)
+    val tonal = UiStyleHelper.tonalSurfaceColor(surface)
+    val normalText = if (eink) Color.BLACK else contrastInk(
+        tonal, context.getPrimaryTextColor(ColorUtils.isColorLight(tonal))
+    )
+    val active = intArrayOf(activeState)
+    val normal = intArrayOf()
+    background = StateListDrawable().apply {
+        addState(active, UiStyleHelper.createRoundedCardDrawable(accent, if (eink) 2f else 10f, false))
+        addState(normal, if (eink) {
+            AppCompatResources.getDrawable(context, R.drawable.bg_eink_border_dialog)
+        } else {
+            UiStyleHelper.createRoundedCardDrawable(tonal, 10f, withStroke = true)
+        })
+    }
+    setTextColor(ColorStateList(arrayOf(active, normal), intArrayOf(checkedText, normalText)))
 }
