@@ -33,6 +33,7 @@ export class ReadrClient {
   private readonly adbArgs?: string[];
   private readonly adbRemotePort?: string;
   private forwardedPort?: string;
+  private forwardPromise?: Promise<string>;
   private readonly packageName: string;
 
   constructor(env: NodeJS.ProcessEnv = process.env, private readonly adb: AdbRunner = runAdb) {
@@ -52,14 +53,12 @@ export class ReadrClient {
     }
 
     const serial = env.READR_ADB_SERIAL?.trim();
-    if (serial || env.READR_ADB_AUTO === "1") {
+    if ((serial || env.READR_ADB_AUTO === "1") && ["127.0.0.1", "localhost"].includes(hostname)) {
       this.adbPrefix = serial ? ["-s", serial] : [];
-      if (["127.0.0.1", "localhost"].includes(hostname)) {
-        const remote = env.READR_ADB_REMOTE_PORT?.trim() || port || (protocol === "https:" ? "443" : "80");
-        this.adbRemotePort = remote;
-        const local = port || remote;
-        this.adbArgs = [...this.adbPrefix, "forward", "tcp:" + local, "tcp:" + remote];
-      }
+      const remote = env.READR_ADB_REMOTE_PORT?.trim() || port || (protocol === "https:" ? "443" : "80");
+      this.adbRemotePort = remote;
+      const local = port || remote;
+      this.adbArgs = [...this.adbPrefix, "forward", "tcp:" + local, "tcp:" + remote];
     }
   }
 
@@ -118,6 +117,14 @@ export class ReadrClient {
     return this.post("book/upload", form);
   }
 
+  async close() {
+    const port = this.forwardedPort;
+    this.forwardedPort = undefined;
+    if (!port || !this.adbPrefix) return;
+    await this.adb([...this.adbPrefix, "forward", "--remove", "tcp:" + port], AbortSignal.timeout(3_000))
+      .catch(() => {});
+  }
+
   private async ensureForward(url: URL, signal: AbortSignal): Promise<URL> {
     if (!this.adbArgs || !this.adbPrefix || !this.adbRemotePort) return url;
     if (this.forwardedPort) {
@@ -125,21 +132,33 @@ export class ReadrClient {
       target.port = this.forwardedPort;
       return target;
     }
+    if (this.forwardPromise) {
+      const port = await this.forwardPromise;
+      const target = new URL(url);
+      target.port = port;
+      return target;
+    }
     try {
       await this.adb(this.adbArgs, signal);
       return url;
     } catch {
-      const allocated = await this.adb(
-        [...this.adbPrefix, "forward", "tcp:0", "tcp:" + this.adbRemotePort],
-        signal
-      ).catch(() => {
+      const alloc = this.forwardPromise ?? (this.forwardPromise = (async () => {
+        try {
+          const allocated = await this.adb(
+            [...this.adbPrefix!, "forward", "tcp:0", "tcp:" + this.adbRemotePort!],
+            signal
+          );
+          const port = typeof allocated === "string" ? allocated.trim() : "";
+          if (!/^\d+$/.test(port)) throw new Error("invalid port");
+          this.forwardedPort = port;
+          return port;
+        } finally {
+          this.forwardPromise = undefined;
+        }
+      })());
+      const port = await alloc.catch(() => {
         throw new Error("adb forward failed: check adb on PATH, USB authorization and READR_ADB_SERIAL (adb devices).");
       });
-      const port = typeof allocated === "string" ? allocated.trim() : "";
-      if (!/^\d+$/.test(port)) {
-        throw new Error("adb forward failed: check adb on PATH, USB authorization and READR_ADB_SERIAL (adb devices).");
-      }
-      this.forwardedPort = port;
       const target = new URL(url);
       target.port = port;
       return target;
@@ -149,9 +168,10 @@ export class ReadrClient {
   private async request(url: URL, options: RequestInit, timeoutMs = this.timeout): Promise<unknown> {
     const signal = AbortSignal.timeout(timeoutMs);
     let tokenRefreshed = false;
+    let refusedRetried = false;
     let activeToken = await this.resolveToken(signal);
 
-    for (let attempt = 0; ; attempt++) {
+    for (;;) {
       const headers = new Headers(options.headers);
       headers.set("Authorization", "Bearer " + activeToken);
       headers.set("X-ReadR-Token", activeToken);
@@ -181,8 +201,11 @@ export class ReadrClient {
       } catch (error) {
         if (signal.aborted) throw new Error("ReadR timed out after " + timeoutMs + " ms.");
         if (refused(error)) {
-          this.forwardedPort = undefined;
-          if (attempt === 0 && this.adbArgs) continue;
+          await this.close();
+          if (!refusedRetried && this.adbArgs) {
+            refusedRetried = true;
+            continue;
+          }
           throw new Error("ECONNREFUSED: start Web Service in ReadR or check USB/Wi-Fi and READR_URL.");
         }
         if (error instanceof TypeError) throw new Error("ReadR connection failed; check READR_URL and USB/Wi-Fi.");

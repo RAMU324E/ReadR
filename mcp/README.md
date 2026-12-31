@@ -96,7 +96,8 @@ codex mcp add readr @readrEnv -- node $readr.args[0]
 
 ## 使用 / Usage
 
-- `READR_TOKEN` 必填 / required. `READR_URL` defaults to `http://127.0.0.1:1122`. `READR_TIMEOUT_MS` 默认 / default: `30000`; `readr_debug_source` and `readr_test_tts_engine` use `55000`.
+- Wi-Fi 模式 `READR_TOKEN` 必填；USB/ADB 回环模式（`READR_ADB_AUTO=1` 或 `READR_ADB_SERIAL`）可省略以自动读取 Token。`READR_URL` 默认 `http://127.0.0.1:1122`；`READR_TIMEOUT_MS` 默认 `30000`（`readr_debug_source` / `readr_test_tts_engine` 为 `55000`）。  
+  `READR_TOKEN` is required for Wi-Fi, and optional for loopback ADB mode (`READR_ADB_AUTO=1` or `READR_ADB_SERIAL`). `READR_URL` defaults to `http://127.0.0.1:1122`. `READR_TIMEOUT_MS` defaults to `30000` (`55000` for `readr_debug_source` and `readr_test_tts_engine`).
 - 多设备时指定 `READR_ADB_SERIAL`（见 `adb devices`）。仅在回环地址自动转发，连接被拒后重试一次。  
   Set `READR_ADB_SERIAL` from `adb devices` to select a device. A serial or `READR_ADB_AUTO=1` enables same-port forwarding for localhost/127.0.0.1 only, with one retry on refusal.
 - `readr_list_books` → `readr_read_chapters`：传入原样的 `bookUrl`。默认只读本地或缓存内容，包含当前整章，不含后续章节。  

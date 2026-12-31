@@ -121,9 +121,16 @@ test("falls back to dynamic tcp:0 adb forward when fixed local port is reserved"
     return "";
   };
   const client = new ReadrClient({ READR_TOKEN: token, READR_ADB_SERIAL: "dev-win" }, adb);
-  assert.deepEqual(await client.get("status"), { dynamic: true });
-  assert.deepEqual(await client.get("status"), { dynamic: true });
+  const [a, b] = await Promise.all([client.get("status"), client.get("status")]);
+  assert.deepEqual(a, { dynamic: true });
+  assert.deepEqual(b, { dynamic: true });
   assert.equal(calls.filter(c => c.includes("tcp:0")).length, 1);
+  await client.close();
+  assert.equal(calls.filter(c => c.includes("--remove")).length, 1);
+  await assert.rejects(
+    new ReadrClient({ READR_URL: "http://192.168.1.9:1122", READR_ADB_SERIAL: "dev-win" }, adb).get("status"),
+    /READR_TOKEN/
+  );
 });
 
 test("uploads a local file as multipart with its original basename and bytes", async t => {
