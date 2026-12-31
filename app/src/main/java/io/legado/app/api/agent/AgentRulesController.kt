@@ -32,13 +32,13 @@ import java.util.regex.Matcher
 import java.util.regex.Pattern
 
 // Some speech providers use a bare ?key= parameter or a Subscription-Key header.
-private val providerKey = Regex("""(?i)(\b(?:subscription-)?key["']?\s*[:=]\s*["']?)[^&\s"';,}]+""")
+private val providerKey = Regex("""(?i)(\b(?:subscription-)?key["']?\s*[:=]\s*["']?)[^&\s"';,\}]+""")
 
 internal fun redactEngineField(value: String): String =
     providerKey.replace(AgentAuth.redactSecrets(value), "$1****")
 
 // In a search URL, key={{key}} is a search term placeholder, not an API key.
-private val searchPlaceholder = Regex("""[?&]key=\{\{key}}(?=[&,#\s]|$)""", RegexOption.IGNORE_CASE)
+private val searchPlaceholder = Regex("""[?&]key=\{\{key\}\}(?=[&,#\s]|$)""", RegexOption.IGNORE_CASE)
 
 internal fun redactSourceField(value: String): String {
     if (!searchPlaceholder.containsMatchIn(value)) return AgentAuth.redactSecrets(value)

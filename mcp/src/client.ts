@@ -5,10 +5,17 @@ import { basename, extname } from "node:path";
 import { promisify } from "node:util";
 
 type Args = Record<string, unknown>;
+type AdbRunner = (args: string[], signal: AbortSignal) => Promise<string | void>;
 const run = promisify(execFile);
 
-async function forward(args: string[], signal: AbortSignal) {
-  await run("adb", args, { signal, windowsHide: true });
+async function runAdb(args: string[], signal: AbortSignal): Promise<string> {
+  const { stdout } = await run("adb", args, { signal, windowsHide: true, encoding: "utf8" });
+  return stdout;
+}
+
+function parsePrefToken(xml: string): string {
+  const match = xml.match(/<string\s+name="agentApiToken">([^<]+)<\/string>/);
+  return match?.[1]?.trim() ?? "";
 }
 
 function refused(error: unknown): boolean {
@@ -19,11 +26,16 @@ function refused(error: unknown): boolean {
 
 export class ReadrClient {
   private readonly base: URL;
-  private readonly token: string;
+  private readonly staticToken: boolean;
+  private token: string;
   private readonly timeout: number;
+  private readonly adbPrefix?: string[];
   private readonly adbArgs?: string[];
+  private readonly adbRemotePort?: string;
+  private forwardedPort?: string;
+  private readonly packageName: string;
 
-  constructor(env: NodeJS.ProcessEnv = process.env, private readonly adb = forward) {
+  constructor(env: NodeJS.ProcessEnv = process.env, private readonly adb: AdbRunner = runAdb) {
     const address = env.READR_URL?.trim() || "http://127.0.0.1:1122";
     if (!URL.canParse(address)) throw new Error("Invalid READR_URL; use http://host:port");
     this.base = new URL(address);
@@ -32,20 +44,46 @@ export class ReadrClient {
       throw new Error("READR_URL must be an HTTP(S) origin, e.g. http://127.0.0.1:1122");
     }
     this.token = env.READR_TOKEN?.trim() ?? "";
+    this.staticToken = Boolean(this.token);
+    this.packageName = env.READR_PACKAGE?.trim() || "io.legado.app.debug";
     this.timeout = Number(env.READR_TIMEOUT_MS || 30_000);
     if (!Number.isInteger(this.timeout) || this.timeout < 1 || this.timeout > 2_147_483_647) {
       throw new Error("READR_TIMEOUT_MS must be a positive integer up to 2147483647");
     }
 
     const serial = env.READR_ADB_SERIAL?.trim();
-    if ((serial || env.READR_ADB_AUTO === "1") && ["127.0.0.1", "localhost"].includes(hostname)) {
-      const tcp = "tcp:" + (port || (protocol === "https:" ? "443" : "80"));
-      this.adbArgs = [...(serial ? ["-s", serial] : []), "forward", tcp, tcp];
+    if (serial || env.READR_ADB_AUTO === "1") {
+      this.adbPrefix = serial ? ["-s", serial] : [];
+      if (["127.0.0.1", "localhost"].includes(hostname)) {
+        const remote = env.READR_ADB_REMOTE_PORT?.trim() || port || (protocol === "https:" ? "443" : "80");
+        this.adbRemotePort = remote;
+        const local = port || remote;
+        this.adbArgs = [...this.adbPrefix, "forward", "tcp:" + local, "tcp:" + remote];
+      }
     }
   }
 
   redact(text: string) {
     return this.token ? text.replaceAll(this.token, "[redacted]") : text;
+  }
+
+  private async resolveToken(signal: AbortSignal, forceRefresh = false): Promise<string> {
+    if (this.token && !forceRefresh) return this.token;
+    if (!this.adbPrefix) {
+      throw new Error("Set READR_TOKEN to the Agent API Token from ReadR (or set READR_ADB_AUTO=1 / READR_ADB_SERIAL to auto-read via ADB).");
+    }
+    const xml = await this.adb(
+      [...this.adbPrefix, "shell", "run-as", this.packageName, "cat", `shared_prefs/${this.packageName}_preferences.xml`],
+      signal
+    ).catch(() => {
+      throw new Error("adb token lookup failed: check USB authorization, READR_ADB_SERIAL (adb devices), or set READR_TOKEN manually.");
+    });
+    const found = typeof xml === "string" ? parsePrefToken(xml) : "";
+    if (!found) {
+      throw new Error("Agent API Token not found on device via ADB. Enable Agent / MCP 接口 in ReadR → 我的 → 其它设置 first, or set READR_TOKEN.");
+    }
+    this.token = found;
+    return found;
   }
 
   get(path: string, query: Args = {}) {
@@ -80,22 +118,53 @@ export class ReadrClient {
     return this.post("book/upload", form);
   }
 
+  private async ensureForward(url: URL, signal: AbortSignal): Promise<URL> {
+    if (!this.adbArgs || !this.adbPrefix || !this.adbRemotePort) return url;
+    if (this.forwardedPort) {
+      const target = new URL(url);
+      target.port = this.forwardedPort;
+      return target;
+    }
+    try {
+      await this.adb(this.adbArgs, signal);
+      return url;
+    } catch {
+      const allocated = await this.adb(
+        [...this.adbPrefix, "forward", "tcp:0", "tcp:" + this.adbRemotePort],
+        signal
+      ).catch(() => {
+        throw new Error("adb forward failed: check adb on PATH, USB authorization and READR_ADB_SERIAL (adb devices).");
+      });
+      const port = typeof allocated === "string" ? allocated.trim() : "";
+      if (!/^\d+$/.test(port)) {
+        throw new Error("adb forward failed: check adb on PATH, USB authorization and READR_ADB_SERIAL (adb devices).");
+      }
+      this.forwardedPort = port;
+      const target = new URL(url);
+      target.port = port;
+      return target;
+    }
+  }
+
   private async request(url: URL, options: RequestInit, timeoutMs = this.timeout): Promise<unknown> {
-    if (!this.token) throw new Error("Set READR_TOKEN to the Agent API Token from ReadR.");
-    const headers = new Headers(options.headers);
-    headers.set("Authorization", "Bearer " + this.token);
-    headers.set("X-ReadR-Token", this.token);
     const signal = AbortSignal.timeout(timeoutMs);
+    let tokenRefreshed = false;
+    let activeToken = await this.resolveToken(signal);
 
     for (let attempt = 0; ; attempt++) {
+      const headers = new Headers(options.headers);
+      headers.set("Authorization", "Bearer " + activeToken);
+      headers.set("X-ReadR-Token", activeToken);
       try {
-        if (this.adbArgs) {
-          await this.adb(this.adbArgs, signal).catch(() => {
-            throw new Error("adb forward failed: check adb on PATH, USB authorization and READR_ADB_SERIAL (adb devices).");
-          });
-        }
-        const response = await fetch(url, { ...options, headers, signal, redirect: "error" });
+        const targetUrl = await this.ensureForward(url, signal);
+        const response = await fetch(targetUrl, { ...options, headers, signal, redirect: "error" });
         const { status } = response;
+        if (status === 401 && !this.staticToken && this.adbPrefix && !tokenRefreshed) {
+          await response.body?.cancel();
+          tokenRefreshed = true;
+          activeToken = await this.resolveToken(signal, true);
+          continue;
+        }
         if (status === 401 || status === 403) {
           await response.body?.cancel();
           throw new Error(status === 401
@@ -112,6 +181,7 @@ export class ReadrClient {
       } catch (error) {
         if (signal.aborted) throw new Error("ReadR timed out after " + timeoutMs + " ms.");
         if (refused(error)) {
+          this.forwardedPort = undefined;
           if (attempt === 0 && this.adbArgs) continue;
           throw new Error("ECONNREFUSED: start Web Service in ReadR or check USB/Wi-Fi and READR_URL.");
         }

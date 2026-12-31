@@ -42,10 +42,10 @@ Use the same trusted LAN, turn off **Local device and USB / ADB only** and use t
 }
 ```
 
-### USB / ADB
+### USB / ADB（推荐，免手抄 Token）
 
-开启 USB 调试，授权电脑，将 Android Platform Tools 加入 PATH。可保持「仅限本机 USB / ADB 访问」开启。  
-Enable USB debugging, authorize the computer and put `adb` on PATH. Loopback-only access can stay enabled.
+开启 USB 调试并授权电脑。使用官方发布包（`io.legado.app.debug`）时，**可不填 `READR_TOKEN`**——MCP 会自动通过 `adb` 读取手机里的 Token 并自动建立端口转发（手机上重置 Token 后也会自动刷新）。多台设备时填上 `READR_ADB_SERIAL`。  
+Enable USB debugging and authorize the computer. With the standard debug-signed ReadR APK (`io.legado.app.debug`), **`READR_TOKEN` can be omitted**—MCP auto-reads the token and forwards the port over ADB (and refreshes automatically if you reset the token). Set `READR_ADB_SERIAL` if multiple devices are attached.
 
 ```json
 {
@@ -54,8 +54,6 @@ Enable USB debugging, authorize the computer and put `adb` on PATH. Loopback-onl
       "command": "node",
       "args": ["C:/Users/Admin/Desktop/小说/legado-r/mcp/dist/src/index.js"],
       "env": {
-        "READR_URL": "http://127.0.0.1:1122",
-        "READR_TOKEN": "YOUR_TOKEN",
         "READR_ADB_AUTO": "1"
       }
     }

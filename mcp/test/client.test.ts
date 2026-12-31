@@ -83,6 +83,49 @@ test("ADB forwards only loopback and retries exactly once on connection refusal"
   assert.equal(forwards.length, 3);
 });
 
+test("auto-reads agentApiToken over ADB when READR_TOKEN is omitted and refreshes on 401", async t => {
+  let active = "adb-token-v1";
+  const adbCalls: string[][] = [];
+  const adb = async (args: string[]) => {
+    adbCalls.push(args);
+    if (args.includes("cat")) {
+      return `<map><string name="agentApiToken">${active}</string></map>`;
+    }
+    return "";
+  };
+  const env = await mockReadr(t, (req, res) => {
+    if (req.headers["x-readr-token"] !== active) {
+      res.writeHead(401);
+      res.end(JSON.stringify({ isSuccess: false, errorMsg: "bad token" }));
+      return;
+    }
+    res.end(JSON.stringify({ isSuccess: true, data: { ok: true } }));
+  });
+  const client = new ReadrClient({ READR_URL: env.READR_URL, READR_ADB_SERIAL: "dev-1" }, adb);
+  assert.deepEqual(await client.get("status"), { ok: true });
+  active = "adb-token-v2";
+  assert.deepEqual(await client.get("status"), { ok: true });
+  assert.equal(adbCalls.filter(c => c.includes("cat")).length, 2);
+});
+
+test("falls back to dynamic tcp:0 adb forward when fixed local port is reserved", async t => {
+  const env = await mockReadr(t, (_req, res) => {
+    res.end(JSON.stringify({ isSuccess: true, data: { dynamic: true } }));
+  });
+  const dynamicPort = new URL(env.READR_URL).port;
+  const calls: string[][] = [];
+  const adb = async (args: string[]) => {
+    calls.push(args);
+    if (args.includes("tcp:1122") && !args.includes("tcp:0")) throw new Error("WSAEACCES 10013");
+    if (args.includes("tcp:0")) return dynamicPort + "\n";
+    return "";
+  };
+  const client = new ReadrClient({ READR_TOKEN: token, READR_ADB_SERIAL: "dev-win" }, adb);
+  assert.deepEqual(await client.get("status"), { dynamic: true });
+  assert.deepEqual(await client.get("status"), { dynamic: true });
+  assert.equal(calls.filter(c => c.includes("tcp:0")).length, 1);
+});
+
 test("uploads a local file as multipart with its original basename and bytes", async t => {
   const filename = "测试-" + process.pid + ".epub";
   const filePath = fileURLToPath(new URL(filename, import.meta.url));
