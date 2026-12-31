@@ -8,6 +8,7 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.jsonPath
 import io.legado.app.utils.readLong
 import io.legado.app.utils.readString
+import io.legado.app.service.TtsEmotionTagger
 
 /**
  * 在线朗读引擎
@@ -29,7 +30,11 @@ data class HttpTTS(
     override var enabledCookieJar: Boolean? = false,
     var loginCheckJs: String? = null,
     @ColumnInfo(defaultValue = "0")
-    var lastUpdateTime: Long = System.currentTimeMillis()
+    var lastUpdateTime: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'off'")
+    var emotionTagMode: String = TtsEmotionTagger.MODE_OFF,
+    @ColumnInfo(defaultValue = "''")
+    var emotionStyleOptions: String = ""
 ) : BaseSource {
 
     override fun getTag(): String {
@@ -56,7 +61,9 @@ data class HttpTTS(
                     loginUi = if (loginUi is List<*>) GSON.toJson(loginUi) else loginUi?.toString(),
                     header = doc.readString("$.header"),
                     loginCheckJs = doc.readString("$.loginCheckJs"),
-                    lastUpdateTime = doc.readLong("$.lastUpdateTime") ?: System.currentTimeMillis()
+                    lastUpdateTime = doc.readLong("$.lastUpdateTime") ?: System.currentTimeMillis(),
+                    emotionTagMode = TtsEmotionTagger.normalizeMode(doc.readString("$.emotionTagMode")),
+                    emotionStyleOptions = doc.readString("$.emotionStyleOptions").orEmpty()
                 )
             }
         }

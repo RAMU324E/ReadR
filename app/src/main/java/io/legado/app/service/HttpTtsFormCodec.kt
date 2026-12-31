@@ -17,7 +17,7 @@ object HttpTtsFormCodec {
 
     enum class HttpMethod { POST, GET }
 
-    enum class AuthMode { NONE, BEARER, API_KEY }
+    enum class AuthMode { NONE, BEARER, API_KEY, XI_API_KEY }
 
     data class TtsFormState(
         val endpoint: String = "",
@@ -130,6 +130,20 @@ object HttpTtsFormCodec {
             )
         ),
         TtsPreset(
+            label = "ElevenLabs v4 Turbo",
+            defaultName = "ElevenLabs v4 Turbo",
+            state = TtsFormState(
+                endpoint = "https://api.elevenlabs.io/v1/text-to-speech/YOUR_VOICE_ID",
+                method = HttpMethod.POST,
+                body = """
+                    {"text": {{JSON.stringify(speakText)}}, "model_id": "eleven_v4_turbo", "voice_settings": {"stability": 0.3, "similarity_boost": 0.8}}
+                """.trimIndent(),
+                authMode = AuthMode.XI_API_KEY,
+                apiKey = "",
+                contentType = "audio/mpeg"
+            )
+        ),
+        TtsPreset(
             label = "GET 简易",
             defaultName = "GET TTS",
             state = TtsFormState(
@@ -231,6 +245,13 @@ object HttpTtsFormCodec {
                         authMode == AuthMode.NONE -> {
                         authMode = AuthMode.BEARER
                         apiKey = strVal.substring(7).trim()
+                    }
+
+                    !isShieldedExpr &&
+                        k.equals("xi-api-key", ignoreCase = true) &&
+                        authMode == AuthMode.NONE -> {
+                        authMode = AuthMode.XI_API_KEY
+                        apiKey = strVal.trim()
                     }
 
                     !isShieldedExpr &&
@@ -338,6 +359,11 @@ object HttpTtsFormCodec {
                 AuthMode.API_KEY -> {
                     removeKeyIgnoreCase(hdrObj, "api-key")
                     hdrObj.addProperty("api-key", cleanKey)
+                }
+
+                AuthMode.XI_API_KEY -> {
+                    removeKeyIgnoreCase(hdrObj, "xi-api-key")
+                    hdrObj.addProperty("xi-api-key", cleanKey)
                 }
 
                 AuthMode.NONE -> Unit

@@ -6,6 +6,7 @@ import fi.iki.elonen.NanoHTTPD.Response.Status
 import io.legado.app.api.agent.AgentAuth.AuthResult
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.storage.BackupConfig
+import io.legado.app.service.TtsEmotionTagger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -104,9 +105,11 @@ class AgentAuthAndSettingsTest {
             quoteHighlightEnable quoteColorPreset quoteBoldEnable quoteInnerDistinct panguSpacingEnable
             titleDecorStyle sceneDividerStyle rubyFontScale rubySoftColor textFullJustify textBottomJustify
             themeMode bookshelfLayout bookshelfSort showUnread showDiscovery showRss hideStatusBar
-            hideNavigationBar keepLight screenOrientation textSelectAble volumeKeyPage doublePageHorizontal
+            hideNavigationBar keepLight screenOrientation textSelectAble volumeKeyPage volumeKeyPageOnPlay doublePageHorizontal
             chineseConverterType useZhLayout autoReadSpeed shareLayout ttsFollowSys ttsSpeechRate
-            readAloudUseRuby streamReadAloudAudio ignoreAudioFocus readAloudWakeLock
+            readAloudUseRuby streamReadAloudAudio ignoreAudioFocus readAloudWakeLock ttsEmotionEnabled
+            ttsEmotionLlmUrl ttsEmotionLlmApiKey ttsEmotionLlmModel ttsEmotionLlmReasoningEffort
+            ttsEmotionLlmMaxTokens ttsEmotionLlmTemperature ttsEmotionLlmTimeoutSec
             pauseReadAloudWhilePhoneCalls readAloudByMediaButton preDownloadNum threadCount autoRefresh
             autoChangeSource replaceEnableDefault precisionSearch syncBookProgress enableReadRecord
             recordLog webServiceWakeLock optimizeRender
@@ -155,6 +158,128 @@ class AgentAuthAndSettingsTest {
         assertTrue((data["applied"] as List<*>).isEmpty())
         assertEquals(10, (data["errors"] as List<*>).size)
         assertFalse(registry.updateSettings("""{"updates":[]}""").isSuccess)
+    }
+
+    @Test
+    fun emotionSettingsHaveStrictTypesAndBounds() {
+        val registry = AgentSettingsRegistry.settings
+        val emotion = registry.filterKeys { it.startsWith("ttsEmotion") }
+        assertEquals(8, emotion.size)
+        assertTrue(emotion.values.all { it.category == "tts" })
+        assertEquals(false, registry.getValue(PreferKey.volumeKeyPageOnPlay).defaultValue)
+        val enabled = emotion.getValue(PreferKey.ttsEmotionEnabled)
+        assertEquals(true, enabled.defaultValue)
+        assertEquals(false, enabled.validate(JsonPrimitive(false)))
+        assertNull(enabled.validate(JsonPrimitive("true")))
+        val model = emotion.getValue(PreferKey.ttsEmotionLlmModel)
+        assertEquals("model-x", model.validate(JsonPrimitive(" model-x ")))
+        assertNull(model.validate(JsonPrimitive(42)))
+        val url = emotion.getValue(PreferKey.ttsEmotionLlmUrl)
+        for (address in listOf("", "http://localhost:8000", "https://llm.example/v1")) {
+            assertEquals(address, url.validate(JsonPrimitive(" $address ")))
+        }
+        for (bad in listOf("ftp://llm.example", "http:abc", "https://", "https:///bad", "http://bad host")) {
+            assertNull(bad, url.validate(JsonPrimitive(bad)))
+        }
+        val maxTokens = emotion.getValue(PreferKey.ttsEmotionLlmMaxTokens)
+        assertEquals(TtsEmotionTagger.DEFAULT_MAX_TOKENS, maxTokens.defaultValue)
+        for (n in listOf(0, 256, 65536)) assertEquals(n, maxTokens.validate(JsonPrimitive(n)))
+        for (n in listOf(-1, 1, 255, 65537, 256.5)) assertNull(maxTokens.validate(JsonPrimitive(n)))
+        assertNull(maxTokens.validate(JsonPrimitive("256")))
+        val temperature = emotion.getValue(PreferKey.ttsEmotionLlmTemperature)
+        for (t in listOf("", "0", "0.75", "2.0")) assertEquals(t, temperature.validate(JsonPrimitive(" $t ")))
+        for (t in listOf("bad", "NaN", "Infinity", "-0.1", "2.01")) assertNull(temperature.validate(JsonPrimitive(t)))
+        assertNull(temperature.validate(JsonPrimitive(1)))
+        val timeout = emotion.getValue(PreferKey.ttsEmotionLlmTimeoutSec)
+        assertEquals(TtsEmotionTagger.DEFAULT_TIMEOUT_SEC, timeout.defaultValue)
+        for (n in listOf(10, 120)) assertEquals(n, timeout.validate(JsonPrimitive(n)))
+        for (n in listOf(9, 121)) assertNull(timeout.validate(JsonPrimitive(n)))
+        val reasoning = emotion.getValue(PreferKey.ttsEmotionLlmReasoningEffort)
+        assertEquals(TtsEmotionTagger.DEFAULT_REASONING_EFFORT, reasoning.defaultValue)
+        for (level in listOf("", "none", "minimal", "low", "medium", "high")) {
+            assertEquals(level, reasoning.validate(JsonPrimitive(level)))
+        }
+        val rejected = AgentSettingsRegistry.updateSettings(
+            """{"updates":{"ttsEmotionLlmReasoningEffort":"invalid","ttsEmotionLlmTimeoutSec":121,
+                "ttsEmotionLlmMaxTokens":255,"ttsEmotionLlmTemperature":"bad","ttsEmotionLlmUrl":"x",
+                "ttsEmotionLlmApiKey":123,"ttsEmotionLlmModel":false,"ttsEmotionEnabled":null}}"""
+        ).data as Map<*, *>
+        assertTrue((rejected["applied"] as List<*>).isEmpty())
+        assertEquals(8, (rejected["errors"] as List<*>).size)
+        assertTrue(rejected["errors"].toString().contains("256"))
+    }
+
+    @Test
+    fun emotionKeyNeverAppearsInSettingsOrLogs() {
+        var stored = "old-secret"
+        val key = AgentSettingsRegistry.emotionApiKey({ stored }, { stored = it })
+        assertEquals("***", key.listed()["value"])
+        assertFalse(key.listed().toString().contains(stored))
+        val changed = key.update(requireNotNull(key.validate(JsonPrimitive(" new-secret "))))
+        assertEquals("new-secret", stored)
+        assertEquals("***", changed["before"])
+        assertEquals("***", changed["after"])
+        assertFalse(changed.toString().contains("secret"))
+        for (mask in listOf("***", " **** ")) {
+            val skipped = AgentSettingsRegistry.updateSettings(
+                """{"updates":{"ttsEmotionLlmApiKey":"$mask"}}"""
+            ).data as Map<*, *>
+            assertTrue((skipped["applied"] as List<*>).isEmpty())
+            assertTrue((skipped["errors"] as List<*>).isEmpty())
+        }
+        assertEquals("failed: ****", AgentAuth.redactSecrets("failed: $stored", stored))
+        assertFalse(AgentAuth.redactSecrets("""{"ttsEmotionLlmApiKey":"$stored"}""").contains(stored))
+        val cleared = key.update(requireNotNull(key.validate(JsonPrimitive(""))))
+        assertEquals("***", cleared["before"])
+        assertEquals("", cleared["after"])
+        assertEquals("", key.listed()["value"])
+        assertEquals("", stored)
+    }
+
+    @Test
+    fun emotionEndpointAndKeyChangeTogetherAndOnlyRefreshOnce() {
+        val url = PreferKey.ttsEmotionLlmUrl
+        val key = PreferKey.ttsEmotionLlmApiKey
+        var endpoint = "https://A.test:443/v1" to "old-secret"
+        val writes = mutableListOf<Pair<String, String>>()
+        var refreshes = 0
+        fun update(vararg changes: Pair<String, String>) = AgentSettingsRegistry.applyValidated(
+            mapOf(*changes), mutableListOf(), endpoint.first, endpoint.second,
+            writeEndpoint = { address, credential ->
+                endpoint = address to credential
+                writes += endpoint
+            },
+            refresh = { refreshes++ }
+        )
+        update(url to "https://a.test/other")
+        assertEquals("old-secret", endpoint.second)
+        val cleared = update(url to "https://a.test:8443/v1")
+        assertEquals("", endpoint.second)
+        val change = cleared.single { it["key"] == key }
+        assertEquals("***", change["before"])
+        assertEquals("", change["after"])
+        assertTrue("note" in change)
+        update(key to "old-secret")
+        val rotated = update(key to "new-secret", url to "https://b.test/old-secret/new-secret")
+        assertEquals("https://b.test/old-secret/new-secret" to "new-secret", endpoint)
+        assertEquals("https://b.test/****/****", rotated.single { it["key"] == url }["after"])
+        assertFalse(rotated.toString().contains("secret"))
+        update(key to "new-secret")
+        assertEquals(4, writes.size)
+        assertEquals(4, refreshes)
+    }
+
+    @Test
+    fun listedAndUpdatedStringsMaskEmbeddedCredentials() {
+        var url = "https://llm.test/v1/old-secret"
+        val setting = AgentSettingsRegistry.Setting(
+            PreferKey.ttsEmotionLlmUrl, "tts", "", "", "string", "",
+            getter = { url }, setter = { url = it as String }, apply = {}
+        )
+        assertEquals("https://llm.test/v1/****", setting.listed("old-secret")["value"])
+        val result = setting.update("https://llm.test/new-secret", "old-secret", "new-secret")
+        assertEquals("https://llm.test/v1/****", result["before"])
+        assertEquals("https://llm.test/****", result["after"])
     }
 
     @Test

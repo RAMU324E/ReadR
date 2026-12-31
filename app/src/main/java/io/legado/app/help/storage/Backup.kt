@@ -195,6 +195,8 @@ object Backup {
             val edit = sp.edit()
             // Restore uses the same path; Android can cache its preferences after file deletion.
             BackupConfig.agentPrefKeys.forEach { edit.remove(it) }
+            // LLM credentials are always local-only and must never enter config.xml backups.
+            edit.remove(PreferKey.ttsEmotionLlmApiKey)
             appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
                 if (BackupConfig.keyIsNotIgnore(key)) {
                     when (key) {

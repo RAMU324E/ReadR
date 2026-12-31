@@ -62,6 +62,19 @@
             android:key="readAloudUseRuby"
             app:iconSpaceReserved="false" />
 
+        <io.legado.app.lib.prefs.SwitchPreference
+            android:defaultValue="true"
+            android:key="ttsEmotionEnabled"
+            android:summary="@string/tts_emotion_enabled_summary"
+            android:title="@string/tts_emotion_enabled_title"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.Preference
+            android:key="ttsEmotionLlmConfig"
+            android:summary="@string/tts_emotion_unconfigured"
+            android:title="@string/tts_emotion_title"
+            app:iconSpaceReserved="false" />
+
         <io.legado.app.lib.prefs.Preference
             android:title="@string/speak_engine"
             android:summary="TTS"

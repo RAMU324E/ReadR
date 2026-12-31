@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.read.config
 
+import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MenuItem
@@ -26,6 +27,7 @@ import io.legado.app.service.HttpTtsFormCodec
 import io.legado.app.service.HttpTtsFormCodec.AuthMode
 import io.legado.app.service.HttpTtsFormCodec.HttpMethod
 import io.legado.app.service.HttpTtsFormCodec.TtsFormState
+import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.login.SourceLoginActivity
 import io.legado.app.ui.widget.code.addJsPattern
@@ -60,7 +62,9 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
     private var rawMode = false
     private var curMethod = HttpMethod.POST
     private var curAuthMode = AuthMode.NONE
+    private var emotionTagMode = TtsEmotionTagger.MODE_OFF
     private var preservedExtraOptions = ""
+    private var formReady = false
 
     override fun onStart() {
         super.onStart()
@@ -72,12 +76,36 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
         super.onDestroyView()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!formReady) return
+        viewModel.id?.let { outState.putLong("engineId", it) }
+        outState.putString("emotionTagMode", emotionTagMode)
+        outState.putString("authMode", curAuthMode.name)
+        outState.putString("method", curMethod.name)
+        outState.putString("extraOptions", preservedExtraOptions)
+        outState.putBoolean("rawMode", rawMode)
+    }
+
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
         initAppearance()
         initCodeEditors()
         initPresetsBar()
         initInteractions()
         initMenu()
+        // Android restores the EditTexts (including style options); keep their matching selectors.
+        if (savedInstanceState != null && savedInstanceState.containsKey("emotionTagMode")) {
+            if (savedInstanceState.containsKey("engineId")) {
+                viewModel.id = savedInstanceState.getLong("engineId")
+            }
+            emotionTagMode = TtsEmotionTagger.normalizeMode(savedInstanceState.getString("emotionTagMode"))
+            savedInstanceState.getString("authMode")?.let { curAuthMode = AuthMode.valueOf(it) }
+            savedInstanceState.getString("method")?.let { curMethod = HttpMethod.valueOf(it) }
+            preservedExtraOptions = savedInstanceState.getString("extraOptions").orEmpty()
+            setRawMode(savedInstanceState.getBoolean("rawMode"))
+            formReady = true
+            return
+        }
         viewModel.initData(arguments) { existing ->
             if (existing != null) {
                 initView(existing)
@@ -92,6 +120,7 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
                     enterRawMode = false
                 )
             }
+            formReady = true
         }
     }
 
@@ -112,7 +141,7 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
             UiStyleHelper.createHairlineTopBarDrawable(canvas)
         }
 
-        val cardViews = listOf(cardBasic, cardAuthFormat, cardBody, cardAdvanced)
+        val cardViews = listOf(cardBasic, cardAuthFormat, cardBody, cardEmotion, cardAdvanced)
         cardViews.forEach { card ->
             card.background = if (AppConfig.isEInkMode) {
                 null
@@ -127,7 +156,7 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
         btnCloneTts.setTextColor(primaryText)
         btnSaveTts.background = UiStyleHelper.createRoundedCardDrawable(accent, 12f, withStroke = false)
 
-        listOf(chipInsertText, chipInsertSpeed, chipFormatJson).forEach { chip ->
+        listOf(chipInsertText, chipInsertSpeed, chipInsertStyle, chipFormatJson).forEach { chip ->
             chip.background = UiStyleHelper.createRoundedCardDrawable(tonal, 12f, withStroke = false)
             chip.setTextColor(accent)
         }
@@ -238,21 +267,25 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
             updateSelectionChips()
         }
 
-        chipAuthNone.setOnClickListener {
+        fun TextView.selectAuth(mode: AuthMode) = setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
-            curAuthMode = AuthMode.NONE
+            curAuthMode = mode
             updateSelectionChips()
         }
-        chipAuthBearer.setOnClickListener {
+        chipAuthNone.selectAuth(AuthMode.NONE)
+        chipAuthBearer.selectAuth(AuthMode.BEARER)
+        chipAuthApikey.selectAuth(AuthMode.API_KEY)
+        chipAuthXiApiKey.selectAuth(AuthMode.XI_API_KEY)
+
+        fun TextView.selectEmotion(mode: String) = setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
-            curAuthMode = AuthMode.BEARER
+            emotionTagMode = mode
             updateSelectionChips()
         }
-        chipAuthApikey.setOnClickListener {
-            UiStyleHelper.performLightHaptic(it)
-            curAuthMode = AuthMode.API_KEY
-            updateSelectionChips()
-        }
+        chipEmotionOff.selectEmotion(TtsEmotionTagger.MODE_OFF)
+        chipEmotionElevenlabs.selectEmotion(TtsEmotionTagger.MODE_ELEVENLABS)
+        chipEmotionMimo.selectEmotion(TtsEmotionTagger.MODE_MIMO)
+        chipEmotionStyleVar.selectEmotion(TtsEmotionTagger.MODE_STYLE_VAR)
 
         chipCtWav.setOnClickListener { setContentTypeQuick("audio/wav") }
         chipCtMp3.setOnClickListener { setContentTypeQuick("audio/mpeg") }
@@ -266,6 +299,10 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
         chipInsertSpeed.setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
             insertAtCursor(etBody, "{{speakSpeed}}")
+        }
+        chipInsertStyle.setOnClickListener {
+            UiStyleHelper.performLightHaptic(it)
+            insertAtCursor(etBody, "{{JSON.stringify(speakStyle)}}")
         }
         chipFormatJson.setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
@@ -360,6 +397,8 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
         binding.tvLoginUi.setText(httpTTS.loginUi)
         binding.tvLoginCheckJs.setText(httpTTS.loginCheckJs)
         binding.tvHeaders.setText(httpTTS.header)
+        emotionTagMode = TtsEmotionTagger.normalizeMode(httpTTS.emotionTagMode)
+        binding.etEmotionStyles.setText(httpTTS.emotionStyleOptions)
 
         val parsed = HttpTtsFormCodec.parse(httpTTS.url, httpTTS.header, httpTTS.contentType)
         applyFormState(parsed, enterRawMode = parsed.isComplexRaw)
@@ -396,6 +435,14 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
         val normalText = ctx.getCompatColor(R.color.secondaryText)
 
         fun styleChip(view: TextView, selected: Boolean) {
+            view.isSelected = selected
+            if (AppConfig.isEInkMode) {
+                view.background = UiStyleHelper.createRoundedCardDrawable(
+                    if (selected) Color.BLACK else Color.WHITE, 4f
+                )
+                view.setTextColor(if (selected) Color.WHITE else Color.BLACK)
+                return
+            }
             view.background = UiStyleHelper.createRoundedCardDrawable(
                 if (selected) activeBg else normalBg,
                 13f,
@@ -412,7 +459,14 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
         styleChip(chipAuthNone, curAuthMode == AuthMode.NONE)
         styleChip(chipAuthBearer, curAuthMode == AuthMode.BEARER)
         styleChip(chipAuthApikey, curAuthMode == AuthMode.API_KEY)
+        styleChip(chipAuthXiApiKey, curAuthMode == AuthMode.XI_API_KEY)
         tilApiKey.isGone = curAuthMode == AuthMode.NONE
+
+        styleChip(chipEmotionOff, emotionTagMode == TtsEmotionTagger.MODE_OFF)
+        styleChip(chipEmotionElevenlabs, emotionTagMode == TtsEmotionTagger.MODE_ELEVENLABS)
+        styleChip(chipEmotionMimo, emotionTagMode == TtsEmotionTagger.MODE_MIMO)
+        styleChip(chipEmotionStyleVar, emotionTagMode == TtsEmotionTagger.MODE_STYLE_VAR)
+        llEmotionStyles.isVisible = emotionTagMode == TtsEmotionTagger.MODE_STYLE_VAR
 
         updateContentTypeChips()
     }
@@ -538,7 +592,9 @@ class HttpTtsEditDialog() : BaseDialogFragment(R.layout.dialog_http_tts_edit, tr
             loginUrl = binding.tvLoginUrl.text?.toString(),
             loginUi = binding.tvLoginUi.text?.toString(),
             loginCheckJs = binding.tvLoginCheckJs.text?.toString(),
-            header = header
+            header = header,
+            emotionTagMode = emotionTagMode,
+            emotionStyleOptions = binding.etEmotionStyles.text?.toString()?.trim().orEmpty()
         )
     }
 }

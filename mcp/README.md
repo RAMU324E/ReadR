@@ -1,6 +1,6 @@
 # ReadR MCP Server
 
-Node.js 22+ · stdio · 33 tools (16 read-only / 11 write or execute / 6 delete)
+Node.js 22+ · stdio · 34 tools (16 read-only / 12 write or execute / 6 delete)
 
 ## 设置 / Setup
 
@@ -104,3 +104,7 @@ codex mcp add readr @readrEnv -- node $readr.args[0]
   Pass the exact `bookUrl`. Defaults: `upToCurrentProgress=true` includes the **whole current chapter** but no later chapters; `cachedOnly=true` uses local or cached text only.
 - `readr_upload_book`：`{"filePath":"C:/Books/示例.epub"}`，路径指电脑上的文件。  
   Use an absolute path on the computer running the MCP server. Source debugging and TTS testing can contact external services.
+- `readr_list_settings` / `readr_update_settings`（`tts`）：`ttsEmotionEnabled`, `ttsEmotionLlmUrl`, `ttsEmotionLlmModel`, `ttsEmotionLlmApiKey`, `ttsEmotionLlmReasoningEffort`, `ttsEmotionLlmMaxTokens`, `ttsEmotionLlmTemperature`, `ttsEmotionLlmTimeoutSec`.
+  密钥只写，`***` 保留，`""` 清除。The write-only key reads as `***` (keep) or `""` (clear).
+- `readr_save_tts_engine` → `engine.emotionTagMode`: `off`, `mimo`, `elevenlabs`, `style_var` (候选风格 / styles: `emotionStyleOptions`).
+- `readr_test_tts_emotion`：调用已配置的 LLM 预览打标，不播放音频。Sends 1–15 paragraphs to the configured LLM (125 s timeout). Omit `mode`, `styleOptions` and `paragraphs` to use the default engine mode (fallback: `elevenlabs`) and three samples.

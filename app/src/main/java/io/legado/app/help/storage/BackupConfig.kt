@@ -28,7 +28,8 @@ object BackupConfig {
     internal val agentPrefKeys = arrayOf(
         PreferKey.agentApiToken,
         PreferKey.agentApiEnable,
-        PreferKey.agentLoopbackOnly
+        PreferKey.agentLoopbackOnly,
+        PreferKey.ttsEmotionLlmApiKey
     )
 
     // 可选项与 ignoreTitle 按位置对应，末尾的本机专用项始终忽略。

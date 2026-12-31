@@ -46,7 +46,7 @@ object CookieManager {
     }
 
     internal fun isOriginCredential(name: String) =
-        name.equals("Authorization", true) || name.equals("api-key", true)
+        name.equals("Authorization", true) || name.equals("api-key", true) || name.equals("xi-api-key", true)
 
     private fun sameOrigin(a: HttpUrl, b: HttpUrl) =
         a.scheme == b.scheme && a.host == b.host && a.port == b.port

@@ -72,8 +72,12 @@ object AgentAuth {
     )
     private val bearer = Regex("""(?i)(\bbearer[ \t]+)[a-z0-9._~+/-]+=*""")
 
-    fun redactSecrets(text: String): String {
-        val sanitized = querySecret.replace(cookieHeader.replace(text, "$1****"), "$1****")
+    fun redactSecrets(text: String, vararg credentials: String): String {
+        val configuredEmotionKey = runCatching { AppConfig.ttsEmotionLlmApiKey }.getOrDefault("")
+        val knownRedacted = (credentials.asSequence() + sequenceOf(configuredEmotionKey)).fold(text) { current, value ->
+            if (value.isBlank()) current else current.replace(value, "****")
+        }
+        val sanitized = querySecret.replace(cookieHeader.replace(knownRedacted, "$1****"), "$1****")
         val masked = secret.replace(sanitized) { match ->
             val quote = match.groupValues[2].first().takeIf { it == '"' || it == '\'' }
                 ?: '"'.takeIf { '"' in match.groupValues[1] }

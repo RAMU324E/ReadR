@@ -3,6 +3,7 @@ package io.legado.app.service
 import android.app.PendingIntent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
@@ -21,6 +22,7 @@ import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 
 /**
  * 本地朗读
@@ -97,6 +99,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
         super.play()
         MediaHelp.playSilentSound(this@TTSReadAloudService)
         speakJob?.cancel()
+        val generation = playbackGeneration.get()
         speakJob = execute {
             LogUtils.d(TAG, "朗读列表大小 ${contentList.size}")
             LogUtils.d(TAG, "朗读页数 ${textChapter?.pageSize}")
@@ -115,7 +118,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
                 }
                 if (!isAddedText) {
                     val result = tts.runCatching {
-                        speak(speakText, TextToSpeech.QUEUE_FLUSH, null, AppConst.APP_TAG + i)
+                        speak(speakText, TextToSpeech.QUEUE_FLUSH, null, "${AppConst.APP_TAG}${generation}_$i")
                     }.getOrElse {
                         AppLog.put("tts出错\n${it.localizedMessage}", it, true)
                         TextToSpeech.ERROR
@@ -128,7 +131,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
                     }
                 } else {
                     val result = tts.runCatching {
-                        speak(speakText, TextToSpeech.QUEUE_ADD, null, AppConst.APP_TAG + i)
+                        speak(speakText, TextToSpeech.QUEUE_ADD, null, "${AppConst.APP_TAG}${generation}_$i")
                     }.getOrElse {
                         AppLog.put("tts出错\n${it.localizedMessage}", it, true)
                         TextToSpeech.ERROR
@@ -200,57 +203,83 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
 
         private val TAG = "TTSUtteranceListener"
 
+        private fun isCurrentUtterance(id: String?): Boolean {
+            val generation = id?.removePrefix(AppConst.APP_TAG)
+                ?.substringBefore('_')?.toLongOrNull() ?: return false
+            return generation == playbackGeneration.get()
+        }
+
         override fun onStart(s: String) {
-            LogUtils.d(TAG, "onStart nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$s")
-            textChapter?.let {
-                if (getSpeakText(nowSpeak).matches(AppPattern.notReadAloudRegex)) {
-                    nextParagraph()
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                if (!isCurrentUtterance(s)) return@launch
+                LogUtils.d(TAG, "onStart nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$s")
+                textChapter?.let {
+                    if (getSpeakText(nowSpeak).matches(AppPattern.notReadAloudRegex)) {
+                        nextParagraph()
+                    }
+                    if (pageIndex + 1 < it.pageSize
+                        && readAloudNumber + 1 > it.getReadLength(pageIndex + 1)
+                    ) {
+                        pageIndex++
+                        ReadBook.moveToNextPage(manual = false)
+                    }
+                    upTtsProgress(readAloudNumber + 1)
                 }
-                if (pageIndex + 1 < it.pageSize
-                    && readAloudNumber + 1 > it.getReadLength(pageIndex + 1)
-                ) {
-                    pageIndex++
-                    ReadBook.moveToNextPage()
-                }
-                upTtsProgress(readAloudNumber + 1)
             }
         }
 
         override fun onDone(s: String) {
-            LogUtils.d(TAG, "onDone utteranceId:$s")
-            nextParagraph()
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                if (!isCurrentUtterance(s)) return@launch
+                LogUtils.d(TAG, "onDone utteranceId:$s")
+                nextParagraph()
+            }
         }
 
         override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-            super.onRangeStart(utteranceId, start, end, frame)
-            val msg =
-                "onRangeStart nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$utteranceId start:$start end:$end frame:$frame"
-            LogUtils.d(TAG, msg)
-            textChapter?.let {
-                val speakBase = if (paragraphStartPos > 0) {
-                    mapDisplayOffset(nowSpeak, paragraphStartPos)
-                } else {
-                    0
-                }
-                val displayOffset = (mapSpeakOffset(nowSpeak, speakBase + start) - paragraphStartPos)
-                    .coerceAtLeast(0)
-                currentDisplayCursor = (readAloudNumber + displayOffset).coerceAtLeast(0)
-                if (pageIndex + 1 < it.pageSize
-                    && readAloudNumber + displayOffset > it.getReadLength(pageIndex + 1)
-                ) {
-                    pageIndex++
-                    ReadBook.moveToNextPage()
-                    upTtsProgress(readAloudNumber + displayOffset)
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                if (!isCurrentUtterance(utteranceId)) return@launch
+                val msg =
+                    "onRangeStart nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$utteranceId start:$start end:$end frame:$frame"
+                LogUtils.d(TAG, msg)
+                textChapter?.let {
+                    val speakBase = if (paragraphStartPos > 0) {
+                        mapDisplayOffset(nowSpeak, paragraphStartPos)
+                    } else {
+                        0
+                    }
+                    val displayOffset = (mapSpeakOffset(nowSpeak, speakBase + start) - paragraphStartPos)
+                        .coerceAtLeast(0)
+                    currentDisplayCursor = (readAloudNumber + displayOffset).coerceAtLeast(0)
+                    if (pageIndex + 1 < it.pageSize
+                        && readAloudNumber + displayOffset > it.getReadLength(pageIndex + 1)
+                    ) {
+                        pageIndex++
+                        ReadBook.moveToNextPage(manual = false)
+                        upTtsProgress(readAloudNumber + displayOffset)
+                    }
                 }
             }
         }
 
         override fun onError(utteranceId: String?, errorCode: Int) {
-            LogUtils.d(
-                TAG,
-                "onError nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$utteranceId errorCode:$errorCode"
-            )
-            nextParagraph()
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                if (!isCurrentUtterance(utteranceId)) return@launch
+                LogUtils.d(
+                    TAG,
+                    "onError nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$utteranceId errorCode:$errorCode"
+                )
+                nextParagraph()
+            }
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onError(s: String) {
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                if (!isCurrentUtterance(s)) return@launch
+                LogUtils.d(TAG, "onError nowSpeak:$nowSpeak pageIndex:$pageIndex s:$s")
+                nextParagraph()
+            }
         }
 
         private fun nextParagraph() {
@@ -261,12 +290,6 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
                     return
                 }
             } while (getSpeakText(nowSpeak).matches(AppPattern.notReadAloudRegex))
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun onError(s: String) {
-            LogUtils.d(TAG, "onError nowSpeak:$nowSpeak pageIndex:$pageIndex s:$s")
-            nextParagraph()
         }
 
     }

@@ -3,24 +3,34 @@ package io.legado.app.ui.config
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatSeekBar
 import androidx.core.graphics.ColorUtils as AndroidColorUtils
+import androidx.core.view.doOnLayout
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import io.legado.app.R
+import io.legado.app.api.agent.AgentAuth
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
@@ -37,6 +47,7 @@ import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
+import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.ui.book.read.config.HttpTtsEditDialog
 import io.legado.app.ui.book.read.config.SpeakEngineDialog
 import io.legado.app.ui.widget.seekbar.SeekBarChangeListener
@@ -48,11 +59,27 @@ import io.legado.app.utils.dpToPx
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
+import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+const val EMOTION_CONFIG = "ttsEmotionLlmConfig"
+
+internal fun PreferenceFragment.upEmotionSummary() {
+    val pref = findPreference<Preference>(EMOTION_CONFIG) ?: return
+    pref.summary = if (TtsEmotionTagger.isConfigured()) {
+        "${AppConfig.ttsEmotionLlmModel} · ${AgentAuth.maskSecret(AppConfig.ttsEmotionLlmApiKey)}" +
+            TtsEmotionTagger.normalizeReasoningEffort(AppConfig.ttsEmotionLlmReasoningEffort)
+                .takeIf { it.isNotEmpty() }?.let { " · 思考: $it" }.orEmpty()
+    } else {
+        getString(R.string.tts_emotion_unconfigured)
+    }
+}
 
 /**
  * 全局朗读与 TTS 引擎设置
@@ -75,6 +102,9 @@ class TtsConfigFragment : PreferenceFragment(),
         super.onViewCreated(view, savedInstanceState)
         activity?.setTitle(R.string.aloud_config)
         listView.setEdgeEffectColor(primaryColor)
+        childFragmentManager.setFragmentResultListener(EMOTION_CONFIG, viewLifecycleOwner) { _, _ ->
+            upEmotionSummary()
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             appDb.httpTTSDao.flowAll()
                 .catch { AppLog.put("朗读设置加载引擎列表失败\n${it.localizedMessage}", it) }
@@ -92,6 +122,7 @@ class TtsConfigFragment : PreferenceFragment(),
         preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(this)
         upSpeakEngineSummary()
         upSpeechRateSummary()
+        upEmotionSummary()
     }
 
     override fun onPause() {
@@ -111,6 +142,11 @@ class TtsConfigFragment : PreferenceFragment(),
                 return true
             }
 
+            EMOTION_CONFIG -> {
+                showDialogFragment(TtsEmotionLlmDialog())
+                return true
+            }
+
             "sysTtsConfig" -> {
                 IntentHelp.openTTSSetting()
                 return true
@@ -127,6 +163,11 @@ class TtsConfigFragment : PreferenceFragment(),
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         when (key) {
             PreferKey.ttsEngine -> upSpeakEngineSummary()
+
+            PreferKey.ttsEmotionEnabled -> {
+                upEmotionSummary()
+                if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
+            }
 
             PreferKey.ttsFollowSys, PreferKey.ttsSpeechRate -> {
                 upSpeechRateSummary()
@@ -208,17 +249,7 @@ class TtsConfigFragment : PreferenceFragment(),
 
         override fun onStart() {
             super.onStart()
-            dialog?.window?.let { window ->
-                window.setBackgroundDrawableResource(android.R.color.transparent)
-                val maxWidth = (resources.displayMetrics.widthPixels - 48.dpToPx())
-                    .coerceAtMost(420.dpToPx())
-                window.setLayout(maxWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
-                if (AppConfig.isEInkMode) {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                    window.setDimAmount(0f)
-                    window.setWindowAnimations(0)
-                }
-            }
+            styleTtsDialogWindow()
         }
 
         override fun onSaveInstanceState(outState: Bundle) {
@@ -445,4 +476,355 @@ class TtsConfigFragment : PreferenceFragment(),
         }
     }
 
+}
+
+private fun DialogFragment.styleTtsDialogWindow() {
+    dialog?.window?.let { window ->
+        window.setBackgroundDrawableResource(android.R.color.transparent)
+        val maxWidth = (resources.displayMetrics.widthPixels - 48.dpToPx())
+            .coerceAtMost(420.dpToPx())
+        window.setLayout(maxWidth, WRAP_CONTENT)
+        if (AppConfig.isEInkMode) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setDimAmount(0f)
+            window.setWindowAnimations(0)
+        }
+    }
+}
+
+class TtsEmotionLlmDialog : DialogFragment() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setStyle(STYLE_NO_TITLE, 0)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        styleTtsDialogWindow()
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        val ctx = requireContext()
+        val eink = AppConfig.isEInkMode
+        val surface = UiStyleHelper.cardSurfaceColor(ctx.backgroundColor)
+        val tonal = UiStyleHelper.tonalSurfaceColor(surface)
+        val ink = if (eink) Color.BLACK else contrastInk(surface, 0xFF1C1B1A.toInt())
+        val muted = if (eink) ink else contrastInk(tonal, AndroidColorUtils.blendARGB(surface, ink, 0.72f))
+        val link = if (eink) ink else contrastInk(surface, ctx.accentColor)
+        fun label(res: Int, size: Float) = TextView(ctx).apply {
+            setText(res)
+            textSize = size
+            setTextColor(ink)
+        }
+        fun action(res: Int) = label(res, 14f).apply {
+            isFocusable = true
+            gravity = Gravity.CENTER
+            minHeight = 44.dpToPx()
+            setPadding(10.dpToPx(), 8.dpToPx(), 10.dpToPx(), 8.dpToPx())
+            UiStyleHelper.applyPressFeedback(this)
+        }
+        fun panel() = UiStyleHelper.createRoundedCardDrawable(tonal, if (eink) 3f else 12f)
+
+        val content = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(R.string.tts_emotion_title, 17f).apply { typeface = Typeface.DEFAULT_BOLD })
+            addView(label(R.string.tts_emotion_description, 13f).apply {
+                setTextColor(muted)
+                setPadding(0, 6.dpToPx(), 0, 0)
+            })
+        }
+        val status = TextView(ctx).apply {
+            isVisible = false
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            background = panel()
+            textSize = 13f
+            setPadding(12.dpToPx(), 10.dpToPx(), 12.dpToPx(), 10.dpToPx())
+        }
+        fun field(title: Int, example: Int, initial: String, inputTypeValue: Int): EditText {
+            val input = EditText(ctx).apply {
+                id = View.generateViewId()
+                setSingleLine()
+                inputType = inputTypeValue
+                textSize = 15f
+                setTextColor(ink)
+                setHintTextColor(muted)
+                background = panel()
+                setPadding(12.dpToPx(), 10.dpToPx(), 12.dpToPx(), 10.dpToPx())
+                setHint(example)
+                setText(initial)
+                doAfterTextChanged { status.isVisible = false }
+            }
+            content.addView(label(title, 13f).apply {
+                labelFor = input.id
+                setPadding(0, 12.dpToPx(), 0, 4.dpToPx())
+            })
+            content.addView(input)
+            return input
+        }
+        val url = field(
+            R.string.tts_emotion_base_url, R.string.tts_emotion_base_url_hint,
+            AppConfig.ttsEmotionLlmUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        )
+        val key = field(
+            R.string.tts_emotion_api_key, R.string.tts_emotion_api_key_hint,
+            AppConfig.ttsEmotionLlmApiKey, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        ).apply {
+            isSaveEnabled = false
+            setSelectAllOnFocus(true)
+        }
+        val model = field(
+            R.string.tts_emotion_model, R.string.tts_emotion_model_hint,
+            AppConfig.ttsEmotionLlmModel, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        )
+
+        content.addView(label(R.string.tts_emotion_reasoning_section, 13f).apply {
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 14.dpToPx(), 0, 6.dpToPx())
+        })
+        content.addView(label(R.string.tts_emotion_reasoning_effort, 12f).apply {
+            setPadding(0, 0, 0, 4.dpToPx())
+        })
+        val reasoningValues = listOf("" to R.string.tts_emotion_reasoning_default,
+            "none" to R.string.tts_emotion_reasoning_none,
+            "minimal" to R.string.tts_emotion_reasoning_minimal,
+            "low" to R.string.tts_emotion_reasoning_low,
+            "medium" to R.string.tts_emotion_reasoning_medium,
+            "high" to R.string.tts_emotion_reasoning_high)
+        var selectedReasoning = TtsEmotionTagger.normalizeReasoningEffort(AppConfig.ttsEmotionLlmReasoningEffort)
+        val chips = mutableListOf<TextView>()
+        val chipRows = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        fun refreshReasoningChips() {
+            chips.forEachIndexed { index, chip ->
+                val active = reasoningValues[index].first == selectedReasoning
+                chip.background = UiStyleHelper.createRoundedCardDrawable(
+                    if (active) (if (eink) Color.BLACK else AndroidColorUtils.setAlphaComponent(ctx.accentColor, 0x29)) else tonal,
+                    if (eink) 3f else 10f
+                )
+                chip.setTextColor(if (active) (if (eink) Color.WHITE else ctx.accentColor) else ink)
+            }
+        }
+        reasoningValues.chunked(3).forEach { rowValues ->
+            chipRows.addView(LinearLayout(ctx).apply {
+                rowValues.forEach { (value, title) ->
+                    val chip = TextView(ctx).apply {
+                        text = getString(title)
+                        gravity = Gravity.CENTER
+                        minHeight = 38.dpToPx()
+                        isFocusable = true
+                        setPadding(6.dpToPx(), 4.dpToPx(), 6.dpToPx(), 4.dpToPx())
+                        UiStyleHelper.applyPressFeedback(this)
+                        setOnClickListener {
+                            selectedReasoning = value
+                            status.isVisible = false
+                            refreshReasoningChips()
+                        }
+                    }
+                    chips += chip
+                    addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                        if (value != rowValues.last().first) marginEnd = 6.dpToPx()
+                    })
+                }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = 6.dpToPx() })
+        }
+        content.addView(chipRows)
+        refreshReasoningChips()
+
+        fun compactNumeric(title: Int, hint: Int, initial: String, decimal: Boolean): EditText {
+            val input = EditText(ctx).apply {
+                id = View.generateViewId()
+                setSingleLine()
+                inputType = InputType.TYPE_CLASS_NUMBER or if (decimal) InputType.TYPE_NUMBER_FLAG_DECIMAL else 0
+                textSize = 15f
+                setTextColor(ink)
+                setHintTextColor(muted)
+                background = panel()
+                setPadding(10.dpToPx(), 8.dpToPx(), 10.dpToPx(), 8.dpToPx())
+                setHint(hint)
+                setText(initial)
+                doAfterTextChanged { status.isVisible = false }
+            }
+            return LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label(title, 12f).apply { labelFor = input.id; setPadding(0, 0, 0, 4.dpToPx()) })
+                addView(input)
+            }.let { container ->
+                container.tag = input
+                input
+            }
+        }
+        val maxTokens = compactNumeric(R.string.tts_emotion_max_tokens, R.string.tts_emotion_max_tokens_hint,
+            AppConfig.ttsEmotionLlmMaxTokens.takeIf { it > 0 }?.toString().orEmpty(), false)
+        val temperature = compactNumeric(R.string.tts_emotion_temperature, R.string.tts_emotion_temperature_hint,
+            AppConfig.ttsEmotionLlmTemperature, true)
+        val parameterRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 4.dpToPx(), 0, 0)
+            addView((maxTokens.parent as View), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = 8.dpToPx() })
+            addView((temperature.parent as View), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        content.addView(parameterRow)
+        val timeout = field(R.string.tts_emotion_timeout, R.string.tts_emotion_timeout_hint,
+            AppConfig.ttsEmotionLlmTimeoutSec.toString(), InputType.TYPE_CLASS_NUMBER)
+        fun EditText.value() = text.toString().trim()
+
+        val test = action(R.string.tts_emotion_test).apply {
+            background = panel()
+            setTextColor(if (eink) ink else contrastInk(tonal, ctx.accentColor))
+        }
+        val clear = action(R.string.tts_emotion_clear_cache).apply {
+            background = panel()
+            setOnClickListener {
+                TtsEmotionTagger.clearCache()
+                toastOnUi(R.string.clear_cache_success)
+            }
+        }
+        fun readParams(): TtsEmotionTagger.LlmParams? {
+            val max = TtsEmotionTagger.parseMaxTokens(maxTokens.value())
+            if (max == null) {
+                status.setText(R.string.tts_emotion_invalid_max_tokens)
+                status.setTextColor(ink); status.isVisible = true
+                return null
+            }
+            val (validTemperature, temperatureValue) = TtsEmotionTagger.parseTemperatureInput(temperature.value())
+            if (!validTemperature) {
+                status.setText(R.string.tts_emotion_invalid_temperature)
+                status.setTextColor(ink); status.isVisible = true
+                return null
+            }
+            val timeoutValue = TtsEmotionTagger.parseTimeoutSec(timeout.value())
+            if (timeoutValue == null) {
+                status.setText(R.string.tts_emotion_invalid_timeout)
+                status.setTextColor(ink); status.isVisible = true
+                return null
+            }
+            return TtsEmotionTagger.LlmParams(selectedReasoning, max, temperatureValue, timeoutValue)
+        }
+        test.setOnClickListener {
+            val baseUrl = url.value()
+            val apiKey = key.value()
+            val modelName = model.value()
+            val maxRaw = maxTokens.value()
+            val temperatureRaw = temperature.value()
+            val timeoutRaw = timeout.value()
+            val params = readParams()
+            if (baseUrl.isEmpty() || apiKey.isEmpty() || modelName.isEmpty()) {
+                status.setTextColor(ink)
+                status.setText(R.string.tts_emotion_test_error)
+                status.isVisible = true
+                return@setOnClickListener
+            }
+            if (params == null) return@setOnClickListener
+            test.isEnabled = false
+            test.setText(R.string.tts_emotion_testing)
+            status.isVisible = false
+            viewLifecycleOwner.lifecycleScope.launch {
+                val result = try {
+                    withContext(IO) {
+                        TtsEmotionTagger.testTagging(
+                            baseUrl, apiKey, modelName, TtsEmotionTagger.MODE_ELEVENLABS, "", params
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    test.isEnabled = true
+                    test.setText(R.string.tts_emotion_test)
+                }
+                if (url.value() != baseUrl || key.value() != apiKey || model.value() != modelName ||
+                    maxTokens.value() != maxRaw || temperature.value() != temperatureRaw ||
+                    timeout.value() != timeoutRaw || selectedReasoning != params.reasoningEffort) {
+                    return@launch
+                }
+                val message = if (result?.ok == true) {
+                    when {
+                        result.reasoningTokens > 0 -> getString(
+                            R.string.tts_emotion_test_success_reasoning,
+                            result.latencyMs, result.reasoningTokens, result.preview
+                        )
+                        result.reasoningTokens < 0 -> getString(
+                            R.string.tts_emotion_test_success_thinking, result.latencyMs, result.preview
+                        )
+                        else -> getString(R.string.tts_emotion_test_success, result.latencyMs, result.preview)
+                    }
+                } else {
+                    val error = result?.errorMsg?.takeIf { it.isNotBlank() }
+                        ?: getString(R.string.tts_emotion_test_error)
+                    getString(R.string.tts_emotion_test_failure, error)
+                }
+                val color = if (result?.ok == true) 0xFF207748.toInt() else 0xFFB33532.toInt()
+                status.setTextColor(if (eink) ink else contrastInk(tonal, color))
+                status.text = message.replace(apiKey, "****").take(400)
+                status.isVisible = true
+                status.doOnLayout {
+                    it.requestRectangleOnScreen(Rect(0, 0, it.width, it.height), eink)
+                }
+            }
+        }
+        content.addView(LinearLayout(ctx).apply {
+            setPadding(0, 14.dpToPx(), 0, 10.dpToPx())
+            addView(test, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                marginEnd = 8.dpToPx()
+            })
+            addView(clear, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        })
+        content.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            bottomMargin = 10.dpToPx()
+        })
+
+        val cancel = action(R.string.cancel).apply {
+            setTextColor(muted)
+            setOnClickListener { dismissAllowingStateLoss() }
+        }
+        val save = action(R.string.action_save).apply {
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(link)
+            setOnClickListener {
+                val baseUrl = url.value()
+                val apiKey = key.value()
+                val modelName = model.value()
+                val params = readParams() ?: return@setOnClickListener
+                val oldParams = TtsEmotionTagger.currentLlmParams()
+                val changed = baseUrl != AppConfig.ttsEmotionLlmUrl ||
+                    modelName != AppConfig.ttsEmotionLlmModel || params != oldParams
+                val reload = (changed || apiKey != AppConfig.ttsEmotionLlmApiKey) &&
+                    BaseReadAloudService.isRun && AppConfig.ttsEmotionEnabled &&
+                    TtsEmotionTagger.normalizeMode(ReadAloud.httpTTS?.emotionTagMode) != TtsEmotionTagger.MODE_OFF
+                AppConfig.ttsEmotionLlmUrl = baseUrl
+                AppConfig.ttsEmotionLlmApiKey = apiKey
+                AppConfig.ttsEmotionLlmModel = modelName
+                AppConfig.ttsEmotionLlmReasoningEffort = params.reasoningEffort
+                AppConfig.ttsEmotionLlmMaxTokens = params.maxTokens
+                AppConfig.ttsEmotionLlmTemperature = temperature.value()
+                AppConfig.ttsEmotionLlmTimeoutSec = params.timeoutSec
+                if (changed) TtsEmotionTagger.clearCache()
+                if (reload) ReadAloud.upReadAloudClass(true)
+                parentFragmentManager.setFragmentResult(EMOTION_CONFIG, Bundle.EMPTY)
+                dismissAllowingStateLoss()
+            }
+        }
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiStyleHelper.createRoundedCardDrawable(surface, if (eink) 6f else 20f)
+            setPadding(20.dpToPx(), 18.dpToPx(), 20.dpToPx(), 8.dpToPx())
+            addView(ScrollView(ctx).apply {
+                isFocusableInTouchMode = true
+                addView(content)
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f))
+            addView(View(ctx).apply {
+                setBackgroundColor(UiStyleHelper.hairlineColor(surface))
+            }, MATCH_PARENT, 1.dpToPx().coerceAtLeast(1))
+            addView(LinearLayout(ctx).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                addView(cancel)
+                addView(save)
+            })
+        }
+    }
 }

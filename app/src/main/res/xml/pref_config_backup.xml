@@ -69,6 +69,12 @@
         app:layout="@layout/view_preference_category">
 
         <io.legado.app.lib.prefs.Preference
+            android:key="migrate_from_old_app"
+            android:summary="@string/migrate_from_old_app_summary"
+            android:title="@string/migrate_from_old_app"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.Preference
             android:key="backupUri"
             android:summary="@string/select_backup_path"
             android:title="@string/backup_path"

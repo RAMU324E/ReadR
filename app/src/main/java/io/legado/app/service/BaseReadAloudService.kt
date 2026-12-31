@@ -46,6 +46,7 @@ import io.legado.app.receiver.MediaButtonReceiver
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.page.entities.ReadAloudSegment
 import io.legado.app.ui.book.read.page.entities.TextChapter
+import io.legado.app.ui.book.read.page.entities.areReadAloudSegmentsCompatible
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.activityPendingIntent
 import io.legado.app.utils.broadcastPendingIntent
@@ -54,6 +55,7 @@ import io.legado.app.utils.observeEvent
 import io.legado.app.utils.observeSharedPreferences
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.Job
@@ -68,6 +70,7 @@ import splitties.systemservices.notificationManager
 import splitties.systemservices.powerManager
 import splitties.systemservices.telephonyManager
 import splitties.systemservices.wifiManager
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 朗读服务
@@ -149,6 +152,7 @@ abstract class BaseReadAloudService : BaseService(),
     private var registeredPhoneStateListener = false
     private var dsJob: Job? = null
     private var newReadAloudJob: Coroutine<*>? = null
+    private var relayoutCheckJob: Job? = null
     private var upNotificationJob: Coroutine<*>? = null
     private var cover: Bitmap =
         BitmapFactory.decodeResource(appCtx.resources, R.drawable.icon_read_book)
@@ -159,6 +163,7 @@ abstract class BaseReadAloudService : BaseService(),
         private set
     private var waitNewReadAloud = true
     private var playCommandSeq = 0L
+    protected val playbackGeneration = AtomicLong(0)
 
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -204,6 +209,11 @@ abstract class BaseReadAloudService : BaseService(),
             val startPos = it.getInt("startPos")
             newReadAloud(play, pageIndex, startPos)
         }
+        observeEvent<TextChapter>(EventBus.READ_ALOUD_RELAYOUT) { updatedChapter ->
+            lifecycleScope.launch(Main) {
+                onTextChapterRelayout(updatedChapter)
+            }
+        }
         observeSharedPreferences { _, key ->
             when (key) {
                 PreferKey.ignoreAudioFocus,
@@ -224,6 +234,43 @@ abstract class BaseReadAloudService : BaseService(),
 
     protected open fun onStreamModeChanged() {}
 
+    protected open fun onTextChapterRelayout(updatedChapter: TextChapter) {
+        if (updatedChapter !== ReadBook.curTextChapter) return
+        relayoutCheckJob?.cancel()
+        val cur = textChapter
+        if (
+            waitNewReadAloud ||
+            cur == null ||
+            cur.chapter.url != updatedChapter.chapter.url ||
+            cur.chapter.index != updatedChapter.chapter.index
+        ) {
+            ReadBook.readAloud(!pause)
+            return
+        }
+        if (readAloudByPage) {
+            if (cur !== updatedChapter) reloadForPageModeChange()
+            return
+        }
+        relayoutCheckJob = lifecycleScope.launch(Main) {
+            val compatible = withContext(Dispatchers.Default) {
+                val oldSegments = cur.getNeedReadAloudSegments(0, false, 0)
+                ensureActive()
+                val updatedSegments = updatedChapter.getNeedReadAloudSegments(0, false, 0)
+                areReadAloudSegmentsCompatible(oldSegments, updatedSegments)
+            }
+            if (updatedChapter !== ReadBook.curTextChapter || waitNewReadAloud) return@launch
+            if (!compatible) {
+                ReadBook.readAloud(!pause)
+                return@launch
+            }
+            if (textChapter !== cur || readAloudByPage) return@launch
+            textChapter = updatedChapter
+            val cursor = currentDisplayCursor.takeIf { it >= 0 } ?: readAloudNumber
+            pageIndex = updatedChapter.getPageIndexByCharIndex(cursor).coerceAtLeast(0)
+            if (!pause) upTtsProgress(cursor)
+        }
+    }
+
     private fun reloadForPageModeChange() {
         val chapter = ReadBook.curTextChapter ?: return
         val cursor = currentDisplayCursor.takeIf { it >= 0 } ?: readAloudNumber
@@ -241,6 +288,7 @@ abstract class BaseReadAloudService : BaseService(),
         pause = true
         stopAfterChapter = false
         currentDisplayCursor = -1
+        relayoutCheckJob?.cancel()
         newReadAloudJob?.cancel()
         abandonFocus()
         unregisterReceiver(broadcastReceiver)
@@ -307,6 +355,8 @@ abstract class BaseReadAloudService : BaseService(),
         startPos: Int,
         chapterPosOverride: Int = -1
     ) {
+        playbackGeneration.incrementAndGet()
+        relayoutCheckJob?.cancel()
         newReadAloudJob?.cancel()
         val goToLast = toLast
         val seqAtLaunch = playCommandSeq
@@ -406,6 +456,7 @@ abstract class BaseReadAloudService : BaseService(),
 
     @SuppressLint("WakelockTimeout")
     open fun play() {
+        playbackGeneration.incrementAndGet()
         if (useWakeLock) {
             wakeLock.acquire()
             wifiLock?.acquire()
@@ -423,6 +474,7 @@ abstract class BaseReadAloudService : BaseService(),
 
     @CallSuper
     open fun pauseReadAloud(abandonFocus: Boolean = true) {
+        playbackGeneration.incrementAndGet()
         playCommandSeq++
         if (useWakeLock) {
             wakeLock.release()
@@ -879,7 +931,7 @@ abstract class BaseReadAloudService : BaseService(),
         }
         AppLog.putDebug("${ReadBook.curTextChapter?.chapter?.title} 朗读结束跳转下一章并朗读")
         resumeReadAloudInternal()
-        if (!ReadBook.moveToNextChapter(true)) {
+        if (!ReadBook.moveToNextChapter(true, manual = !autoAdvance)) {
             stopSelf()
         }
     }

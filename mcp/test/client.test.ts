@@ -157,7 +157,7 @@ test("uploads a local file as multipart with its original basename and bytes", a
   assert.deepEqual(Buffer.from(await file.arrayBuffer()), bytes);
 });
 
-test("MCP lists 33 annotated tools and routes validated calls to ReadR", async t => {
+test("MCP lists 34 annotated tools and routes validated calls to ReadR", async t => {
   const requests: Array<{ path?: string; method?: string; data?: unknown }> = [];
   const env = await mockReadr(t, async (req, res) => {
     let body = "";
@@ -169,14 +169,16 @@ test("MCP lists 33 annotated tools and routes validated calls to ReadR", async t
   });
   const client = new Client({ name: "readr-test", version: "1" });
   const server = new McpServer({ name: "readr", version: "1" });
-  registerTools(server, new ReadrClient(env));
+  const readr = new ReadrClient(env);
+  const post = t.mock.method(readr, "post");
+  registerTools(server, readr);
   const [transport, serverTransport] = InMemoryTransport.createLinkedPair();
   t.after(() => server.close());
   t.after(() => client.close());
   await server.connect(serverTransport);
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 33);
+  assert.equal(tools.length, 34);
   const readOnly = new Set([
     "status", "find", "list_books", "get_toc", "read_chapters", "list_bookmarks",
     "list_settings", "get_reader_style", "list_sources", "get_source", "list_replace_rules",
@@ -184,7 +186,7 @@ test("MCP lists 33 annotated tools and routes validated calls to ReadR", async t
   ]);
   const writes = new Set([
     "update_settings", "update_reader_style", "manage_book", "upload_book", "save_bookmark",
-    "save_source", "debug_source", "save_replace_rule", "save_txt_toc_rule", "save_tts_engine", "test_tts_engine",
+    "save_source", "debug_source", "save_replace_rule", "save_txt_toc_rule", "save_tts_engine", "test_tts_engine", "test_tts_emotion",
   ]);
   const deletes = new Set(["delete_book", "delete_bookmark", "delete_sources", "delete_replace_rule",
     "delete_txt_toc_rule", "delete_tts_engine"]);
@@ -196,7 +198,7 @@ test("MCP lists 33 annotated tools and routes validated calls to ReadR", async t
     assert.equal(annotations.destructiveHint, deletes.has(key), name);
     assert.equal(typeof annotations.idempotentHint, "boolean", name);
     assert.equal(typeof annotations.openWorldHint, "boolean", name);
-    if (["debug_source", "test_tts_engine"].includes(key)) assert.equal(annotations.openWorldHint, true);
+    if (["debug_source", "test_tts_engine", "test_tts_emotion"].includes(key)) assert.equal(annotations.openWorldHint, true);
     assert(readOnly.delete(key) || writes.delete(key) || deletes.delete(key), name);
   }
   const bookUrl = "file:///示例 & 1.txt";
@@ -227,4 +229,28 @@ test("MCP lists 33 annotated tools and routes validated calls to ReadR", async t
   assert.deepEqual(requests[3], {
     method: "POST", path: "/api/agent/readerStyle/update", data: { updates },
   });
+  await call("readr_save_tts_engine", {
+    engine: { name: "emotion", url: "https://tts.test", emotionTagMode: "style_var", emotionStyleOptions: "温柔,冷淡" },
+  });
+  assert.deepEqual(requests[4], {
+    method: "POST", path: "/api/agent/ttsEngine/save",
+    data: { engine: { name: "emotion", url: "https://tts.test", emotionTagMode: "style_var", emotionStyleOptions: "温柔,冷淡" } },
+  });
+  await call("readr_test_tts_emotion", { mode: "mimo", paragraphs: ["你好。"] });
+  assert.deepEqual(requests[5], {
+    method: "POST", path: "/api/agent/ttsEmotion/test", data: { mode: "mimo", paragraphs: ["你好。"] },
+  });
+  assert.equal(post.mock.calls.at(-1)?.arguments[2], 125_000);
+  await call("readr_test_tts_emotion", {});
+  assert.deepEqual(requests[6], { method: "POST", path: "/api/agent/ttsEmotion/test", data: {} });
+  const sample = { mode: "style_var", styleOptions: "平静,轻声", paragraphs: Array(15).fill("你好") };
+  await call("readr_test_tts_emotion", sample);
+  assert.deepEqual(requests[7].data, sample);
+  for (const bad of [{ paragraphs: [] }, { paragraphs: [" "] }, { paragraphs: Array(16).fill("x") },
+    { mode: "off" }, { styleOptions: 1 }]) {
+    assert.equal((await call("readr_test_tts_emotion", bad)).isError, true);
+  }
+  const invalid = { engine: { id: "1", emotionTagMode: "bogus" } };
+  assert.equal((await call("readr_save_tts_engine", invalid)).isError, true);
+  assert.equal(requests.length, 8);
 });

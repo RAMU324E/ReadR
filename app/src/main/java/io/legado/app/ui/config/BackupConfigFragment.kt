@@ -8,6 +8,8 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.MenuProvider
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
@@ -22,6 +24,7 @@ import io.legado.app.help.AppWebDav
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.help.storage.AppMigration
 import io.legado.app.help.storage.Backup
 import io.legado.app.help.storage.BackupConfig
 import io.legado.app.help.storage.ImportOldData
@@ -60,6 +63,11 @@ class BackupConfigFragment : PreferenceFragment(),
     MenuProvider {
 
     private val viewModel by activityViewModels<ConfigViewModel>()
+    private val migration by activityViewModels<MigrationReceiver>()
+    private var migrationFallback: AlertDialog? = null
+    private val migrateFromPeer = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { migration.receive(requireContext(), it) }
     private val waitDialog by lazy { WaitDialog(requireContext()) }
     private var backupJob: Job? = null
     private var restoreJob: Job? = null
@@ -146,6 +154,7 @@ class BackupConfigFragment : PreferenceFragment(),
         preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(this)
         listView.setEdgeEffectColor(primaryColor)
         activity?.addMenuProvider(this, viewLifecycleOwner)
+        migration.bind(requireActivity(), viewLifecycleOwner)
         if (!LocalConfig.backupHelpVersionIsLast) {
             showHelp("webDavHelp")
         }
@@ -231,6 +240,10 @@ class BackupConfigFragment : PreferenceFragment(),
 
     override fun onPreferenceTreeClick(preference: Preference): Boolean {
         when (preference.key) {
+            "migrate_from_old_app" -> {
+                migrateFromOldApp()
+                return true
+            }
             PreferKey.backupPath -> selectBackupPath.launch()
             PreferKey.restoreIgnore -> backupIgnore()
             "web_dav_backup" -> backup()
@@ -384,6 +397,23 @@ class BackupConfigFragment : PreferenceFragment(),
         }
     }
 
+    private fun migrateFromOldApp() {
+        val peer = AppMigration.findInstalledPeer(requireContext())
+        if (peer?.supportsDirectExport == true) {
+            migration.start(peer) { migrateFromPeer.launch(it) }
+            return
+        }
+        val message = if (peer == null) getString(R.string.migration_no_peer)
+            else getString(R.string.migration_unsupported, peer.packageName, peer.versionName)
+        migrationFallback?.dismiss()
+        migrationFallback = AlertDialog.Builder(requireContext())
+            .setTitle(R.string.migrate_from_old_app)
+            .setMessage(message)
+            .setPositiveButton(R.string.migration_file) { _, _ -> restoreFromLocal() }
+            .setNegativeButton(R.string.migration_got_it, null)
+            .show()
+    }
+
     private fun restoreFromLocal() {
         restoreDoc.launch {
             title = getString(R.string.select_restore_file)
@@ -393,6 +423,8 @@ class BackupConfigFragment : PreferenceFragment(),
     }
 
     override fun onDestroyView() {
+        migrationFallback?.dismiss()
+        migrationFallback = null
         super.onDestroyView()
         waitDialog.dismiss()
     }

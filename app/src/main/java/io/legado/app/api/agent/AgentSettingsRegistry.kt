@@ -1,6 +1,7 @@
 package io.legado.app.api.agent
 
 import android.os.Looper
+import androidx.core.content.edit
 import com.github.liuyueyi.quick.transfer.constants.TransType
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -15,12 +16,14 @@ import io.legado.app.help.config.ThemeConfig
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
+import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.config.notifyTypographyChanged
 import io.legado.app.utils.ChineseUtils
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
+import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.postEvent
@@ -28,11 +31,20 @@ import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.putPrefString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import splitties.init.appCtx
 
 internal fun <T> onAgentMain(block: () -> T): T =
     if (Looper.myLooper() == Looper.getMainLooper()) block()
     else runBlocking(Dispatchers.Main) { block() }
+
+internal fun refreshAgentTts(engineId: Long? = null) {
+    if (engineId != null && ReadAloud.httpTTS?.id != engineId &&
+        ReadAloud.resolvedEngineSpec != engineId.toString() && ReadAloud.ttsEngine != engineId.toString()
+    ) return
+    TtsEmotionTagger.clearCache()
+    if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
+}
 
 internal fun parseAgentObject(text: String?): JsonObject? {
     if (text.isNullOrBlank()) return null
@@ -54,9 +66,11 @@ object AgentSettingsRegistry {
         val min: Int? = null,
         val max: Int? = null,
         val effect: String = "applied",
-        val getter: () -> Any?,
-        val setter: (Any) -> Unit,
-        val apply: () -> Unit
+        private val getter: () -> Any?,
+        private val setter: (Any) -> Unit,
+        val apply: () -> Unit,
+        val validator: ((JsonElement) -> Any?)? = null,
+        val secret: Boolean = false
     ) {
         fun schema(): Map<String, Any?> = mapOf(
             "key" to key, "category" to category, "label" to label, "description" to description,
@@ -68,7 +82,33 @@ object AgentSettingsRegistry {
             query.isBlank() || key.contains(query, true) || category.contains(query, true) ||
                 label.contains(query, true) || description.contains(query, true)
 
+        private fun outward(value: Any?, oldKey: String, newKey: String): Any? = when {
+            value !is String -> value
+            secret -> if (value.isBlank()) "" else "***"
+            else -> AgentAuth.redactSecrets(value, oldKey, newKey)
+        }
+
+        fun listed(apiKey: String = "") = schema() + ("value" to outward(getter(), apiKey, apiKey))
+
+        fun result(before: Any?, after: Any?, oldKey: String, newKey: String) = mapOf(
+            "key" to key, "before" to outward(before, oldKey, newKey),
+            "after" to outward(after, oldKey, newKey), "status" to effect
+        )
+
+        fun update(
+            value: Any, oldKey: String = "", newKey: String = "", onChange: () -> Unit = {}
+        ): Map<String, Any?> {
+            val before = getter()
+            if (before != value) {
+                setter(value)
+                apply()
+                onChange()
+            }
+            return result(before, getter(), oldKey, newKey)
+        }
+
         fun validate(value: JsonElement): Any? {
+            validator?.let { return it(value) }
             if (!value.isJsonPrimitive) return null
             val primitive = value.asJsonPrimitive
             return when (type) {
@@ -112,6 +152,25 @@ object AgentSettingsRegistry {
     private fun updateSpeechRate() {
         if (BaseReadAloudService.isRun) ReadAloud.upTtsSpeechRate(appCtx)
     }
+
+    private fun text(
+        key: String, label: String, description: String, get: () -> String, set: (String) -> Unit,
+        secret: Boolean = false, valid: (String) -> Boolean = { true }
+    ) = Setting(
+        key, "tts", label, description, "string", "",
+        getter = get,
+        setter = { set(it as String) }, apply = {}, secret = secret,
+        validator = { value ->
+            value.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                ?.asString?.trim()?.takeIf(valid)
+        }
+    )
+
+    internal fun emotionApiKey(get: () -> String, set: (String) -> Unit) = text(
+        PreferKey.ttsEmotionLlmApiKey, "AI 情感 API Key",
+        "只写密钥；已配置时显示 ***，传入 *** 保留原值，空字符串清除。更换接口来源时需重新提供密钥。",
+        get, set, secret = true
+    )
 
     // Keep all Android reads inside callbacks: schema search and validation also run on the JVM.
     internal val settings = listOf(
@@ -187,6 +246,7 @@ object AgentSettingsRegistry {
             postEvent(PreferKey.textSelectAble, AppConfig.textSelectAble)
         },
         flag(PreferKey.volumeKeyPage, "reading", "音量键翻页", "使用音量键切换页面", true),
+        flag(PreferKey.volumeKeyPageOnPlay, "reading", "朗读时音量键翻页", "朗读播放时使用音量键切换页面", false),
         choice("doublePageHorizontal", "reading", "横屏双页", "单页、双页、横屏双页或平板及横屏双页",
             listOf("0", "1", "2", "3"), PreferKey.doublePageHorizontal) {
             if (ReadBook.callBack != null) {
@@ -227,6 +287,39 @@ object AgentSettingsRegistry {
         flag(PreferKey.pauseReadAloudWhilePhoneCalls, "tts", "来电暂停", "忽略音频焦点时仍在通话期间暂停", false,
             set = { AppConfig.pauseReadAloudWhilePhoneCalls = it }),
         flag(PreferKey.readAloudByMediaButton, "tts", "媒体键朗读", "允许使用媒体按键启动朗读", false),
+        flag(PreferKey.ttsEmotionEnabled, "tts", "AI 情感朗读", "启用 AI 情感打标并在朗读时应用情绪标签", true,
+            get = { AppConfig.ttsEmotionEnabled }, set = { AppConfig.ttsEmotionEnabled = it }),
+        text(PreferKey.ttsEmotionLlmUrl, "AI 情感接口地址", "需要 HTTP(S) 接口地址或空字符串",
+            { AppConfig.ttsEmotionLlmUrl }, { AppConfig.ttsEmotionLlmUrl = it }) {
+            it.isEmpty() || ((it.startsWith("http://", true) || it.startsWith("https://", true)) &&
+                it.substringAfter("://").firstOrNull() !in listOf('/', '\\') &&
+                it.none(Char::isWhitespace) && it.toHttpUrlOrNull() != null)
+        },
+        text(PreferKey.ttsEmotionLlmModel, "AI 情感模型", "Chat Completions 请求使用的模型名称",
+            { AppConfig.ttsEmotionLlmModel }, { AppConfig.ttsEmotionLlmModel = it }),
+        emotionApiKey({ AppConfig.ttsEmotionLlmApiKey }, { AppConfig.ttsEmotionLlmApiKey = it }),
+        Setting(
+            PreferKey.ttsEmotionLlmReasoningEffort, "tts", "AI 情感推理强度",
+            "可选 none、minimal、low、medium、high；留空表示省略该字段",
+            "enum", TtsEmotionTagger.DEFAULT_REASONING_EFFORT,
+            options = listOf("", "none", "minimal", "low", "medium", "high"),
+            getter = { AppConfig.ttsEmotionLlmReasoningEffort },
+            setter = { AppConfig.ttsEmotionLlmReasoningEffort = it as String }, apply = {}
+        ),
+        Setting(
+            PreferKey.ttsEmotionLlmMaxTokens, "tts", "AI 情感最大 Token", "0 表示省略；或填写 256 至 65536 的整数",
+            "int", TtsEmotionTagger.DEFAULT_MAX_TOKENS, min = 0, max = 65_536,
+            getter = { AppConfig.ttsEmotionLlmMaxTokens },
+            setter = { AppConfig.ttsEmotionLlmMaxTokens = it as Int }, apply = {},
+            validator = { value -> value.agentInt()?.takeIf { it == 0 || it in 256..65_536 } }
+        ),
+        text(PreferKey.ttsEmotionLlmTemperature, "AI 情感温度", "需要 0.0 至 2.0 的数字字符串，留空省略",
+            { AppConfig.ttsEmotionLlmTemperature }, { AppConfig.ttsEmotionLlmTemperature = it }) {
+            TtsEmotionTagger.parseTemperatureInput(it).first
+        },
+        number(PreferKey.ttsEmotionLlmTimeoutSec, "tts", "AI 情感请求超时", "LLM 请求超时时间（秒）",
+            TtsEmotionTagger.DEFAULT_TIMEOUT_SEC,
+            10..120, { AppConfig.ttsEmotionLlmTimeoutSec }, { AppConfig.ttsEmotionLlmTimeoutSec = it }),
 
         number(PreferKey.preDownloadNum, "behavior", "预下载章节数", "阅读时提前缓存的章节数量",
             10, 0..9999, { AppConfig.preDownloadNum }, { AppConfig.preDownloadNum = it }),
@@ -265,7 +358,8 @@ object AgentSettingsRegistry {
             (category.isNullOrBlank() || category.equals(it.category, true)) && it.matches(query.orEmpty().trim())
         }
         return onAgentMain {
-            mapOf("settings" to matches.map { it.schema() + ("value" to it.getter()) })
+            val apiKey = AppConfig.ttsEmotionLlmApiKey
+            mapOf("settings" to matches.map { it.listed(apiKey) })
         }
     }
 
@@ -276,7 +370,8 @@ object AgentSettingsRegistry {
     fun updateSettings(postData: String?): ReturnData {
         val updates = parseAgentObject(postData)?.get("updates")?.takeIf { it.isJsonObject }
             ?.asJsonObject ?: return ReturnData().setErrorMsg("缺少 updates 对象")
-        val applied = mutableListOf<Map<String, Any?>>()
+        val requestedKey = updates.get(PreferKey.ttsEmotionLlmApiKey)
+            ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim().orEmpty()
         val errors = mutableListOf<Map<String, String>>()
         val valid = updates.entrySet().mapNotNull { (key, raw) ->
             val setting = settings[key]
@@ -284,35 +379,87 @@ object AgentSettingsRegistry {
             if (setting == null || value == null) {
                 val reason = when {
                     setting == null -> "不支持的设置"
-                    setting.options != null -> "可选值：${setting.options.joinToString()}"
+                    setting.options != null -> "可选值：${setting.options.joinToString { "\"$it\"" }}"
+                    setting.key == PreferKey.ttsEmotionLlmMaxTokens -> setting.description
+                    setting.type == "string" -> "需要字符串：${setting.description}"
                     setting.type == "int" -> "需要 ${setting.min} 至 ${setting.max} 的整数"
                     else -> "需要布尔值"
                 }
-                errors += mapOf("key" to key, "reason" to reason)
+                val safeKey = if (setting == null) AgentAuth.redactSecrets(key, requestedKey) else key
+                errors += mapOf("key" to safeKey, "reason" to reason)
                 null
             } else {
-                setting to value
+                if (setting.secret && (value == "***" || value == "****")) null else key to value
             }
-        }
-        if (valid.isNotEmpty()) onAgentMain {
-            valid.forEach { (setting, value) ->
-                try {
-                    val before = setting.getter()
-                    if (before != value) {
-                        setting.setter(value)
-                        setting.apply()
+        }.toMap()
+        val applied = if (valid.isEmpty()) emptyList() else onAgentMain {
+            applyValidated(
+                valid, errors, AppConfig.ttsEmotionLlmUrl, AppConfig.ttsEmotionLlmApiKey,
+                writeEndpoint = { url, apiKey ->
+                    appCtx.defaultSharedPreferences.edit {
+                        putString(PreferKey.ttsEmotionLlmUrl, url)
+                        putString(PreferKey.ttsEmotionLlmApiKey, apiKey)
                     }
-                    applied += mapOf(
-                        "key" to setting.key, "before" to before, "after" to setting.getter(),
-                        "status" to setting.effect
-                    )
-                } catch (e: Exception) {
-                    errors += mapOf(
-                        "key" to setting.key, "reason" to AgentAuth.redactSecrets(e.message ?: "设置失败")
-                    )
+                },
+                refresh = { refreshAgentTts() }
+            )
+        }
+        return ReturnData().setData(mapOf("applied" to applied, "errors" to errors))
+    }
+
+    private fun sameOrigin(oldUrl: String, newUrl: String): Boolean {
+        val old = oldUrl.toHttpUrlOrNull() ?: return false
+        val new = newUrl.toHttpUrlOrNull() ?: return false
+        return old.scheme == new.scheme && old.host == new.host && old.port == new.port
+    }
+
+    internal fun applyValidated(
+        valid: Map<String, Any>, errors: MutableList<Map<String, String>>,
+        oldUrl: String, oldKey: String, writeEndpoint: (String, String) -> Unit, refresh: () -> Unit
+    ): List<Map<String, Any?>> {
+        val applied = mutableListOf<Map<String, Any?>>()
+        val urlPref = PreferKey.ttsEmotionLlmUrl
+        val keyPref = PreferKey.ttsEmotionLlmApiKey
+        val url = valid[urlPref] as? String ?: oldUrl
+        val supplied = valid[keyPref] as? String
+        val clear = supplied == null && oldKey.isNotEmpty() && url != oldUrl && !sameOrigin(oldUrl, url)
+        val newKey = supplied ?: if (clear) "" else oldKey
+        var changed = false
+        // Never publish a new endpoint with the previous credential, even transiently.
+        if (supplied != null && errors.any { it["key"] == urlPref }) {
+            errors += mapOf("key" to keyPref, "reason" to "接口地址无效，密钥未更新")
+        } else if (urlPref in valid || supplied != null) {
+            try {
+                if (url != oldUrl || newKey != oldKey) {
+                    writeEndpoint(url, newKey)
+                    changed = true
+                }
+                if (urlPref in valid) {
+                    applied += settings.getValue(urlPref).result(oldUrl, url, oldKey, newKey)
+                }
+                if (supplied != null || clear) {
+                    val result = settings.getValue(keyPref).result(oldKey, newKey, oldKey, newKey)
+                    applied += if (clear) result + ("note" to "接口来源已变更，已清除旧密钥") else result
+                }
+            } catch (e: Exception) {
+                for (key in listOf(urlPref, keyPref).filter { it in valid }) {
+                    errors += mapOf("key" to key, "reason" to "接口地址或密钥设置失败")
                 }
             }
         }
-        return ReturnData().setData(mapOf("applied" to applied, "errors" to errors))
+        for ((key, value) in valid) {
+            if (key == urlPref || key == keyPref) continue
+            val setting = settings.getValue(key)
+            try {
+                applied += setting.update(value, oldKey, newKey) {
+                    if (key.startsWith("ttsEmotion")) changed = true
+                }
+            } catch (e: Exception) {
+                val reason = AgentAuth.redactSecrets(e.message ?: "设置失败", oldKey, newKey)
+                errors += mapOf("key" to key, "reason" to reason)
+            }
+        }
+        if (changed) refresh()
+        return applied
     }
 }

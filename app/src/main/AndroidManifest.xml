@@ -50,6 +50,16 @@
             android:configChanges="locale|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:exported="true"
             android:launchMode="singleTask" />
+        <activity
+            android:name=".ui.config.MigrationExportActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:exported="true"
+            android:theme="@style/AppTheme.Transparent">
+            <intent-filter>
+                <action android:name="io.legado.app.ACTION_EXPORT_MIGRATION" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <!-- 阅读界面 -->
         <activity
             android:name=".ui.book.read.ReadBookActivity"
@@ -457,6 +467,12 @@
     </application>
 
     <queries>
+        <package android:name="io.legado.app.debug" />
+        <package android:name="io.legado.app.release" />
+        <package android:name="io.legado.app" />
+        <intent>
+            <action android:name="io.legado.app.ACTION_EXPORT_MIGRATION" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="*" />

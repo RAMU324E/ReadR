@@ -84,6 +84,7 @@ object AgentRouter {
                 "ttsEngine/save" -> AgentRulesController.saveTtsEngine(postData)
                 "ttsEngine/delete" -> AgentRulesController.deleteTtsEngine(postData)
                 "ttsEngine/test" -> AgentRulesController.testTtsEngine(postData)
+                "ttsEmotion/test" -> AgentRulesController.testTtsEmotion(postData)
                 else -> null
             }
 

@@ -14,6 +14,7 @@ import io.legado.app.help.http.okHttpClient
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.service.HttpTtsHelper
+import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.utils.getClipText
 import io.legado.app.utils.isJsonArray
 import io.legado.app.utils.isJsonObject
@@ -100,6 +101,7 @@ class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
                 httpTTS.url,
                 speakText = sampleText,
                 speakSpeed = AppConfig.speechRatePlay + 5,
+                speakStyle = TtsEmotionTagger.defaultStyle(httpTTS),
                 source = httpTTS,
                 readTimeout = 30_000L,
                 coroutineContext = currentCoroutineContext()

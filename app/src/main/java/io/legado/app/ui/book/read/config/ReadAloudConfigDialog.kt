@@ -1,5 +1,6 @@
 package io.legado.app.ui.book.read.config
 
+import android.content.DialogInterface
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.Gravity
@@ -28,6 +29,9 @@ import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
+import io.legado.app.ui.config.EMOTION_CONFIG
+import io.legado.app.ui.config.TtsEmotionLlmDialog
+import io.legado.app.ui.config.upEmotionSummary
 import io.legado.app.utils.GSON
 import io.legado.app.utils.StringUtils
 import io.legado.app.utils.applyNavigationBarPadding
@@ -44,6 +48,11 @@ import kotlinx.coroutines.withContext
 
 class ReadAloudConfigDialog : BasePrefDialogFragment() {
     private val readAloudPreferTag = "readAloudPreferTag"
+
+    override fun onDismiss(dialog: DialogInterface) {
+        super.onDismiss(dialog)
+        (parentFragment as? SpeakEngineDialog.CallBack)?.upSpeakEngineSummary()
+    }
 
     override fun onStart() {
         super.onStart()
@@ -212,6 +221,9 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             listView.setEdgeEffectColor(primaryColor)
             listView.clipToPadding = false
             listView.applyNavigationBarPadding(withInitialPadding = true)
+            childFragmentManager.setFragmentResultListener(EMOTION_CONFIG, viewLifecycleOwner) { _, _ ->
+                upEmotionSummary()
+            }
             upSpeakEngineSummary()
         }
 
@@ -219,6 +231,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             super.onResume()
             preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(this)
             upSpeakEngineSummary()
+            upEmotionSummary()
             upBookRubySummary()
         }
 
@@ -233,6 +246,10 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                     showBookRubySelector()
                     return true
                 }
+                EMOTION_CONFIG -> {
+                    showDialogFragment(TtsEmotionLlmDialog())
+                    return true
+                }
                 PreferKey.ttsEngine -> showDialogFragment(SpeakEngineDialog())
                 "sysTtsConfig" -> IntentHelp.openTTSSetting()
             }
@@ -244,6 +261,11 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             key: String?
         ) {
             when (key) {
+                PreferKey.ttsEmotionEnabled -> {
+                    upEmotionSummary()
+                    if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
+                }
+
                 PreferKey.readAloudUseRuby -> {
                     upBookRubySummary()
                     val isBookActive = ReadBook.callBack != null || BaseReadAloudService.isRun

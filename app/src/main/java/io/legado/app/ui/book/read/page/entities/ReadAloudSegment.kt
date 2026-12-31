@@ -43,3 +43,14 @@ data class ReadAloudSegment(
         val empty = ReadAloudSegment("", "", intArrayOf(0), intArrayOf(0))
     }
 }
+
+
+internal fun areReadAloudSegmentsCompatible(
+    old: List<ReadAloudSegment>,
+    updated: List<ReadAloudSegment>
+): Boolean = old.size == updated.size && old.zip(updated).all { (before, after) ->
+    before.displayText == after.displayText &&
+        before.speakText == after.speakText &&
+        before.speakToDisplayMap.contentEquals(after.speakToDisplayMap) &&
+        before.displayToSpeakMap.contentEquals(after.displayToSpeakMap)
+}

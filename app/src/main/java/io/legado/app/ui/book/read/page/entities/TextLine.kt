@@ -32,21 +32,21 @@ import io.legado.app.utils.spToPx
 @Keep
 @Suppress("unused", "MemberVisibilityCanBePrivate")
 data class TextLine(
-    var text: String = "",
-    var readAloudText: String = "",
-    var readAloudSpeakToDisplayMap: IntArray = intArrayOf(0),
-    var readAloudDisplayToSpeakMap: IntArray = intArrayOf(0),
+    override var text: String = "",
+    override var readAloudText: String = "",
+    override var readAloudSpeakToDisplayMap: IntArray = intArrayOf(0),
+    override var readAloudDisplayToSpeakMap: IntArray = intArrayOf(0),
     private val textColumns: ArrayList<BaseColumn> = arrayListOf(),
     private val rubyColumnsList: ArrayList<RubyColumn> = arrayListOf(),
     var lineTop: Float = 0f,
     var lineBase: Float = 0f,
     var lineBottom: Float = 0f,
     var indentWidth: Float = 0f,
-    var paragraphNum: Int = 0,
+    override var paragraphNum: Int = 0,
     var chapterPosition: Int = 0,
     var pagePosition: Int = 0,
     val isTitle: Boolean = false,
-    var isParagraphEnd: Boolean = false,
+    override var isParagraphEnd: Boolean = false,
     var isImage: Boolean = false,
     var startX: Float = 0f,
     var indentSize: Int = 0,
@@ -62,7 +62,7 @@ data class TextLine(
     var isTitleFirstLine: Boolean = false,
     var isTitleLastLine: Boolean = false,
     var isTitleCentered: Boolean = false,
-) {
+) : ReadAloudLine {
 
     val columns: List<BaseColumn> get() = textColumns
     val rubyColumns: List<RubyColumn> get() = rubyColumnsList

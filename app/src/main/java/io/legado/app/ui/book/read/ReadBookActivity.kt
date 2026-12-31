@@ -1147,8 +1147,10 @@ class ReadBookActivity : BaseReadBookActivity(),
     /**
      * 页面改变
      */
-    override fun pageChanged() {
-        pageChanged = true
+    override fun pageChanged(isRelayout: Boolean) {
+        if (!isRelayout) {
+            pageChanged = true
+        }
         binding.readView.onPageChange()
         handler.post {
             upSeekBarProgress()
@@ -2132,7 +2134,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                     2 -> readView.upStyle()
                     3 -> readView.upBgAlpha()
                     4 -> readView.upPageSlopSquare()
-                    5 -> if (isInitFinish) ReadBook.loadContent(resetPageOffset = false)
+                    5 -> if (isInitFinish) ReadBook.loadContent(resetPageOffset = false, preserveReadAloud = true)
                     6 -> readView.upContent(resetPageOffset = false)
                     8 -> ChapterProvider.upStyle()
                     9 -> readView.invalidateTextPage()

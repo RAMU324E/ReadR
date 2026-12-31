@@ -14,6 +14,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -49,6 +50,7 @@ import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers.Main
@@ -265,6 +267,42 @@ class HttpReadAloudService : BaseReadAloudService(),
         return 1
     }
 
+    /** Split exactly once, keeping empty paragraphs for the player's progress mapping. */
+    private class ChapterAudio(
+        val chapter: TextChapter?,
+        httpTts: HttpTTS,
+        paragraphs: List<String>,
+        taggerScope: CoroutineScope,
+        predownload: Boolean = false
+    ) {
+        private val tagging = TtsEmotionTagger.shouldTag(httpTts)
+        private val chunks = ArrayList<String>()
+        val ranges = paragraphs.map { paragraph ->
+            val start = chunks.size
+            val text = paragraph.replace(AppPattern.notReadAloudRegex, "").trim()
+            if (tagging) {
+                val mode = httpTts.emotionTagMode
+                val sanitized = TtsEmotionTagger.sanitizeChunk(text, mode)
+                // A split can also expose a leading parenthesis in the middle of a paragraph.
+                HttpTtsHelper.splitLongSpeakText(sanitized, maxChars = 230).mapTo(chunks) {
+                    TtsEmotionTagger.sanitizeChunk(it, mode)
+                }
+            } else {
+                chunks.addAll(HttpTtsHelper.splitLongSpeakText(text))
+            }
+            start until chunks.size
+        }
+        private val tagger = if (tagging) TtsEmotionTagger.SessionTagger(
+            chunks, chapter?.title.orEmpty(), httpTts.emotionTagMode, httpTts.emotionStyleOptions,
+            taggerScope, params = TtsEmotionTagger.currentLlmParams(), predownload = predownload
+        ) else null
+        private val defaultStyle = TtsEmotionTagger.defaultStyle(httpTts)
+
+        suspend fun resolve(index: Int, firstParagraph: Boolean = false): TtsEmotionTagger.TaggedChunk =
+            tagger?.resolveChunk(index, firstParagraph)
+                ?: TtsEmotionTagger.TaggedChunk(chunks[index], defaultStyle)
+    }
+
     private fun downloadAndPlayAudios() {
         val gen = playGeneration.incrementAndGet()
         exoPlayer.clearMediaItems()
@@ -279,7 +317,11 @@ class HttpReadAloudService : BaseReadAloudService(),
                 val concurrency = resolveSynthesisConcurrency(httpTts)
                 val semaphore = Semaphore(concurrency)
                 val lookaheadWindow = if (concurrency > 1) 3 else 1
+                // A sibling of the paragraph tasks, cancelled with the generation or on early return.
+                val taggerJob = SupervisorJob(currentCoroutineContext()[Job])
+                val taggerScope = CoroutineScope(taggerJob)
                 try {
+                    val audioPlan = ChapterAudio(textChapter, httpTts, paragraphSpeakTexts, taggerScope)
                     coroutineScope {
                         val pending = ArrayDeque<Deferred<ParagraphAudio>>()
                         var nextOffset = 0
@@ -288,9 +330,10 @@ class HttpReadAloudService : BaseReadAloudService(),
                             while (nextOffset < paragraphSpeakTexts.size && pending.size < lookaheadWindow) {
                                 val offset = nextOffset++
                                 val paragraphIndex = startSpeak + offset
-                                val speakText = paragraphSpeakTexts[offset]
                                 val deferred = async(start = CoroutineStart.UNDISPATCHED) {
-                                    synthesizeParagraphAudio(httpTts, paragraphIndex, speakText, semaphore)
+                                    synthesizeParagraphAudio(
+                                        httpTts, paragraphIndex, audioPlan, offset, semaphore
+                                    )
                                 }
                                 pending.addLast(deferred)
                             }
@@ -314,9 +357,11 @@ class HttpReadAloudService : BaseReadAloudService(),
                         pauseReadAloud()
                     }
                     return@withLock
+                } finally {
+                    taggerJob.cancel()
                 }
                 if (gen == playGeneration.get()) {
-                    preDownloadAudios(httpTts)
+                    preDownloadAudios(httpTts, gen)
                 }
             }
         }.onError {
@@ -327,24 +372,27 @@ class HttpReadAloudService : BaseReadAloudService(),
     private suspend fun synthesizeParagraphAudio(
         httpTts: HttpTTS,
         paragraphIndex: Int,
-        speakText: String,
+        plan: ChapterAudio,
+        offset: Int,
         semaphore: Semaphore
     ): ParagraphAudio {
         currentCoroutineContext().ensureActive()
-        val requestText = speakText.replace(AppPattern.notReadAloudRegex, "")
-        if (requestText.isEmpty()) {
-            AppLog.put("阅读段落内容为空，使用无声音频代替。\n朗读文本：$speakText")
+        val range = plan.ranges[offset]
+        if (range.isEmpty()) {
             return ParagraphAudio(
                 paragraphIndex = paragraphIndex,
                 files = listOf(getOrCreateSilentFallbackFile()),
                 isSilentFallback = true
             )
         }
-        val chunks = HttpTtsHelper.splitLongSpeakText(requestText)
-        val chunkFiles = ArrayList<File>(chunks.size)
-        for (chunk in chunks) {
+        val chunkFiles = ArrayList<File>()
+        for (index in range) {
             currentCoroutineContext().ensureActive()
-            val chunkFileName = md5SpeakFileName(chunk, httpTts = httpTts)
+            // The entire first paragraph must be ready before it can be enqueued.
+            val resolved = plan.resolve(index, firstParagraph = offset == 0)
+            val chunkFileName = md5SpeakFileName(
+                resolved.speakText, plan.chapter, httpTts, resolved.speakStyle
+            )
             val cached = getExistingSpeakFile(chunkFileName)
             if (cached != null) {
                 chunkFiles.add(cached)
@@ -356,7 +404,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                 if (rechecked != null) {
                     rechecked
                 } else {
-                    val inputStream = getSpeakStream(httpTts, chunk)
+                    val inputStream = getSpeakStream(httpTts, resolved.speakText, resolved.speakStyle)
                     if (inputStream != null) {
                         createSpeakFile(chunkFileName, inputStream)
                         getSpeakFileAsMd5(chunkFileName)
@@ -428,32 +476,44 @@ class HttpReadAloudService : BaseReadAloudService(),
         }
     }
 
-    private suspend fun preDownloadAudios(httpTts: HttpTTS) {
-        val textChapter = ReadBook.nextTextChapter ?: return
-        val contentList = textChapter.getNeedReadAloudSegments(0, readAloudByPage, 0, 1)
-            .asSequence()
-            .map { it.speakText }
-            .filter { it.isNotEmpty() }
-            .take(10)
-            .toList()
-        contentList.forEach { speakText ->
-            currentCoroutineContext().ensureActive()
-            val requestText = speakText.replace(AppPattern.notReadAloudRegex, "")
-            if (requestText.isEmpty()) {
-                return@forEach
-            }
-            val chunks = HttpTtsHelper.splitLongSpeakText(requestText)
-            for (chunk in chunks) {
-                currentCoroutineContext().ensureActive()
-                val fileName = md5SpeakFileName(chunk, textChapter, httpTts)
-                if (!hasSpeakFile(fileName)) {
-                    runCatching {
-                        val inputStream = getSpeakStream(httpTts, chunk)
-                        if (inputStream != null) {
-                            createSpeakFile(fileName, inputStream)
-                        }
-                    }
+    private suspend fun forEachNextChunk(
+        httpTts: HttpTTS,
+        gen: Long,
+        limit: Int,
+        consume: suspend (String, TtsEmotionTagger.TaggedChunk) -> Unit
+    ) {
+        val next = ReadBook.nextTextChapter ?: return
+        // Preserve the two-page audio budget, but use complete paragraphs and full batch context.
+        val initial = next.getNeedReadAloudSegments(0, readAloudByPage, 0, 1)
+        val count = initial.size.coerceAtMost(limit)
+        if (count == 0) return
+        val segments = if (TtsEmotionTagger.shouldTag(httpTts)) {
+            next.getNeedReadAloudSegments(0, readAloudByPage, 0)
+        } else initial.take(count)
+        coroutineScope {
+            val plan = ChapterAudio(next, httpTts, segments.map { it.speakText }, this, predownload = true)
+            for (range in plan.ranges.take(count)) {
+                for (index in range) {
+                    ensureActive()
+                    if (gen != playGeneration.get()) return@coroutineScope
+                    val resolved = plan.resolve(index)
+                    ensureActive()
+                    if (gen != playGeneration.get()) return@coroutineScope
+                    val key = md5SpeakFileName(resolved.speakText, next, httpTts, resolved.speakStyle)
+                    consume(key, resolved)
                 }
+            }
+        }
+    }
+
+    private suspend fun preDownloadAudios(httpTts: HttpTTS, gen: Long) {
+        forEachNextChunk(httpTts, gen, limit = 10) { key, resolved ->
+            if (!hasSpeakFile(key)) {
+                runCatching {
+                    getSpeakStream(httpTts, resolved.speakText, resolved.speakStyle)?.let {
+                        createSpeakFile(key, it)
+                    }
+                }.onFailure { if (it is CancellationException) throw it }
             }
         }
     }
@@ -471,6 +531,9 @@ class HttpReadAloudService : BaseReadAloudService(),
                 ensureActive()
                 if (gen != playGeneration.get()) return@withLock
                 val httpTts = ReadAloud.httpTTS ?: throw NoStackTraceException("tts is null")
+                val plan = ChapterAudio(
+                    textChapter, httpTts, paragraphSpeakTexts, CoroutineScope(playbackJob)
+                )
                 val downloaderChannel = Channel<Downloader>()
                 val activeDownloaders = Collections.newSetFromMap(ConcurrentHashMap<Downloader, Boolean>())
                 val cancelActiveDownloaders = {
@@ -500,75 +563,36 @@ class HttpReadAloudService : BaseReadAloudService(),
                     }
                 }
                 try {
-                    paragraphSpeakTexts.forEachIndexed { offset, speakText ->
+                    for ((offset, range) in plan.ranges.withIndex()) {
                         ensureActive()
-                        if (gen != playGeneration.get()) return@forEachIndexed
-                        val index = startSpeak + offset
-                        val requestText = speakText.replace(AppPattern.notReadAloudRegex, "")
-                        if (requestText.isEmpty()) {
-                            AppLog.put("阅读段落内容为空，使用无声音频代替。\n朗读文本：$speakText")
-                            val fileName = md5SpeakFileName(speakText, httpTts = httpTts)
-                            paragraphCacheMap[fileName] = listOf(fileName)
-                            val dataSourceFactory = createDataSourceFactory(
-                                httpTts,
-                                "",
-                                playbackJob,
-                                gen,
-                                allowCacheWrite = false
+                        if (gen != playGeneration.get()) break
+                        val mediaId = "stream_${gen}_${startSpeak + offset}"
+                        fun source(index: Int, id: String): MediaSource {
+                            val factory = createResolvingDataSourceFactory(
+                                httpTts, playbackJob, gen, plan, index, mediaId
                             )
-                            val mediaSource = createMediaSource(dataSourceFactory, fileName)
-                            withContext(Main) {
-                                if (gen == playGeneration.get()) {
-                                    exoPlayer.addMediaSource(mediaSource)
-                                }
-                            }
-                            return@forEachIndexed
+                            return createMediaSource(factory, id)
                         }
-                        val chunks = HttpTtsHelper.splitLongSpeakText(requestText)
-                        if (chunks.size == 1) {
-                            val fileName = md5SpeakFileName(chunks[0], httpTts = httpTts)
-                            paragraphCacheMap[fileName] = listOf(fileName)
-                            val dataSourceFactory = createDataSourceFactory(
-                                httpTts,
-                                chunks[0],
-                                playbackJob,
-                                gen
-                            )
-                            val mediaSource = createMediaSource(dataSourceFactory, fileName)
-                            withContext(Main) {
-                                if (gen == playGeneration.get()) {
-                                    exoPlayer.addMediaSource(mediaSource)
+
+                        val mediaSource = when {
+                            range.isEmpty() -> {
+                                val factory = createDataSourceFactory(httpTts, playbackJob, gen, allowCacheWrite = false) {
+                                    TtsEmotionTagger.TaggedChunk("")
                                 }
+                                createMediaSource(factory, mediaId)
                             }
-                        } else {
-                            val chunkKeys = chunks.map { md5SpeakFileName(it, httpTts = httpTts) }
-                            val mediaId = "stream_para_${index}_${chunkKeys.first()}"
-                            paragraphCacheMap[mediaId] = chunkKeys
-                            val concatBuilder = ConcatenatingMediaSource2.Builder()
-                                .setMediaItem(
-                                    MediaItem.Builder()
-                                        .setUri(chunkKeys.first())
-                                        .setMediaId(mediaId)
-                                        .build()
-                                )
-                            chunks.forEachIndexed { chunkIdx, chunk ->
-                                val dataSourceFactory = createDataSourceFactory(
-                                    httpTts,
-                                    chunk,
-                                    playbackJob,
-                                    gen
-                                )
-                                concatBuilder.add(
-                                    createMediaSource(dataSourceFactory, chunkKeys[chunkIdx]),
-                                    5_000L
-                                )
-                            }
-                            val concatSource = concatBuilder.build()
-                            withContext(Main) {
-                                if (gen == playGeneration.get()) {
-                                    exoPlayer.addMediaSource(concatSource)
+                            range.first == range.last -> source(range.first, mediaId)
+                            else -> {
+                                val item = MediaItem.Builder().setUri(mediaId).setMediaId(mediaId).build()
+                                val builder = ConcatenatingMediaSource2.Builder().setMediaItem(item)
+                                for (index in range) {
+                                    builder.add(source(index, "${mediaId}_$index"), 5_000L)
                                 }
+                                builder.build()
                             }
+                        }
+                        withContext(Main) {
+                            if (gen == playGeneration.get()) exoPlayer.addMediaSource(mediaSource)
                         }
                     }
                     if (gen == playGeneration.get()) {
@@ -595,49 +619,33 @@ class HttpReadAloudService : BaseReadAloudService(),
         playbackJob: Job,
         gen: Long
     ) {
-        val textChapter = ReadBook.nextTextChapter ?: return
-        val contentList = textChapter.getNeedReadAloudSegments(0, readAloudByPage, 0, 1)
-            .asSequence()
-            .map { it.speakText }
-            .filter { it.isNotEmpty() }
-            .toList()
         val flow = loadingState.debounce(3.seconds)
-        contentList.forEach { speakText ->
-            currentCoroutineContext().ensureActive()
-            if (gen != playGeneration.get()) return
-            val requestText = speakText.replace(AppPattern.notReadAloudRegex, "")
-            if (requestText.isEmpty()) return@forEach
-            val chunks = HttpTtsHelper.splitLongSpeakText(requestText)
-            for (chunk in chunks) {
-                currentCoroutineContext().ensureActive()
-                if (gen != playGeneration.get()) return
-                val fileName = md5SpeakFileName(chunk, textChapter, httpTts)
-                val dataSourceFactory = createDataSourceFactory(httpTts, chunk, playbackJob, gen)
-                val downloader = createDownloader(dataSourceFactory, fileName)
-                downloaderChannel.send(downloader)
-                flow.first { !it }
-            }
+        forEachNextChunk(httpTts, gen, limit = Int.MAX_VALUE) { key, resolved ->
+            val factory = createDataSourceFactory(httpTts, playbackJob, gen) { resolved }
+            downloaderChannel.send(createDownloader(factory, key))
+            flow.first { !it }
         }
     }
 
     private fun createDataSourceFactory(
         httpTts: HttpTTS,
-        speakText: String,
         playbackJob: Job,
         gen: Long,
-        allowCacheWrite: Boolean = true
+        allowCacheWrite: Boolean = true,
+        resolvedProvider: () -> TtsEmotionTagger.TaggedChunk
     ): CacheDataSource.Factory {
         val upstreamFactory = DataSource.Factory {
             InputStreamDataSource {
                 if (gen != playGeneration.get()) {
                     throw StreamCancelledException()
                 }
-                if (speakText.isEmpty()) {
+                val resolved = resolvedProvider()
+                if (resolved.speakText.isEmpty()) {
                     resources.openRawResource(R.raw.silent_sound)
                 } else {
                     val stream = try {
                         runBlocking(playbackJob) {
-                            getSpeakStream(httpTts, speakText)
+                            getSpeakStream(httpTts, resolved.speakText, resolved.speakStyle)
                         }
                     } catch (e: CancellationException) {
                         throw StreamCancelledException(e)
@@ -654,13 +662,43 @@ class HttpReadAloudService : BaseReadAloudService(),
                 }
             }
         }
-        val factory = CacheDataSource.Factory()
+        return CacheDataSource.Factory()
             .setCache(cache)
             .setUpstreamDataSourceFactory(upstreamFactory)
-            .setCacheWriteDataSinkFactory(
-                if (allowCacheWrite && speakText.isNotEmpty()) cacheDataSinkFactory else null
+            .setCacheWriteDataSinkFactory(if (allowCacheWrite) cacheDataSinkFactory else null)
+    }
+
+    private fun createResolvingDataSourceFactory(
+        httpTts: HttpTTS,
+        playbackJob: Job,
+        gen: Long,
+        plan: ChapterAudio,
+        flatIndex: Int,
+        mediaId: String
+    ): DataSource.Factory {
+        // One thread-safe lazy value per logical chunk, shared by all opens and upstream reads.
+        val resolved by lazy {
+            try {
+                runBlocking(playbackJob) { plan.resolve(flatIndex) }
+            } catch (e: CancellationException) {
+                throw StreamCancelledException(e)
+            } catch (e: InterruptedException) {
+                throw StreamCancelledException(e)
+            }
+        }
+        val base = createDataSourceFactory(httpTts, playbackJob, gen) { resolved }
+        return ResolvingDataSource.Factory(base) { dataSpec ->
+            if (gen != playGeneration.get()) throw StreamCancelledException()
+            val resolvedKey = md5SpeakFileName(
+                resolved.speakText, plan.chapter, httpTts, resolved.speakStyle
             )
-        return factory
+            if (gen != playGeneration.get()) throw StreamCancelledException()
+            synchronized(paragraphCacheMap) {
+                val keys = paragraphCacheMap[mediaId].orEmpty()
+                if (resolvedKey !in keys) paragraphCacheMap[mediaId] = keys + resolvedKey
+            }
+            dataSpec.buildUpon().setKey(resolvedKey).build()
+        }
     }
 
     private fun createDownloader(factory: CacheDataSource.Factory, fileName: String): Downloader {
@@ -683,7 +721,8 @@ class HttpReadAloudService : BaseReadAloudService(),
 
     private suspend fun getSpeakStream(
         httpTts: HttpTTS,
-        speakText: String
+        speakText: String,
+        speakStyle: String = ""
     ): InputStream? {
         for (attempt in 0..HttpTtsHelper.MAX_RETRIES_PER_REQUEST) {
             currentCoroutineContext().ensureActive()
@@ -693,6 +732,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                     httpTts.url,
                     speakText = speakText,
                     speakSpeed = speechRate,
+                    speakStyle = speakStyle,
                     source = httpTts,
                     readTimeout = HttpTtsHelper.DEFAULT_READ_TIMEOUT_MS,
                     coroutineContext = currentCoroutineContext()
@@ -787,11 +827,15 @@ class HttpReadAloudService : BaseReadAloudService(),
                             delay(waitMs)
                             continue
                         }
-                        if (downloadErrorNo.incrementAndGet() > 5) {
+                        val errCount = downloadErrorNo.incrementAndGet()
+                        if (errCount > 5) {
                             val msg = "TTS超时或连接错误超过5次\n${e.localizedMessage}"
                             AppLog.put(msg, e, true)
                             throw e
                         } else {
+                            if (errCount == 1) {
+                                AppLog.put("TTS首次超时或连接错误，使用无声音频代替。\n${e.localizedMessage}", e, true)
+                            }
                             AppLog.put("TTS重试后仍失败，使用无声音频代替。\n${e.localizedMessage}\n朗读文本：$speakText")
                             return null
                         }
@@ -800,7 +844,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                     else -> {
                         val errCount = downloadErrorNo.incrementAndGet()
                         val msg = "TTS下载错误\n${e.localizedMessage}"
-                        AppLog.put(msg, e)
+                        AppLog.put(msg, e, errCount == 1)
                         e.printOnDebug()
                         if (errCount > 5) {
                             val msg1 = "TTS服务器连续5次错误，已暂停阅读。\n${e.localizedMessage}"
@@ -854,6 +898,7 @@ class HttpReadAloudService : BaseReadAloudService(),
         content: String,
         textChapter: TextChapter? = this.textChapter,
         httpTts: HttpTTS? = ReadAloud.httpTTS,
+        speakStyle: String = "",
     ): String {
         return HttpTtsHelper.buildCacheKey(
             chapterTitle = textChapter?.title,
@@ -862,7 +907,7 @@ class HttpReadAloudService : BaseReadAloudService(),
             header = httpTts?.header,
             contentType = httpTts?.contentType,
             speechRate = speechRate,
-            content = content
+            content = if (speakStyle.isEmpty()) content else "$content\u0000$speakStyle"
         )
     }
 
@@ -1018,9 +1063,9 @@ class HttpReadAloudService : BaseReadAloudService(),
 
     private fun upPlayPos() {
         playIndexJob?.cancel()
-        val textChapter = textChapter ?: return
+        if (textChapter == null) return
         playIndexJob = lifecycleScope.launch {
-            upTtsProgress(readAloudNumber + 1)
+            upTtsProgress(currentDisplayCursor.takeIf { it >= 0 } ?: (readAloudNumber + 1))
             if (exoPlayer.duration <= 0) {
                 return@launch
             }
@@ -1036,14 +1081,15 @@ class HttpReadAloudService : BaseReadAloudService(),
             val sleep = exoPlayer.duration / speakTextLength
             val start = speakTextLength * exoPlayer.currentPosition / exoPlayer.duration
             for (i in start..speakTextLength) {
+                val activeChapter = this@HttpReadAloudService.textChapter ?: return@launch
                 val displayOffset = (mapSpeakOffset(nowSpeak, speakBase + i.toInt()) - paragraphStartPos)
                     .coerceAtLeast(0)
                 currentDisplayCursor = (readAloudNumber + displayOffset).coerceAtLeast(0)
-                if (pageIndex + 1 < textChapter.pageSize
-                    && readAloudNumber + displayOffset > textChapter.getReadLength(pageIndex + 1)
+                if (pageIndex + 1 < activeChapter.pageSize
+                    && readAloudNumber + displayOffset > activeChapter.getReadLength(pageIndex + 1)
                 ) {
                     pageIndex++
-                    ReadBook.moveToNextPage()
+                    ReadBook.moveToNextPage(manual = false)
                     upTtsProgress(readAloudNumber + displayOffset)
                 }
                 delay(sleep)

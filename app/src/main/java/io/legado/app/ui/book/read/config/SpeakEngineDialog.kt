@@ -2,6 +2,10 @@ package io.legado.app.ui.book.read.config
 
 import android.content.Context
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
@@ -27,6 +31,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.alert
+import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
@@ -540,7 +545,20 @@ class SpeakEngineDialog() : BaseDialogFragment(R.layout.dialog_recycler_view),
             payloads: MutableList<Any>
         ) {
             binding.apply {
-                cbName.text = item.name
+                val label = context.emotionModeLabel(item.emotionTagMode)
+                cbName.text = if (label.isEmpty()) {
+                    item.name
+                } else {
+                    SpannableStringBuilder(item.name).apply {
+                        val start = length
+                        append("  ·  ").append(context.getString(R.string.tts_emotion_badge, label))
+                        val flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        setSpan(RelativeSizeSpan(0.84f), start, length, flags)
+                        if (!AppConfig.isEInkMode) {
+                            setSpan(ForegroundColorSpan(context.accentColor), start, length, flags)
+                        }
+                    }
+                }
                 cbName.isChecked = item.id.toString() == ttsEngine
             }
         }

@@ -18,6 +18,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.source.SourceHelp
 import io.legado.app.model.Debug
 import io.legado.app.model.localBook.TextFile
+import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.service.WebService
 import io.legado.app.utils.GSON
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +38,14 @@ private val providerKey = Regex("""(?i)(\b(?:subscription-)?key["']?\s*[:=]\s*["
 internal fun redactEngineField(value: String): String =
     providerKey.replace(AgentAuth.redactSecrets(value), "$1****")
 
+internal fun listedTtsEngine(engine: HttpTTS): JsonObject = agentEntity(engine).apply {
+    for ((key, value) in entrySet()) {
+        if (!value.isJsonPrimitive || !value.asJsonPrimitive.isString) continue
+        if (key == "emotionTagMode" || key == "emotionStyleOptions") continue
+        addProperty(key, redactEngineField(value.asString))
+    }
+}
+
 // In a search URL, key={{key}} is a search term placeholder, not an API key.
 private val searchPlaceholder = Regex("""[?&]key=\{\{key\}\}(?=[&,#\s]|$)""", RegexOption.IGNORE_CASE)
 
@@ -54,6 +63,29 @@ internal fun redactSourceField(value: String): String {
 }
 
 private val urlOptions = Regex("""\s*,\s*(?=\{)""")
+
+internal fun JsonObject.stringInput(key: String): String? = get(key)?.let {
+    require(it.isJsonPrimitive && it.asJsonPrimitive.isString) { "$key 必须是字符串" }
+    it.asString
+}
+
+internal fun JsonObject.emotionMode(key: String, allowOff: Boolean): String? {
+    val raw = stringInput(key)?.trim() ?: return null
+    val mode = TtsEmotionTagger.normalizeMode(raw)
+    require(mode != TtsEmotionTagger.MODE_OFF || (allowOff && raw.equals("off", true))) {
+        "无效的 $key，可选值：" + (if (allowOff) "off、" else "") + "mimo、elevenlabs、style_var"
+    }
+    return mode
+}
+
+internal fun JsonObject.normalizeEmotionFields() {
+    emotionMode("emotionTagMode", allowOff = true)?.let { addProperty("emotionTagMode", it) }
+    if (get("emotionStyleOptions")?.isJsonNull == true) {
+        addProperty("emotionStyleOptions", "")
+    } else {
+        stringInput("emotionStyleOptions")
+    }
+}
 
 private fun ttsOrigin(url: String): Triple<String, String, Int>? {
     val endpoint = urlOptions.find(url)?.let { url.substring(0, it.range.first) } ?: url
@@ -75,7 +107,9 @@ internal fun mergeRedactedTtsUpdate(existing: JsonObject, update: JsonObject): J
                 continue
             }
             if (key == "header") suppliedHeader = true
-        } else if (value.isJsonPrimitive && value.asJsonPrimitive.isString && "****" in value.asString) {
+        } else if (key != "emotionStyleOptions" && value.isJsonPrimitive &&
+            value.asJsonPrimitive.isString && "****" in value.asString
+        ) {
             continue
         }
         merged.add(key, value)
@@ -120,7 +154,7 @@ internal suspend fun applyAgentReplacement(
     return (if (count == 0) text else matcher.appendTail(output).toString()) to count
 }
 
-internal class AgentDebugLog : Debug.Callback {
+internal class AgentDebugLog(private val emotionKey: String = "") : Debug.Callback {
     val done = CompletableDeferred<Int>()
     private val lines = mutableListOf<String>()
     private var bytesLeft = 32 * 1024
@@ -136,7 +170,7 @@ internal class AgentDebugLog : Debug.Callback {
                     truncated = true
                     break
                 }
-                val safe = AgentAuth.redactSecrets(line)
+                val safe = AgentAuth.redactSecrets(line, emotionKey)
                 val bytes = safe.toByteArray()
                 if (bytes.size > bytesLeft) {
                     var end = bytesLeft
@@ -238,7 +272,7 @@ object AgentRulesController {
         val timeoutSec = body.intParam("timeoutSec", 20).coerceIn(5, 45)
         debugMutex.withLock {
             val source = requireNotNull(appDb.bookSourceDao.getBookSource(url)) { "未找到书源" }
-            val log = AgentDebugLog()
+            val log = AgentDebugLog(AppConfig.ttsEmotionLlmApiKey)
             synchronized(Debug) {
                 check(Debug.callback == null) { "已有调试任务正在运行，请稍后重试" }
                 Debug.callback = log
@@ -394,21 +428,16 @@ object AgentRulesController {
             "defaultId" to selected?.id?.toString(),
             "usingSystemTts" to (selected == null),
             "speechRate" to AppConfig.speechRatePlay + 5,
-            "engines" to engines.map { engine ->
-                agentEntity(engine).apply {
-                    for ((key, value) in entrySet()) {
-                        if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
-                            addProperty(key, redactEngineField(value.asString))
-                        }
-                    }
-                }
-            }
+            "emotionEnabled" to AppConfig.ttsEmotionEnabled,
+            "emotionLlmConfigured" to TtsEmotionTagger.isConfigured(),
+            "engines" to engines.map(::listedTtsEngine)
         )
     }
 
     fun saveTtsEngine(postData: String?): ReturnData = agentResult {
         val body = agentBody(postData)
         val update = body.getAsJsonObject("engine") ?: body
+        update.normalizeEmotionFields()
         val old = update.field("id")?.toLong()?.let { appDb.httpTTSDao.get(it) }
         val existing = old?.let { GSON.toJsonTree(it).asJsonObject } ?: JsonObject()
         val json = mergeRedactedTtsUpdate(existing, update)
@@ -420,6 +449,7 @@ object AgentRulesController {
             old.removeLoginHeader()
         }
         appDb.httpTTSDao.insert(engine)
+        onAgentMain { refreshAgentTts(engine.id) }
         mapOf("id" to engine.id.toString(), "name" to engine.name)
     }
 
@@ -450,10 +480,21 @@ object AgentRulesController {
         }
     }
 
+    suspend fun testTtsEmotion(postData: String?): ReturnData = agentResult {
+        val input = EmotionTestInput.parse(postData)
+        val engine = input.defaultEngine {
+            AppConfig.ttsEngine?.toLongOrNull()?.let { appDb.httpTTSDao.get(it) }
+        }
+        val (url, apiKey) = onAgentMain { AppConfig.ttsEmotionLlmUrl to AppConfig.ttsEmotionLlmApiKey }
+        input.runTest(engine, url, apiKey,
+            AppConfig.ttsEmotionLlmModel, TtsEmotionTagger.currentLlmParams(), AppConfig.agentApiToken)
+    }
+
     fun getDiagnostics(): ReturnData = agentResult {
+        val emotionKey = AppConfig.ttsEmotionLlmApiKey
         val recentLogs = synchronized(AppLog) { AppLog.logs }.asSequence()
             .flatMap { it.second.lineSequence() }.take(100)
-            .map { AgentAuth.redactSecrets(it).safePrefix(2_000) }.toList()
+            .map { AgentAuth.redactSecrets(it, emotionKey).safePrefix(2_000) }.toList()
         // CookieDao.getOkHttpCookies only covers legacy pipe-delimited keys.
         // Project just the primary key, never the cookie column.
         val domains = appDb.openHelper.readableDatabase.query("SELECT url FROM cookies").use { cursor ->

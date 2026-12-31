@@ -7,7 +7,9 @@ import android.text.format.DateUtils
 import android.view.MenuItem
 import android.view.ViewGroup
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.get
 import androidx.core.view.postDelayed
 import androidx.fragment.app.Fragment
@@ -22,6 +24,7 @@ import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.AppConst.appInfo
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
+import io.legado.app.data.appDb
 import io.legado.app.databinding.ActivityMainBinding
 import io.legado.app.databinding.DialogEditTextBinding
 import io.legado.app.help.AppWebDav
@@ -29,6 +32,7 @@ import io.legado.app.help.book.BookHelp
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.help.storage.AppMigration
 import io.legado.app.help.storage.Backup
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.UiStyleHelper
@@ -39,6 +43,7 @@ import io.legado.app.utils.dpToPx
 import io.legado.app.utils.setNavigationBarColorAuto
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.about.CrashLogsDialog
+import io.legado.app.ui.config.MigrationReceiver
 import io.legado.app.ui.main.bookshelf.BaseBookshelfFragment
 import io.legado.app.ui.main.bookshelf.style1.BookshelfFragment1
 import io.legado.app.ui.main.bookshelf.style2.BookshelfFragment2
@@ -48,6 +53,8 @@ import io.legado.app.ui.main.rss.RssFragment
 import io.legado.app.ui.widget.dialog.TextDialog
 import io.legado.app.ui.widget.text.BadgeView
 import io.legado.app.utils.isCreated
+import io.legado.app.utils.getPrefBoolean
+import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.navigationBarHeight
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.setEdgeEffectColor
@@ -72,6 +79,14 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     override val binding by viewBinding(ActivityMainBinding::inflate)
     override val viewModel by viewModels<MainViewModel>()
+    private val migration by viewModels<MigrationReceiver>()
+    private var migrationPrompt: AlertDialog? = null
+    private val migrateFromPeer = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        migration.receive(this, it)
+        if (it.resultCode != RESULT_OK) finishStartup(null)
+    }
     private val idBookshelf = 0
     private val idBookshelf1 = 11
     private val idBookshelf2 = 12
@@ -120,9 +135,50 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
+        migration.bind(this, this) { finishStartup(savedInstanceState) }
+        lifecycleScope.launch(IO) { AppMigration.cleanStaleFiles(applicationContext) }
+        if (migration.active) return
         lifecycleScope.launch {
             //隐私协议
             if (!privacyPolicy()) return@launch
+            if (!promptMigration()) finishStartup(savedInstanceState)
+        }
+    }
+
+    private suspend fun promptMigration(): Boolean {
+        val dismissed = "migrationPromptDismissed"
+        if (BuildConfig.APPLICATION_ID == AppMigration.DEBUG_PACKAGE || getPrefBoolean(dismissed)) {
+            return false
+        }
+        val peer = withContext(IO) {
+            AppMigration.findInstalledPeer(this@MainActivity)?.takeIf {
+                it.supportsDirectExport && appDb.bookDao.all.isEmpty()
+            }
+        } ?: return false
+        val variant = if (peer.packageName == AppMigration.DEBUG_PACKAGE) "Debug" else peer.packageName
+        if (isFinishing || isDestroyed) return false
+        migrationPrompt = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.migration_detected, variant))
+            .setMessage(R.string.migration_prompt)
+            .setPositiveButton(R.string.migration_start) { _, _ ->
+                putPrefBoolean(dismissed, true)
+                migration.start(peer) { migrateFromPeer.launch(it) }
+            }
+            .setNegativeButton(R.string.migration_later) { _, _ ->
+                putPrefBoolean(dismissed, true)
+                finishStartup(null)
+            }
+            .setCancelable(false)
+            .show()
+        return true
+    }
+
+    private var startupStarted = false
+
+    private fun finishStartup(savedInstanceState: Bundle?) {
+        if (startupStarted) return
+        startupStarted = true
+        lifecycleScope.launch {
             //版本更新
             upVersion()
             //设置本地密码
@@ -334,11 +390,14 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     override fun onDestroy() {
+        migrationPrompt?.dismiss()
+        migrationPrompt = null
+        val migrating = migration.active
         super.onDestroy()
         Coroutine.async {
             BookHelp.clearInvalidCache()
         }
-        if (!BuildConfig.DEBUG) {
+        if (!BuildConfig.DEBUG && !migrating) {
             Backup.autoBack(applicationContext)
         }
     }

@@ -11,7 +11,8 @@ import okio.ByteString.Companion.decodeBase64
  */
 object HttpTtsHelper {
 
-    const val DEFAULT_MAX_CHUNK_CHARS = 260
+    const val MAX_SPEAK_TEXT_LENGTH = 260
+    const val DEFAULT_MAX_CHUNK_CHARS = MAX_SPEAK_TEXT_LENGTH
     const val MAX_RETRIES_PER_REQUEST = 3
     const val DEFAULT_READ_TIMEOUT_MS = 90_000L
 
@@ -102,7 +103,7 @@ object HttpTtsHelper {
      */
     fun splitLongSpeakText(
         text: String,
-        maxChars: Int = DEFAULT_MAX_CHUNK_CHARS,
+        maxChars: Int = MAX_SPEAK_TEXT_LENGTH,
     ): List<String> {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return emptyList()

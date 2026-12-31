@@ -45,6 +45,22 @@
         </FrameLayout>
 
         <TextView
+            android:id="@+id/tv_ai_emotion"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:singleLine="true"
+            android:text="@string/tts_emotion_pill"
+            android:textSize="12sp"
+            android:visibility="gone"
+            tools:ignore="TouchTargetSizeCheck" />
+
+        <TextView
             android:id="@+id/tv_stop_after_chapter"
             android:layout_width="wrap_content"
             android:layout_height="30dp"
@@ -336,8 +352,9 @@
         <!--调节按钮-->
         <LinearLayout
             android:id="@+id/ll_main_menu"
-            android:layout_width="60dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minWidth="60dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:contentDescription="@string/main_menu"

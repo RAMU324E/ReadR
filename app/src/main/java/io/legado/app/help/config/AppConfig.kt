@@ -405,6 +405,47 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         get() = appCtx.getPrefString(PreferKey.agentApiToken).orEmpty()
         set(value) = appCtx.putPrefString(PreferKey.agentApiToken, value)
 
+    var ttsEmotionEnabled: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.ttsEmotionEnabled, true)
+        set(value) = appCtx.putPrefBoolean(PreferKey.ttsEmotionEnabled, value)
+
+    var ttsEmotionLlmUrl: String
+        get() = appCtx.getPrefString(PreferKey.ttsEmotionLlmUrl).orEmpty()
+        set(value) = appCtx.putPrefString(PreferKey.ttsEmotionLlmUrl, value)
+
+    var ttsEmotionLlmApiKey: String
+        get() = appCtx.getPrefString(PreferKey.ttsEmotionLlmApiKey).orEmpty()
+        set(value) = appCtx.putPrefString(PreferKey.ttsEmotionLlmApiKey, value)
+
+    var ttsEmotionLlmModel: String
+        get() = appCtx.getPrefString(PreferKey.ttsEmotionLlmModel).orEmpty()
+        set(value) = appCtx.putPrefString(PreferKey.ttsEmotionLlmModel, value)
+
+    var ttsEmotionLlmReasoningEffort: String
+        get() = appCtx.getPrefString(
+            PreferKey.ttsEmotionLlmReasoningEffort,
+            io.legado.app.service.TtsEmotionTagger.DEFAULT_REASONING_EFFORT
+        ).orEmpty()
+        set(value) = appCtx.putPrefString(PreferKey.ttsEmotionLlmReasoningEffort, value)
+
+    var ttsEmotionLlmMaxTokens: Int
+        get() = appCtx.getPrefInt(
+            PreferKey.ttsEmotionLlmMaxTokens,
+            io.legado.app.service.TtsEmotionTagger.DEFAULT_MAX_TOKENS
+        ).let { if (it > 0) it.coerceIn(256, 65_536) else 0 }
+        set(value) = appCtx.putPrefInt(PreferKey.ttsEmotionLlmMaxTokens, if (value > 0) value.coerceIn(256, 65_536) else 0)
+
+    var ttsEmotionLlmTemperature: String
+        get() = appCtx.getPrefString(PreferKey.ttsEmotionLlmTemperature).orEmpty()
+        set(value) = appCtx.putPrefString(PreferKey.ttsEmotionLlmTemperature, value)
+
+    var ttsEmotionLlmTimeoutSec: Int
+        get() = appCtx.getPrefInt(
+            PreferKey.ttsEmotionLlmTimeoutSec,
+            io.legado.app.service.TtsEmotionTagger.DEFAULT_TIMEOUT_SEC
+        ).coerceIn(10, 120)
+        set(value) = appCtx.putPrefInt(PreferKey.ttsEmotionLlmTimeoutSec, value.coerceIn(10, 120))
+
     var agentLoopbackOnly: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.agentLoopbackOnly, false)
         set(value) = appCtx.putPrefBoolean(PreferKey.agentLoopbackOnly, value)
@@ -618,7 +659,7 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         get() = appCtx.getPrefBoolean(PreferKey.volumeKeyPage, true)
 
     val volumeKeyPageOnPlay
-        get() = appCtx.getPrefBoolean(PreferKey.volumeKeyPageOnPlay, true)
+        get() = appCtx.getPrefBoolean(PreferKey.volumeKeyPageOnPlay, false)
 
     val mouseWheelPage
         get() = appCtx.getPrefBoolean(PreferKey.mouseWheelPage, true)

@@ -166,11 +166,18 @@ export function registerTools(server: McpServer, client: ReadrClient) {
       engine: z.looseObject({
         id: long.optional(), name: nonblank.optional(), url: nonblank.optional(),
         header: z.string().nullish(), contentType: z.string().nullish(),
+        emotionTagMode: z.enum(["off", "mimo", "elevenlabs", "style_var"]).optional(),
+        emotionStyleOptions: z.string().nullish(),
       }).refine(e => e.id !== undefined || (e.name && e.url), "New engines require name and url."),
     }), "POST", "ttsEngine/save");
   tool("test_tts_engine", "Send text to a configured speech engine for synthesis. Returns status, latency and audio size.",
     execute, z.strictObject({ id: long, text: z.string().optional(), rate: z.int().min(5).max(50).optional() }),
     "POST", "ttsEngine/test", 55_000);
+  tool("test_tts_emotion", "Send sample paragraphs to the configured LLM to preview emotion tags.", execute, z.strictObject({
+    mode: z.enum(["mimo", "elevenlabs", "style_var"]).optional(),
+    styleOptions: z.string().optional(),
+    paragraphs: z.array(nonblank).min(1).max(15).optional(),
+  }), "POST", "ttsEmotion/test", 125_000);
 
   tool("delete_book", "Delete a book from ReadR by its exact bookUrl.",
     remove, z.strictObject({ bookUrl }), "POST", "book/delete");

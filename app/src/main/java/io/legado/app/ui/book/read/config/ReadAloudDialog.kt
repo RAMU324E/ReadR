@@ -1,20 +1,24 @@
 package io.legado.app.ui.book.read.config
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.DialogInterface
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.SeekBar
+import android.widget.TextView
+import androidx.core.view.isGone
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
+import io.legado.app.data.entities.HttpTTS
 import io.legado.app.databinding.DialogReadAloudBinding
 import io.legado.app.help.config.AppConfig
-import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.accentColor
@@ -23,21 +27,30 @@ import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
+import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.ui.book.read.ReadBookActivity
+import io.legado.app.ui.config.EMOTION_CONFIG
+import io.legado.app.ui.config.TtsEmotionLlmDialog
 import io.legado.app.ui.widget.seekbar.SeekBarChangeListener
 import io.legado.app.utils.*
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
+internal fun Context.emotionModeLabel(mode: String): String =
+    if (TtsEmotionTagger.normalizeMode(mode) == TtsEmotionTagger.MODE_STYLE_VAR) {
+        getString(R.string.tts_emotion_style_short)
+    } else {
+        TtsEmotionTagger.modeShortLabel(mode)
+    }
 
 class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
     SpeakEngineDialog.CallBack {
     private val callBack: CallBack? get() = activity as? CallBack
     private val binding by viewBinding(DialogReadAloudBinding::bind)
     private var summaryJob: Job? = null
+    private var currentHttpTts: HttpTTS? = null
 
     override fun onStart() {
         super.onStart()
@@ -134,9 +147,34 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
     }
 
     private fun initEvent() = binding.run {
+        childFragmentManager.setFragmentResultListener(EMOTION_CONFIG, viewLifecycleOwner) { _, _ ->
+            upAiEmotionPillState()
+        }
         tvTtsEngine.setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
-            showDialogFragment(SpeakEngineDialog())
+            showDialogFragment(SpeakEngineDialog().apply {
+                setOnDismissListener { upSpeakEngineSummary() }
+            })
+        }
+        tvAiEmotion.setOnClickListener {
+            val engine = currentHttpTts ?: return@setOnClickListener
+            UiStyleHelper.performLightHaptic(it)
+            when {
+                !TtsEmotionTagger.isConfigured() -> showDialogFragment(TtsEmotionLlmDialog())
+                TtsEmotionTagger.normalizeMode(engine.emotionTagMode) == TtsEmotionTagger.MODE_OFF ->
+                    showEmotionModes(engine, fullMenu = false)
+                else -> {
+                    AppConfig.ttsEmotionEnabled = !AppConfig.ttsEmotionEnabled
+                    upAiEmotionPillState()
+                    if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
+                    showEmotionConfirmation(engine)
+                }
+            }
+        }
+        tvAiEmotion.setOnLongClickListener {
+            val engine = currentHttpTts ?: return@setOnLongClickListener false
+            showEmotionModes(engine, fullMenu = true)
+            true
         }
         tvStopAfterChapter.setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
@@ -277,25 +315,104 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
 
     @SuppressLint("SetTextI18n")
     private fun upStopAfterChapterState() {
-        val ctx = context ?: return
         val active = BaseReadAloudService.stopAfterChapter
+        binding.tvStopAfterChapter.text = if (active) "✓ 读完本章停止" else "读完本章停止"
+        binding.tvStopAfterChapter.stylePill(active)
+    }
+
+    private fun upAiEmotionPillState() {
+        val pill = binding.tvAiEmotion
+        val engine = currentHttpTts
+        if (engine == null) {
+            pill.isGone = true
+            return
+        }
+        val active = TtsEmotionTagger.shouldTag(engine)
+        pill.isVisible = true
+        pill.setText(if (active) R.string.tts_emotion_pill_active else R.string.tts_emotion_pill)
+        pill.stylePill(active)
+    }
+
+    private fun showEmotionModes(engine: HttpTTS, fullMenu: Boolean) {
+        val title = if (fullMenu) {
+            R.string.tts_emotion_settings_engine
+        } else {
+            R.string.tts_emotion_enable_engine
+        }
+        val choices = buildList<Pair<Int, String?>> {
+            if (fullMenu) add(R.string.tts_emotion_disable_engine to TtsEmotionTagger.MODE_OFF)
+            add(R.string.tts_emotion_option_elevenlabs to TtsEmotionTagger.MODE_ELEVENLABS)
+            add(R.string.tts_emotion_option_mimo to TtsEmotionTagger.MODE_MIMO)
+            add(R.string.tts_emotion_option_style to TtsEmotionTagger.MODE_STYLE_VAR)
+            if (fullMenu) add(R.string.tts_emotion_configure_model to null)
+        }
+        context?.selector(getString(title, engine.name), choices.map { getString(it.first) }) { _, index ->
+            if (view == null || currentHttpTts?.id != engine.id) return@selector
+            val mode = choices[index].second
+            if (mode == null) {
+                showDialogFragment(TtsEmotionLlmDialog())
+            } else {
+                saveEmotionMode(engine, mode)
+            }
+        }
+    }
+
+    private fun saveEmotionMode(engine: HttpTTS, mode: String) {
+        io.legado.app.help.coroutine.Coroutine.async(context = IO) {
+            val updated = appDb.runInTransaction<HttpTTS?> {
+                val latest = appDb.httpTTSDao.get(engine.id) ?: return@runInTransaction null
+                latest.copy(emotionTagMode = mode).also { appDb.httpTTSDao.insert(it) }
+            }
+            if (updated != null) {
+                if (mode != TtsEmotionTagger.MODE_OFF) AppConfig.ttsEmotionEnabled = true
+                ReadAloud.upReadAloudClass(true)
+            }
+            updated
+        }.onSuccess { updated ->
+            if (!isAdded || view == null) return@onSuccess
+            if (updated == null) {
+                toastOnUi(R.string.tts_engine_unavailable)
+                upSpeakEngineSummary()
+                return@onSuccess
+            }
+            if (currentHttpTts?.id == updated.id) currentHttpTts = updated
+            upAiEmotionPillState()
+            showEmotionConfirmation(updated)
+        }.onError {
+            if (isAdded) {
+                toastOnUi(R.string.tts_save_engine_failed)
+            }
+        }
+    }
+
+    private fun showEmotionConfirmation(engine: HttpTTS) {
+        when {
+            engine.emotionTagMode == TtsEmotionTagger.MODE_OFF -> toastOnUi(R.string.tts_emotion_engine_disabled)
+            !AppConfig.ttsEmotionEnabled -> toastOnUi(R.string.tts_emotion_disabled_toast)
+            !TtsEmotionTagger.isConfigured() -> showDialogFragment(TtsEmotionLlmDialog())
+            else -> {
+                val label = requireContext().emotionModeLabel(engine.emotionTagMode)
+                toastOnUi(getString(R.string.tts_emotion_enabled_toast, label))
+            }
+        }
+    }
+
+    private fun TextView.stylePill(active: Boolean) {
+        val ctx = context
         val bg = ctx.bottomBackground
         val isLight = ColorUtils.isColorLight(bg)
         val textColor = ctx.getPrimaryTextColor(isLight)
         val accent = ctx.accentColor
         val tonalBg = UiStyleHelper.tonalSurfaceColor(bg)
-        binding.tvStopAfterChapter.run {
-            text = if (active) "✓ 读完本章停止" else "读完本章停止"
-            setTextColor(if (active) accent else textColor)
-            background = if (AppConfig.isEInkMode) {
-                null
-            } else {
-                UiStyleHelper.createRoundedCardDrawable(
-                    if (active) ColorUtils.withAlpha(accent, 0.16f) else tonalBg,
-                    15f,
-                    withStroke = !active
-                )
-            }
+        setTextColor(if (active && !AppConfig.isEInkMode) accent else textColor)
+        background = if (AppConfig.isEInkMode) {
+            null
+        } else {
+            UiStyleHelper.createRoundedCardDrawable(
+                if (active) ColorUtils.withAlpha(accent, 0.16f) else tonalBg,
+                15f,
+                withStroke = !active
+            )
         }
     }
 
@@ -308,6 +425,8 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
         summaryJob = owner.lifecycleScope.launch {
             val resolved = ReadAloud.resolveEffectiveEngine(snapshotBook)
             if (view == null || ReadBook.book?.bookUrl != snapshotUrl) return@launch
+            currentHttpTts = resolved.httpTts
+            upAiEmotionPillState()
             binding.tvTtsEngine.text = if (resolved.isBookOverride) {
                 getString(R.string.tts_pill_book_bound, resolved.displayName)
             } else {

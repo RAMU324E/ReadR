@@ -29,7 +29,7 @@ data class TextChapter(
     val isPay: Boolean,
     //起效的替换规则
     val effectiveReplaceRules: List<ReplaceRule>?
-) : LayoutProgressListener {
+) : LayoutProgressListener, ReadAloudPages {
 
     private val textPages = arrayListOf<TextPage>()
     val pages: List<TextPage> get() = textPages
@@ -55,7 +55,7 @@ data class TextChapter(
 
     val lastPage: TextPage? get() = pages.lastOrNull()
 
-    val lastIndex: Int get() = pages.lastIndex
+    override val lastIndex: Int get() = pages.lastIndex
 
     val lastReadLength: Int get() = getReadLength(lastIndex)
 
@@ -204,46 +204,7 @@ data class TextChapter(
         return stringBuilder.substring(startPos).toString()
     }
 
-    fun getNeedReadAloudSegments(
-        pageIndex: Int,
-        pageSplit: Boolean,
-        startPos: Int,
-        pageEndIndex: Int = pages.lastIndex
-    ): List<ReadAloudSegment> {
-        if (pages.isEmpty() || pageIndex > lastIndex) {
-            return emptyList()
-        }
-        val endIndex = min(pageEndIndex, pages.lastIndex)
-        val segments = arrayListOf<ReadAloudSegment>()
-        var lines = arrayListOf<TextLine>()
-
-        fun flushSegment() {
-            if (lines.isEmpty()) {
-                return
-            }
-            segments.add(buildReadAloudSegment(lines))
-            lines = arrayListOf()
-        }
-
-        for (index in pageIndex..endIndex) {
-            pages[index].lines
-                .filter { it.paragraphNum > 0 }
-                .forEach { line ->
-                    lines.add(line)
-                    if (line.isParagraphEnd) {
-                        flushSegment()
-                    }
-                }
-            if (pageSplit) {
-                flushSegment()
-            }
-        }
-        flushSegment()
-        if (startPos <= 0) {
-            return segments
-        }
-        return trimReadAloudSegments(segments, startPos)
-    }
+    override fun linesAt(index: Int): List<TextLine> = pages[index].lines
 
     fun getParagraphNum(
         position: Int,
@@ -397,9 +358,65 @@ data class TextChapter(
         ).apply { isCompleted = true }
     }
 
-    private fun buildReadAloudSegment(lines: List<TextLine>): ReadAloudSegment {
+}
+
+internal interface ReadAloudLine {
+    val text: String
+    val readAloudText: String
+    val readAloudSpeakToDisplayMap: IntArray
+    val readAloudDisplayToSpeakMap: IntArray
+    val paragraphNum: Int
+    val isParagraphEnd: Boolean
+}
+
+internal interface ReadAloudPages {
+    val lastIndex: Int
+    fun linesAt(index: Int): List<ReadAloudLine>
+
+    fun getNeedReadAloudSegments(
+        pageIndex: Int,
+        pageSplit: Boolean,
+        startPos: Int,
+        pageEndIndex: Int = lastIndex
+    ): List<ReadAloudSegment> {
+        if (lastIndex < 0 || pageIndex > lastIndex) {
+            return emptyList()
+        }
+        val endIndex = min(pageEndIndex, lastIndex)
+        val segments = arrayListOf<ReadAloudSegment>()
+        var lines = arrayListOf<ReadAloudLine>()
+
+        fun flushSegment() {
+            if (lines.isEmpty()) {
+                return
+            }
+            segments.add(buildReadAloudSegment(lines))
+            lines = arrayListOf()
+        }
+
+        for (index in pageIndex..endIndex) {
+            linesAt(index)
+                .filter { it.paragraphNum > 0 }
+                .forEach { line ->
+                    lines.add(line)
+                    if (line.isParagraphEnd) {
+                        flushSegment()
+                    }
+                }
+            if (pageSplit) {
+                flushSegment()
+            }
+        }
+        flushSegment()
+        if (startPos <= 0) {
+            return segments
+        }
+        return trimReadAloudSegments(segments, startPos)
+    }
+
+    private fun buildReadAloudSegment(lines: List<ReadAloudLine>): ReadAloudSegment {
         // A complete display map can explicitly assign zero speech to a wrapped ruby slice.
-        fun speech(line: TextLine): String = if (line.readAloudDisplayToSpeakMap.size == line.text.length + 1) {
+        fun speech(line: ReadAloudLine): String = if (line.readAloudDisplayToSpeakMap.size == line.text.length + 1) {
             line.readAloudText
         } else {
             line.readAloudText.ifEmpty { line.text }

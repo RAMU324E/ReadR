@@ -407,6 +407,8 @@ object CacheBook {
             scope: CoroutineScope,
             chapter: BookChapter,
             semaphore: Semaphore?,
+            preserveReadAloud: Boolean,
+            expectedNavGen: Long,
             resetPageOffset: Boolean = false
         ) {
             if (onDownloadSet.contains(chapter.index)) {
@@ -426,15 +428,18 @@ object CacheBook {
                 onSuccess(chapter)
                 ReadBook.downloadedChapters.add(chapter.index)
                 ReadBook.downloadFailChapters.remove(chapter.index)
-                downloadFinish(chapter, content, resetPageOffset)
+                downloadFinish(chapter, content, resetPageOffset, preserveReadAloud, expectedNavGen)
             }.onError {
                 onError(chapter, it)
                 ReadBook.downloadFailChapters[chapter.index] =
                     (ReadBook.downloadFailChapters[chapter.index] ?: 0) + 1
-                downloadFinish(chapter, "获取正文失败\n${it.localizedMessage}", resetPageOffset)
+                downloadFinish(
+                    chapter, "获取正文失败\n${it.localizedMessage}", resetPageOffset,
+                    preserveReadAloud, expectedNavGen
+                )
             }.onCancel {
                 onCancel(chapter.index)
-                downloadFinish(chapter, "download canceled", resetPageOffset, true)
+                downloadFinish(chapter, "download canceled", resetPageOffset, canceled = true)
             }.onFinally {
                 postEvent(EventBus.UP_DOWNLOAD, book.bookUrl)
             }.start()
@@ -444,13 +449,17 @@ object CacheBook {
             chapter: BookChapter,
             content: String,
             resetPageOffset: Boolean = false,
+            preserveReadAloud: Boolean = false,
+            expectedNavGen: Long = 0L,
             canceled: Boolean = false
         ) {
             if (ReadBook.book?.bookUrl == book.bookUrl) {
                 ReadBook.contentLoadFinish(
                     book, chapter, content,
                     resetPageOffset = resetPageOffset,
-                    canceled = canceled
+                    canceled = canceled,
+                    preserveReadAloud = preserveReadAloud,
+                    expectedNavGen = expectedNavGen
                 )
             }
         }

@@ -53,6 +53,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.min
 
@@ -76,6 +77,7 @@ object ReadBook : CoroutineScope by MainScope() {
     private val loadingChapters = arrayListOf<Int>()
     private val readRecord = ReadRecord()
     private val chapterLoadingJobs = ConcurrentHashMap<Int, Coroutine<*>>()
+    private val manualNavGeneration = AtomicLong(0L)
     private val prevChapterLoadingLock = Mutex()
     private val curChapterLoadingLock = Mutex()
     private val nextChapterLoadingLock = Mutex()
@@ -213,6 +215,7 @@ object ReadBook : CoroutineScope by MainScope() {
     }
 
     fun setProgress(progress: BookProgress) {
+        manualNavGeneration.incrementAndGet()
         if (progress.durChapterIndex < chapterSize &&
             (durChapterIndex != progress.durChapterIndex
                     || durChapterPos != progress.durChapterPos)
@@ -369,7 +372,8 @@ object ReadBook : CoroutineScope by MainScope() {
         }
     }
 
-    fun moveToNextPage(): Boolean {
+    fun moveToNextPage(manual: Boolean = true): Boolean {
+        if (manual) manualNavGeneration.incrementAndGet()
         var hasNextPage = false
         curTextChapter?.let {
             val nextPagePos = it.getNextPageLength(durChapterPos)
@@ -385,7 +389,8 @@ object ReadBook : CoroutineScope by MainScope() {
         return hasNextPage
     }
 
-    fun moveToPrevPage(): Boolean {
+    fun moveToPrevPage(manual: Boolean = true): Boolean {
+        if (manual) manualNavGeneration.incrementAndGet()
         var hasPrevPage = false
         curTextChapter?.let {
             val prevPagePos = it.getPrevPageLength(durChapterPos)
@@ -399,7 +404,12 @@ object ReadBook : CoroutineScope by MainScope() {
         return hasPrevPage
     }
 
-    fun moveToNextChapter(upContent: Boolean, upContentInPlace: Boolean = true): Boolean {
+    fun moveToNextChapter(
+        upContent: Boolean,
+        upContentInPlace: Boolean = true,
+        manual: Boolean = true
+    ): Boolean {
+        if (manual) manualNavGeneration.incrementAndGet()
         if (durChapterIndex < simulatedChapterSize - 1) {
             durChapterPos = 0
             durChapterIndex++
@@ -431,6 +441,7 @@ object ReadBook : CoroutineScope by MainScope() {
         upContent: Boolean,
         upContentInPlace: Boolean = true
     ): Boolean {
+        manualNavGeneration.incrementAndGet()
         if (durChapterIndex < simulatedChapterSize - 1) {
             durChapterPos = 0
             durChapterIndex++
@@ -461,8 +472,10 @@ object ReadBook : CoroutineScope by MainScope() {
     fun moveToPrevChapter(
         upContent: Boolean,
         toLast: Boolean = true,
-        upContentInPlace: Boolean = true
+        upContentInPlace: Boolean = true,
+        manual: Boolean = true
     ): Boolean {
+        if (manual) manualNavGeneration.incrementAndGet()
         if (durChapterIndex > 0) {
             durChapterPos = if (toLast) prevTextChapter?.lastReadLength ?: Int.MAX_VALUE else 0
             durChapterIndex--
@@ -487,6 +500,7 @@ object ReadBook : CoroutineScope by MainScope() {
     }
 
     fun skipToPage(index: Int, success: (() -> Unit)? = null) {
+        manualNavGeneration.incrementAndGet()
         durChapterPos = curTextChapter?.getReadLength(index) ?: index
         callBack?.upContent {
             success?.invoke()
@@ -496,6 +510,7 @@ object ReadBook : CoroutineScope by MainScope() {
     }
 
     fun setPageIndex(index: Int) {
+        manualNavGeneration.incrementAndGet()
         recycleRecorders(durPageIndex, index)
         durChapterPos = curTextChapter?.getReadLength(index) ?: index
         saveRead(true)
@@ -523,6 +538,7 @@ object ReadBook : CoroutineScope by MainScope() {
         upContent: Boolean = true,
         success: (() -> Unit)? = null
     ) {
+        manualNavGeneration.incrementAndGet()
         if (index < chapterSize) {
             clearTextChapter()
             if (upContent) callBack?.upContent()
@@ -538,15 +554,22 @@ object ReadBook : CoroutineScope by MainScope() {
     /**
      * 当前页面变化
      */
-    private fun curPageChanged(pageChanged: Boolean = false) {
-        callBack?.pageChanged()
+    private fun curPageChanged(
+        pageChanged: Boolean = false,
+        preserveReadAloud: Boolean = false
+    ) {
+        callBack?.pageChanged(isRelayout = preserveReadAloud)
         curTextChapter?.let {
             if (BaseReadAloudService.isRun && it.isCompleted) {
-                val scrollPageAnim = pageAnim() == 3
-                if (scrollPageAnim && pageChanged) {
-                    ReadAloud.pause(appCtx)
+                if (preserveReadAloud) {
+                    postEvent(EventBus.READ_ALOUD_RELAYOUT, it)
                 } else {
-                    readAloud(!BaseReadAloudService.pause)
+                    val scrollPageAnim = pageAnim() == 3
+                    if (scrollPageAnim && pageChanged) {
+                        ReadAloud.pause(appCtx)
+                    } else {
+                        readAloud(!BaseReadAloudService.pause)
+                    }
                 }
             }
         }
@@ -605,13 +628,25 @@ object ReadBook : CoroutineScope by MainScope() {
      */
     fun loadContent(
         resetPageOffset: Boolean,
+        preserveReadAloud: Boolean = false,
         success: (() -> Unit)? = null
     ) {
-        loadContent(durChapterIndex, resetPageOffset = resetPageOffset) {
-            success?.invoke()
-        }
-        loadContent(durChapterIndex + 1, resetPageOffset = resetPageOffset)
-        loadContent(durChapterIndex - 1, resetPageOffset = resetPageOffset)
+        val navGen = manualNavGeneration.get()
+        loadContent(
+            durChapterIndex,
+            resetPageOffset = resetPageOffset,
+            preserveReadAloud = preserveReadAloud,
+            navGen = navGen,
+            success = { success?.invoke() }
+        )
+        loadContent(
+            durChapterIndex + 1, resetPageOffset = resetPageOffset,
+            preserveReadAloud = preserveReadAloud, navGen = navGen
+        )
+        loadContent(
+            durChapterIndex - 1, resetPageOffset = resetPageOffset,
+            preserveReadAloud = preserveReadAloud, navGen = navGen
+        )
     }
 
     fun loadOrUpContent() {
@@ -639,6 +674,8 @@ object ReadBook : CoroutineScope by MainScope() {
         index: Int,
         upContent: Boolean = true,
         resetPageOffset: Boolean = false,
+        preserveReadAloud: Boolean = false,
+        navGen: Long = manualNavGeneration.get(),
         success: (() -> Unit)? = null
     ) {
         Coroutine.async {
@@ -652,12 +689,16 @@ object ReadBook : CoroutineScope by MainScope() {
                         it,
                         upContent,
                         resetPageOffset,
-                        success = success
+                        success = success,
+                        preserveReadAloud = preserveReadAloud,
+                        expectedNavGen = navGen
                     )
                 } ?: download(
                     downloadScope,
                     chapter,
-                    resetPageOffset
+                    resetPageOffset,
+                    preserveReadAloud = preserveReadAloud,
+                    expectedNavGen = navGen
                 )
             }
         }.onError {
@@ -669,6 +710,8 @@ object ReadBook : CoroutineScope by MainScope() {
         index: Int,
         upContent: Boolean = true,
         resetPageOffset: Boolean = false,
+        preserveReadAloud: Boolean = false,
+        navGen: Long = manualNavGeneration.get(),
         success: (() -> Unit)? = null
     ) = withContext(IO) {
         if (addLoading(index)) {
@@ -676,7 +719,11 @@ object ReadBook : CoroutineScope by MainScope() {
                 val book = book!!
                 val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, index)!!
                 val content = BookHelp.getContent(book, chapter) ?: downloadAwait(chapter)
-                contentLoadFinishAwait(book, chapter, content, upContent, resetPageOffset)
+                contentLoadFinishAwait(
+                    book, chapter, content, upContent, resetPageOffset,
+                    preserveReadAloud = preserveReadAloud,
+                    expectedNavGen = navGen
+                )
                 success?.invoke()
             } catch (e: Exception) {
                 AppLog.put("加载正文出错\n${e.localizedMessage}")
@@ -715,12 +762,18 @@ object ReadBook : CoroutineScope by MainScope() {
         chapter: BookChapter,
         resetPageOffset: Boolean,
         semaphore: Semaphore? = null,
-        success: (() -> Unit)? = null
+        success: (() -> Unit)? = null,
+        preserveReadAloud: Boolean = false,
+        expectedNavGen: Long = manualNavGeneration.get()
     ) {
         val book = book ?: return removeLoading(chapter.index)
         val bookSource = bookSource
         if (bookSource != null) {
-            CacheBook.getOrCreate(bookSource, book).download(scope, chapter, semaphore)
+            CacheBook.getOrCreate(bookSource, book).download(
+                scope, chapter, semaphore,
+                preserveReadAloud = preserveReadAloud,
+                expectedNavGen = expectedNavGen
+            )
         } else {
             val msg = if (book.isLocal) "无内容" else "没有书源"
             contentLoadFinish(
@@ -728,7 +781,9 @@ object ReadBook : CoroutineScope by MainScope() {
                 chapter,
                 "加载正文失败\n$msg",
                 resetPageOffset = resetPageOffset,
-                success = success
+                success = success,
+                preserveReadAloud = preserveReadAloud,
+                expectedNavGen = expectedNavGen
             )
         }
     }
@@ -767,7 +822,9 @@ object ReadBook : CoroutineScope by MainScope() {
         upContent: Boolean = true,
         resetPageOffset: Boolean,
         canceled: Boolean = false,
-        success: (() -> Unit)? = null
+        success: (() -> Unit)? = null,
+        preserveReadAloud: Boolean = false,
+        expectedNavGen: Long = manualNavGeneration.get()
     ) {
         removeLoading(chapter.index)
         if (canceled || chapter.index !in durChapterIndex - 1..durChapterIndex + 1) {
@@ -810,7 +867,9 @@ object ReadBook : CoroutineScope by MainScope() {
                         callBack?.onLayoutPageCompleted(index, page)
                     }
                     if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
-                    curPageChanged()
+                    curPageChanged(
+                        preserveReadAloud = preserveReadAloud && expectedNavGen == manualNavGeneration.get()
+                    )
                     callBack?.contentLoadFinish()
                 }
 
@@ -856,7 +915,9 @@ object ReadBook : CoroutineScope by MainScope() {
         chapter: BookChapter,
         content: String,
         upContent: Boolean = true,
-        resetPageOffset: Boolean
+        resetPageOffset: Boolean,
+        preserveReadAloud: Boolean = false,
+        expectedNavGen: Long = manualNavGeneration.get()
     ) {
         removeLoading(chapter.index)
         if (chapter.index !in durChapterIndex - 1..durChapterIndex + 1) {
@@ -897,7 +958,9 @@ object ReadBook : CoroutineScope by MainScope() {
                         callBack?.onLayoutPageCompleted(index, page)
                     }
                     if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
-                    curPageChanged()
+                    curPageChanged(
+                        preserveReadAloud = preserveReadAloud && expectedNavGen == manualNavGeneration.get()
+                    )
                     callBack?.contentLoadFinish()
                 }
 
@@ -1236,7 +1299,7 @@ object ReadBook : CoroutineScope by MainScope() {
             success: (() -> Unit)? = null
         )
 
-        fun pageChanged()
+        fun pageChanged(isRelayout: Boolean = false)
 
         fun contentLoadFinish()
 

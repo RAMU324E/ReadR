@@ -1,15 +1,33 @@
 package io.legado.app.api.agent
 
+import io.legado.app.data.entities.HttpTTS
 import io.legado.app.data.entities.ReplaceRule
 import io.legado.app.data.entities.TxtTocRule
+import io.legado.app.service.TtsEmotionTagger.LlmParams
+import io.legado.app.utils.GSON
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class AgentControllersTest {
 
@@ -166,6 +184,152 @@ class AgentControllersTest {
         val result = mergeRedactedTtsUpdate(old, update)
         assertEquals("Bearer new", result.field("header"))
         assertEquals("https://other.test/b", result.field("url"))
+    }
+
+    @Test
+    fun engineSaveValidatesBeforeAccessingDatabaseAndKeepsOptions() {
+        for (bad in listOf("\"unknown\"", "\"\"", "false", "null", "[]", "\"****\"")) {
+            val result = AgentRulesController.saveTtsEngine("""{"engine":{"id":"1","emotionTagMode":$bad}}""")
+            assertFalse(result.isSuccess)
+            assertTrue(result.errorMsg.contains("emotionTagMode"))
+        }
+        assertFalse(AgentRulesController.saveTtsEngine("""{"emotionStyleOptions":42}""").isSuccess)
+        val old = agentBody("""{"url":"https://tts.test","emotionStyleOptions":"平静,轻声"}""")
+        for (mode in listOf("off", "mimo", "elevenlabs", "style_var")) {
+            val edit = agentBody("""{"emotionTagMode":" ${mode.uppercase()} "}""")
+            edit.normalizeEmotionFields()
+            val merged = mergeRedactedTtsUpdate(old, edit)
+            assertEquals(mode, merged.field("emotionTagMode"))
+            assertEquals("平静,轻声", merged.field("emotionStyleOptions"))
+        }
+        val clear = agentBody("""{"emotionStyleOptions":null}""")
+        clear.normalizeEmotionFields()
+        assertEquals("", mergeRedactedTtsUpdate(old, clear).field("emotionStyleOptions"))
+    }
+
+    @Test
+    fun engineStyleOptionsRoundTripLiteralStarsWhileCredentialsStayMasked() {
+        val engine = HttpTTS(url = "https://tts.test/?key=private", emotionStyleOptions = "*,****,key=soft****")
+        val listed = listedTtsEngine(engine)
+        assertEquals(engine.emotionStyleOptions, listed.field("emotionStyleOptions"))
+        assertEquals("https://tts.test/?key=****", listed.field("url"))
+        val old = GSON.toJsonTree(engine.copy(emotionStyleOptions = "old")).asJsonObject
+        listed.normalizeEmotionFields()
+        val merged = mergeRedactedTtsUpdate(old, listed)
+        assertEquals(engine.emotionStyleOptions, merged.field("emotionStyleOptions"))
+        assertEquals(engine.url, merged.field("url"))
+    }
+
+    @Test
+    fun emotionValidationPrecedesConfigurationAndRejectsBlankOrOversizedBatches() = runBlocking {
+        val fifteen = List(15) { "\"你好\"" }.joinToString()
+        for (bad in listOf(
+            """{"mode":"off"}""", """{"mode":"bad"}""", """{"mode":null}""", """{"styleOptions":2}""",
+            """{"paragraphs":null}""", """{"paragraphs":[]}""", """{"paragraphs":"abc"}""",
+            """{"paragraphs":["a",1]}""", """{"paragraphs":["  "]}""", """{"paragraphs":[$fifteen,"16"]}""",
+            """{"paragraphs":["${"x".repeat(8193)}"]}"""
+        )) {
+            val result = AgentRulesController.testTtsEmotion(bad)
+            assertFalse(bad, result.isSuccess)
+            assertTrue(bad, result.errorMsg.contains(bad.substringAfter('"').substringBefore('"')))
+        }
+        assertEquals(15, EmotionTestInput.parse("""{"paragraphs":[$fifteen]}""").paragraphs.size)
+    }
+
+    @Test
+    fun unconfiguredEmotionTestReturnsDefaultsWithoutSending() = runBlocking {
+        val input = EmotionTestInput.parse("{}")
+        for (engine in listOf(null, HttpTTS(), HttpTTS(emotionTagMode = " MiMo "))) {
+            val result = input.runTest(engine, "https://example.org", "", "model", LlmParams(), "") {
+                error("unexpected network request")
+            }
+            assertEquals(false, result["ok"])
+            assertEquals(if (engine?.emotionTagMode == " MiMo ") "mimo" else "elevenlabs", result["mode"])
+            assertEquals(3, result["totalCount"])
+            assertEquals("尚未配置 AI 情感打标 LLM（请先设置 ttsEmotionLlmUrl、ttsEmotionLlmApiKey、ttsEmotionLlmModel）",
+                result["error"])
+        }
+    }
+
+    @Test
+    fun emotionCancellationReachesCallDuringBodyRead() = runBlocking {
+        val reading = CompletableDeferred<Call>()
+        val release = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val source = object : ForwardingSource(Buffer()) {
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    reading.complete(chain.call())
+                    release.await(5, TimeUnit.SECONDS)
+                    return -1L
+                }
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("test").body(source.buffer().asResponseBody()).build()
+        }.build()
+        val job = launch {
+            EmotionTestInput.parse("{}").runTest(null, "https://llm.test", "key", "model",
+                LlmParams(), "") { client }
+        }
+        try {
+            val call = withTimeout(5000) { reading.await() }
+            job.cancelAndJoin()
+            assertTrue(call.isCanceled())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun emotionDryRunRejectsOversizedUnknownLengthBody() = runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = Buffer().write(ByteArray(1024 * 1024 + 1)).asResponseBody()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("test").body(body).build()
+        }.build()
+        val result = EmotionTestInput.parse("{}").runTest(null, "https://llm.test", "key", "model",
+            LlmParams(), "") { client }
+        assertEquals("LLM 响应过大", result["error"])
+    }
+
+    @Test
+    fun emotionDryRunRetriesWithoutReasoningValidatesTagsAndRedactsOutput() = runBlocking {
+        val requests = mutableListOf<okhttp3.Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val content = """{"items":[{"id":0,"head":"你好","tag":"轻声"},{"id":1,"head":"窗外","tag":"无效"}]}"""
+            val response = """{"choices":[{"message":{"content":${GSON.toJson(content)}}}]}"""
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("test")
+                .code(if (requests.size == 1) 400 else 200)
+                .body((if (requests.size > 2) "bad response" else response).toResponseBody()).build()
+        }.build()
+        val input = EmotionTestInput.parse(
+            """{"mode":"style_var","paragraphs":["你好 llm-secret","窗外 agent-secret"]}"""
+        )
+        val engine = input.defaultEngine { HttpTTS(emotionTagMode = "off", emotionStyleOptions = "平静,轻声") }
+        suspend fun run() = input.runTest(engine, "https://llm.test/v1", "llm-secret", "model",
+            LlmParams("low", 256, 0.5), "agent-secret") { client }
+        val result = run()
+        assertEquals(true, result["ok"])
+        assertEquals(2, requests.size)
+        assertEquals("https://llm.test/v1/chat/completions", requests.first().url.toString())
+        assertEquals("Bearer llm-secret", requests.first().header("Authorization"))
+        val payloads = requests.map { request ->
+            agentBody(Buffer().apply { request.body!!.writeTo(this) }.readUtf8())
+        }
+        assertEquals("low", payloads.first().field("reasoning_effort"))
+        assertTrue(payloads.first().toString().contains("轻声"))
+        assertFalse(payloads.last().has("reasoning_effort"))
+        assertEquals("256", payloads.last().field("max_tokens"))
+        assertEquals(1, result["taggedCount"])
+        assertFalse(result.toString().contains("secret"))
+        val items = result["items"] as List<*>
+        assertEquals("轻声", (items.first() as Map<*, *>)["tag"])
+        assertEquals("", (items.last() as Map<*, *>)["tag"])
+        val failure = run()
+        assertEquals(3, requests.size)
+        assertEquals(false, failure["ok"])
+        assertEquals("Invalid LLM response JSON", failure["error"])
     }
 
     @Test
