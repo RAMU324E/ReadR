@@ -3,6 +3,8 @@ package io.legado.app.web
 import android.graphics.Bitmap
 import fi.iki.elonen.NanoHTTPD
 import io.legado.app.api.ReturnData
+import io.legado.app.api.agent.AgentAuth
+import io.legado.app.api.agent.AgentRouter
 import io.legado.app.api.controller.BookController
 import io.legado.app.api.controller.BookSourceController
 import io.legado.app.api.controller.ReplaceRuleController
@@ -32,10 +34,12 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
         val ct = ContentType(session.headers["content-type"]).tryUTF8()
         session.headers["content-type"] = ct.contentTypeHeader
         var uri = session.uri
+        val isAgent = uri.startsWith(AgentRouter.PREFIX)
+        val query = if (isAgent) "" else session.queryParameterString
 
         val startAt = System.currentTimeMillis()
         LogUtils.d(TAG) {
-            "${session.method.name} - $uri - ${session.queryParameterString} - Start($startAt)"
+            "${session.method.name} - $uri - $query - Start($startAt)"
         }
 
         val origin = session.headers["origin"]
@@ -43,6 +47,9 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
         val originAllowed = isAllowedOrigin(origin, host)
 
         try {
+            if (isAgent && session.method != Method.OPTIONS && session.method != Method.POST) {
+                return agentResponse(session, emptyMap(), origin.takeIf { originAllowed })
+            }
             when (session.method) {
                 Method.OPTIONS -> {
                     if (!origin.isNullOrBlank() && !originAllowed) {
@@ -50,7 +57,10 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                     }
                     val response = newFixedLengthResponse("")
                     response.addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-                    response.addHeader("Access-Control-Allow-Headers", "content-type")
+                    response.addHeader(
+                        "Access-Control-Allow-Headers",
+                        if (isAgent) "Authorization, X-ReadR-Token, Content-Type" else "content-type"
+                    )
                     if (originAllowed && origin != null) {
                         response.addHeader("Access-Control-Allow-Origin", origin)
                         response.addHeader("Vary", "Origin")
@@ -66,7 +76,17 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                             closeConnection = true
                         )
                     }
-                    val maxBodyBytes = if (uri == "/addLocalBook") MAX_UPLOAD_BODY_BYTES else MAX_JSON_BODY_BYTES
+                    // Reject before NanoHTTPD writes a multipart upload to disk.
+                    if (isAgent) {
+                        val auth = AgentAuth.authorize(session.remoteIpAddress, session.headers)
+                        if (auth is AgentAuth.AuthResult.Denied) {
+                            return jsonErrorResponse(auth.httpStatus, auth.message, closeConnection = true)
+                        }
+                    }
+                    val maxBodyBytes = when (uri) {
+                        "/addLocalBook", AgentRouter.UPLOAD -> MAX_UPLOAD_BODY_BYTES
+                        else -> MAX_JSON_BODY_BYTES
+                    }
                     val contentLength = session.headers["content-length"]?.trim()?.toLongOrNull()
                     if (contentLength != null && contentLength > maxBodyBytes) {
                         val limitMb = maxBodyBytes / (1024 * 1024)
@@ -79,6 +99,9 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
 
                     val files = HashMap<String, String>()
                     session.parseBody(files)
+                    if (isAgent) {
+                        return agentResponse(session, files, origin.takeIf { originAllowed })
+                    }
                     val postData = files["postData"]
 
                     returnData = runBlocking {
@@ -210,6 +233,10 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
             }
             return response
         } catch (e: Exception) {
+            if (isAgent) {
+                LogUtils.d(TAG) { "Agent API ${session.method}: ${e.javaClass.simpleName}" }
+                return jsonErrorResponse(Response.Status.INTERNAL_ERROR, "Agent API 请求失败", true)
+            }
             LogUtils.d(TAG) {
                 "${session.method.name} - $uri - ${session.queryParameterString} - Error End($startAt)\n$e\n${e.stackTraceStr}"
             }
@@ -217,6 +244,25 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
             return jsonErrorResponse(Response.Status.INTERNAL_ERROR, msg, closeConnection = true)
         }
 
+    }
+
+    private fun agentResponse(
+        session: IHTTPSession,
+        files: Map<String, String>,
+        origin: String?
+    ): Response {
+        val (status, result) = checkNotNull(
+            AgentRouter.handle(session.method, session.uri, session, files["postData"], files)
+        )
+        return newFixedLengthResponse(
+            status, "application/json; charset=utf-8", GSON.toJson(result)
+        ).apply {
+            addHeader("Cache-Control", "no-store")
+            if (origin != null) {
+                addHeader("Access-Control-Allow-Origin", origin)
+                addHeader("Vary", "Origin")
+            }
+        }
     }
 
     private fun jsonErrorResponse(

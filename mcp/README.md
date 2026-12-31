@@ -1,0 +1,107 @@
+# ReadR MCP Server
+
+Node.js 22+ · stdio · 33 tools (16 read-only / 11 write or execute / 6 delete)
+
+## 设置 / Setup
+
+1. 手机 ReadR：启动 **Web 服务**，进入 **我的 → 其他设置 → Agent / MCP 接口**，开启接口，点 **Agent API Token → 复制 Token**。  
+   In ReadR, start **Web Service**, enable **Me → Other settings → Agent / MCP API**, then select **Agent API Token → Copy token**.
+2. 电脑：在仓库根目录执行 / On the computer, run from the repository root:
+
+   ```sh
+   cd mcp
+   npm install && npm run build
+   npm test
+   ```
+
+3. 选择下方一种连接方式，替换 Token、脚本绝对路径、手机 IP 和端口。重启 MCP 客户端，调用 `readr_status`。  
+   Choose one mode below, replace the token, absolute script path, phone IP and port as needed, restart the client and call `readr_status`. Keep the token out of source control.
+
+## Antigravity / Claude Code / Cursor
+
+将对应 JSON 的 `readr` 条目合并到 `mcpServers`。  
+Merge the chosen `readr` entry into `mcpServers` in Antigravity **Manage MCP Servers → View raw config** (`mcp_config.json`), Claude Code (`.mcp.json`) or Cursor (`~/.cursor/mcp.json`).
+
+### Wi-Fi / 局域网
+
+手机与电脑连接同一可信网络，关闭「仅限本机 USB / ADB 访问」。  
+Use the same trusted LAN, turn off **Local device and USB / ADB only** and use the phone's Web Service address.
+
+```json
+{
+  "mcpServers": {
+    "readr": {
+      "command": "node",
+      "args": ["C:/Users/Admin/Desktop/小说/legado-r/mcp/dist/src/index.js"],
+      "env": {
+        "READR_URL": "http://192.168.1.42:1122",
+        "READR_TOKEN": "YOUR_TOKEN"
+      }
+    }
+  }
+}
+```
+
+### USB / ADB
+
+开启 USB 调试，授权电脑，将 Android Platform Tools 加入 PATH。可保持「仅限本机 USB / ADB 访问」开启。  
+Enable USB debugging, authorize the computer and put `adb` on PATH. Loopback-only access can stay enabled.
+
+```json
+{
+  "mcpServers": {
+    "readr": {
+      "command": "node",
+      "args": ["C:/Users/Admin/Desktop/小说/legado-r/mcp/dist/src/index.js"],
+      "env": {
+        "READR_URL": "http://127.0.0.1:1122",
+        "READR_TOKEN": "YOUR_TOKEN",
+        "READR_ADB_AUTO": "1"
+      }
+    }
+  }
+}
+```
+
+## Codex
+
+Codex 使用 `~/.codex/config.toml`，从下面两段中选一段。  
+Codex uses TOML. Choose one block for `~/.codex/config.toml`.
+
+```toml
+# Wi-Fi
+[mcp_servers.readr]
+command = "node"
+args = ["C:/Users/Admin/Desktop/小说/legado-r/mcp/dist/src/index.js"]
+env = { READR_URL = "http://192.168.1.42:1122", READR_TOKEN = "YOUR_TOKEN" }
+```
+
+```toml
+# USB / ADB
+[mcp_servers.readr]
+command = "node"
+args = ["C:/Users/Admin/Desktop/小说/legado-r/mcp/dist/src/index.js"]
+env = { READR_URL = "http://127.0.0.1:1122", READR_TOKEN = "YOUR_TOKEN", READR_ADB_AUTO = "1" }
+```
+
+也可复制上方任一完整 JSON 到剪贴板，在 PowerShell 中导入 Codex：  
+Alternatively, copy either complete JSON example above to the clipboard and import it into Codex with PowerShell:
+
+```powershell
+$readr = (Get-Clipboard -Raw | ConvertFrom-Json).mcpServers.readr
+$readrEnv = foreach ($entry in $readr.env.PSObject.Properties) {
+  '--env'
+  "$($entry.Name)=$($entry.Value)"
+}
+codex mcp add readr @readrEnv -- node $readr.args[0]
+```
+
+## 使用 / Usage
+
+- `READR_TOKEN` 必填 / required. `READR_URL` defaults to `http://127.0.0.1:1122`. `READR_TIMEOUT_MS` 默认 / default: `30000`; `readr_debug_source` and `readr_test_tts_engine` use `55000`.
+- 多设备时指定 `READR_ADB_SERIAL`（见 `adb devices`）。仅在回环地址自动转发，连接被拒后重试一次。  
+  Set `READR_ADB_SERIAL` from `adb devices` to select a device. A serial or `READR_ADB_AUTO=1` enables same-port forwarding for localhost/127.0.0.1 only, with one retry on refusal.
+- `readr_list_books` → `readr_read_chapters`：传入原样的 `bookUrl`。默认只读本地或缓存内容，包含当前整章，不含后续章节。  
+  Pass the exact `bookUrl`. Defaults: `upToCurrentProgress=true` includes the **whole current chapter** but no later chapters; `cachedOnly=true` uses local or cached text only.
+- `readr_upload_book`：`{"filePath":"C:/Books/示例.epub"}`，路径指电脑上的文件。  
+  Use an absolute path on the computer running the MCP server. Source debugging and TTS testing can contact external services.

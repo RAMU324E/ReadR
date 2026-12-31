@@ -13,7 +13,7 @@ import splitties.init.appCtx
 @Suppress("ConstPropertyName")
 object BackupConfig {
 
-    private val ignoreConfigPath = FileUtils.getPath(appCtx.filesDir, "restoreIgnore.json")
+    private val ignoreConfigPath by lazy { FileUtils.getPath(appCtx.filesDir, "restoreIgnore.json") }
     val ignoreConfig: HashMap<String, Boolean> by lazy {
         val file = FileUtils.createFileIfNotExist(ignoreConfigPath)
         val json = file.readText()
@@ -25,7 +25,13 @@ object BackupConfig {
     private const val coverConfigKey = "coverConfig"
     private const val localBookKey = "localBook"
 
-    //配置忽略key
+    internal val agentPrefKeys = arrayOf(
+        PreferKey.agentApiToken,
+        PreferKey.agentApiEnable,
+        PreferKey.agentLoopbackOnly
+    )
+
+    // 可选项与 ignoreTitle 按位置对应，末尾的本机专用项始终忽略。
     val ignoreKeys = arrayOf(
         readConfigKey,
         PreferKey.themeMode,
@@ -34,11 +40,12 @@ object BackupConfig {
         PreferKey.bookshelfLayout,
         PreferKey.showRss,
         PreferKey.threadCount,
-        localBookKey
+        localBookKey,
+        *agentPrefKeys
     )
 
     //配置忽略标题
-    val ignoreTitle = arrayOf(
+    val ignoreTitle get() = arrayOf(
         appCtx.getString(R.string.read_config),
         appCtx.getString(R.string.theme_mode),
         appCtx.getString(R.string.theme_config),
@@ -51,6 +58,7 @@ object BackupConfig {
 
     //自动忽略keys
     private val ignorePrefKeys = arrayOf(
+        *agentPrefKeys,
         PreferKey.defaultCover,
         PreferKey.defaultCoverDark,
         PreferKey.backupPath,

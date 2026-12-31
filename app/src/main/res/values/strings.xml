@@ -552,6 +552,14 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="web_menu">Web service</string>
     <string name="web_port_title">Web port</string>
     <string name="web_port_summary">Current port %s</string>
+    <string name="agent_api_title">Agent / MCP API</string>
+    <string name="agent_api_summary">Allow AI agents to access ReadR with a token while the local Web service is running.</string>
+    <string name="agent_api_token">Agent API Token</string>
+    <string name="agent_loopback_only">Local device and USB / ADB only</string>
+    <string name="agent_token_details">%1$s\n\nWeb: %2$s\n\nUSB / ADB: Start the Web service, then run:\nadb forward tcp:%3$d tcp:%3$d\nhttp://127.0.0.1:%3$d</string>
+    <string name="agent_copy_token">Copy token</string>
+    <string name="agent_copy_env">Copy MCP environment variables</string>
+    <string name="agent_reset_token">Reset token</string>
     <string name="qr_share">QR code sharing</string>
     <string name="str_share">Strings sharing</string>
     <string name="wifi_share">Wifi sharing</string>

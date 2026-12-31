@@ -2,11 +2,16 @@ package io.legado.app.help.config
 
 import android.content.SharedPreferences
 import android.os.Build
+import com.jeremyliao.liveeventbus.LiveEventBus
 import io.legado.app.BuildConfig
+import io.legado.app.api.agent.AgentAuth
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
+import io.legado.app.help.AppFreezeMonitor
+import io.legado.app.help.DispatchersMonitor
 import io.legado.app.ui.book.read.page.provider.TypographyStyleHelper
+import io.legado.app.utils.LogUtils
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefInt
@@ -42,6 +47,15 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     var optimizeRender = CanvasRecorderFactory.isSupport
             && appCtx.getPrefBoolean(PreferKey.optimizeRender, false)
     var recordLog = appCtx.getPrefBoolean(PreferKey.recordLog)
+
+    fun applyRecordLog() {
+        recordLog = appCtx.getPrefBoolean(PreferKey.recordLog)
+        LogUtils.upLevel()
+        LogUtils.logDeviceInfo()
+        LiveEventBus.config().enableLogger(recordLog)
+        AppFreezeMonitor.init(appCtx)
+        DispatchersMonitor.init()
+    }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         when (key) {
@@ -382,6 +396,23 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         set(value) {
             appCtx.putPrefInt(PreferKey.webPort, value)
         }
+
+    var agentApiEnable: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.agentApiEnable, false)
+        set(value) = appCtx.putPrefBoolean(PreferKey.agentApiEnable, value)
+
+    var agentApiToken: String
+        get() = appCtx.getPrefString(PreferKey.agentApiToken).orEmpty()
+        set(value) = appCtx.putPrefString(PreferKey.agentApiToken, value)
+
+    var agentLoopbackOnly: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.agentLoopbackOnly, false)
+        set(value) = appCtx.putPrefBoolean(PreferKey.agentLoopbackOnly, value)
+
+    @Synchronized
+    fun ensureAgentApiToken(): String = agentApiToken.ifBlank {
+        AgentAuth.generateToken().also { agentApiToken = it }
+    }
 
     var tocUiUseReplace: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.tocUiUseReplace)

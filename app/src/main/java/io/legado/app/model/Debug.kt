@@ -269,7 +269,7 @@ object Debug {
                 log(debugSource, showTime = false)
                 val toc = chapters.filter { !(it.isVolume && it.url.startsWith(it.title)) }
                 if (toc.isEmpty()) {
-                    log(debugSource, "≡没有正文章节")
+                    log(bookSource.bookSourceUrl, "≡目录无正文章节", state = -1)
                     return@onSuccess
                 }
                 val nextChapterUrl = toc.getOrNull(1)?.url ?: toc.first().url

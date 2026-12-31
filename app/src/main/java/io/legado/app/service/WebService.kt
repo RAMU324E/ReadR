@@ -3,10 +3,15 @@ package io.legado.app.service
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.base.BaseService
 import io.legado.app.constant.AppConst
@@ -14,7 +19,6 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.IntentAction
 import io.legado.app.constant.NotificationId
 import io.legado.app.constant.PreferKey
-import io.legado.app.receiver.NetworkChangedListener
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefInt
@@ -28,7 +32,9 @@ import io.legado.app.utils.stopService
 import io.legado.app.utils.toastOnUi
 import io.legado.app.web.HttpServer
 import io.legado.app.web.WebSocketServer
+import kotlinx.coroutines.launch
 import splitties.init.appCtx
+import splitties.systemservices.connectivityManager
 import splitties.systemservices.powerManager
 import splitties.systemservices.wifiManager
 import java.io.IOException
@@ -76,9 +82,19 @@ class WebService : BaseService() {
     }
     private var httpServer: HttpServer? = null
     private var webSocketServer: WebSocketServer? = null
-    private var notificationList = mutableListOf(appCtx.getString(R.string.service_starting))
-    private val networkChangedListener by lazy {
-        NetworkChangedListener(this)
+    private var notificationList = listOf(appCtx.getString(R.string.service_starting))
+    // The shared listener only reports availability, not loss of the last LAN address.
+    private val networkChangedListener = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = onNetworkChanged()
+        override fun onLost(network: Network) = onNetworkChanged()
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+            onNetworkChanged()
+
+        private fun onNetworkChanged() {
+            lifecycleScope.launch {
+                if (httpServer?.isAlive == true) updateAddresses(getPort())
+            }
+        }
     }
 
     @SuppressLint("WakelockTimeout")
@@ -88,26 +104,19 @@ class WebService : BaseService() {
         refreshLocks()
         isRun = true
         upTile(true)
-        networkChangedListener.register()
-        networkChangedListener.onNetworkChanged = {
-            val addressList = NetworkUtils.getLocalIPAddress()
-            notificationList.clear()
-            if (addressList.any()) {
-                notificationList.addAll(addressList.map { address ->
-                    getString(
-                        R.string.http_ip,
-                        address.hostAddress,
-                        getPort()
-                    )
-                })
-                hostAddress = notificationList.first()
-            } else {
-                hostAddress = getString(R.string.network_connection_unavailable)
-                notificationList.add(hostAddress)
-            }
-            startForegroundNotification()
-            postEvent(EventBus.WEB_SERVICE, hostAddress)
-        }
+        connectivityManager.registerNetworkCallback(NetworkRequest.Builder().build(), networkChangedListener)
+    }
+
+    private fun updateAddresses(port: Int) {
+        val addresses = NetworkUtils.getLocalIPAddress()
+            .mapNotNull { it.hostAddress }
+            .ifEmpty { listOf("127.0.0.1") }
+            .map { getString(R.string.http_ip, it, port) }
+        if (notificationList == addresses) return
+        notificationList = addresses
+        hostAddress = notificationList.first()
+        startForegroundNotification()
+        postEvent(EventBus.WEB_SERVICE, hostAddress)
     }
 
     @SuppressLint("WakelockTimeout")
@@ -143,7 +152,7 @@ class WebService : BaseService() {
                 if (wifiLock?.isHeld == true) wifiLock?.release()
             }
         }
-        networkChangedListener.unRegister()
+        connectivityManager.unregisterNetworkCallback(networkChangedListener)
         isRun = false
         if (httpServer?.isAlive == true) {
             httpServer?.stop()
@@ -162,33 +171,17 @@ class WebService : BaseService() {
         if (webSocketServer?.isAlive == true) {
             webSocketServer?.stop()
         }
-        val addressList = NetworkUtils.getLocalIPAddress()
-        if (addressList.any()) {
-            val port = getPort()
-            httpServer = HttpServer(port)
-            webSocketServer = WebSocketServer(port + 1)
-            try {
-                httpServer?.start()
-                webSocketServer?.start(1000 * 30) // 通信超时设置
-                notificationList.clear()
-                notificationList.addAll(addressList.map { address ->
-                    getString(
-                        R.string.http_ip,
-                        address.hostAddress,
-                        getPort()
-                    )
-                })
-                hostAddress = notificationList.first()
-                isRun = true
-                postEvent(EventBus.WEB_SERVICE, hostAddress)
-                startForegroundNotification()
-            } catch (e: IOException) {
-                toastOnUi(e.localizedMessage ?: "")
-                e.printOnDebug()
-                stopSelf()
-            }
-        } else {
-            toastOnUi("web service cant start, no ip address")
+        val port = getPort()
+        httpServer = HttpServer(port)
+        webSocketServer = WebSocketServer(port + 1)
+        try {
+            httpServer?.start()
+            webSocketServer?.start(1000 * 30) // 通信超时设置
+            isRun = true
+            updateAddresses(port)
+        } catch (e: IOException) {
+            toastOnUi(e.localizedMessage ?: "")
+            e.printOnDebug()
             stopSelf()
         }
     }

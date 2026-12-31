@@ -551,6 +551,14 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="web_menu">Web 服务</string>
     <string name="web_port_title">Web 端口</string>
     <string name="web_port_summary">当前端口 %s</string>
+    <string name="agent_api_title">Agent / MCP 接口</string>
+    <string name="agent_api_summary">开启 Web 服务后，允许 AI 助手通过 Token 访问 ReadR 本地接口。</string>
+    <string name="agent_api_token">Agent API Token</string>
+    <string name="agent_loopback_only">仅限本机 USB / ADB 访问</string>
+    <string name="agent_token_details">%1$s\n\nWeb：%2$s\n\nUSB / ADB：开启 Web 服务后，在电脑上运行：\nadb forward tcp:%3$d tcp:%3$d\nhttp://127.0.0.1:%3$d</string>
+    <string name="agent_copy_token">复制 Token</string>
+    <string name="agent_copy_env">复制 MCP 环境变量</string>
+    <string name="agent_reset_token">重置 Token</string>
     <string name="qr_share">二维码分享</string>
     <string name="str_share">字符串分享</string>
     <string name="wifi_share">WiFi 分享</string>

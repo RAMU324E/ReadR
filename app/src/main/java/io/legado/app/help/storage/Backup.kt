@@ -193,6 +193,8 @@ object Backup {
         currentCoroutineContext().ensureActive()
         appCtx.getSharedPreferences(backupPath, "config")?.let { sp ->
             val edit = sp.edit()
+            // Restore uses the same path; Android can cache its preferences after file deletion.
+            BackupConfig.agentPrefKeys.forEach { edit.remove(it) }
             appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
                 if (BackupConfig.keyIsNotIgnore(key)) {
                     when (key) {

@@ -10,13 +10,11 @@ import androidx.core.view.postDelayed
 import androidx.fragment.app.activityViewModels
 import androidx.preference.ListPreference
 import androidx.preference.Preference
-import com.jeremyliao.liveeventbus.LiveEventBus
 import io.legado.app.R
+import io.legado.app.api.agent.AgentAuth
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.databinding.DialogEditTextBinding
-import io.legado.app.help.AppFreezeMonitor
-import io.legado.app.help.DispatchersMonitor
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.lib.dialogs.alert
@@ -28,13 +26,12 @@ import io.legado.app.receiver.SharedReceiverActivity
 import io.legado.app.service.WebService
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.widget.number.NumberPickerDialog
-import io.legado.app.utils.LogUtils
-import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.putPrefString
 import io.legado.app.utils.removePref
 import io.legado.app.utils.restart
+import io.legado.app.utils.sendToClip
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
 import splitties.init.appCtx
@@ -64,6 +61,7 @@ class OtherConfigFragment : PreferenceFragment(),
         upPreferenceSummary(PreferKey.preDownloadNum, AppConfig.preDownloadNum.toString())
         upPreferenceSummary(PreferKey.threadCount, AppConfig.threadCount.toString())
         upPreferenceSummary(PreferKey.webPort, AppConfig.webPort.toString())
+        updateAgentTokenSummary()
         AppConfig.defaultBookTreeUri?.let {
             upPreferenceSummary(PreferKey.defaultBookTreeUri, it)
         }
@@ -120,6 +118,7 @@ class OtherConfigFragment : PreferenceFragment(),
                     AppConfig.webPort = it
                 }
 
+            PreferKey.agentApiToken -> showAgentTokenDialog()
             PreferKey.cleanCache -> clearCache()
             PreferKey.uploadRule -> showDialogFragment<DirectLinkUploadConfig>()
             PreferKey.checkSource -> showDialogFragment<CheckSourceConfig>()
@@ -184,14 +183,8 @@ class OtherConfigFragment : PreferenceFragment(),
                 upPreferenceSummary(key, AppConfig.defaultBookTreeUri)
             }
 
-            PreferKey.recordLog -> {
-                AppConfig.recordLog = appCtx.getPrefBoolean(PreferKey.recordLog)
-                LogUtils.upLevel()
-                LogUtils.logDeviceInfo()
-                LiveEventBus.config().enableLogger(AppConfig.recordLog)
-                AppFreezeMonitor.init(appCtx)
-                DispatchersMonitor.init()
-            }
+            PreferKey.agentApiEnable, PreferKey.agentApiToken -> updateAgentTokenSummary()
+            PreferKey.recordLog -> AppConfig.applyRecordLog()
 
             PreferKey.processText -> sharedPreferences?.let {
                 setProcessTextEnable(it.getBoolean(key, true))
@@ -267,6 +260,34 @@ class OtherConfigFragment : PreferenceFragment(),
                 }
             }
             cancelButton()
+        }
+    }
+
+    private fun updateAgentTokenSummary() {
+        val token = if (AppConfig.agentApiEnable) {
+            AppConfig.ensureAgentApiToken()
+        } else {
+            AppConfig.agentApiToken
+        }
+        upPreferenceSummary(PreferKey.agentApiToken, AgentAuth.maskSecret(token))
+    }
+
+    private fun showAgentTokenDialog() {
+        val token = AppConfig.ensureAgentApiToken()
+        val port = AppConfig.webPort.takeIf { it in 1024..65530 } ?: 1122
+        val url = WebService.hostAddress.takeIf {
+            WebService.isRun && !AppConfig.agentLoopbackOnly && it.isNotBlank()
+        } ?: "http://127.0.0.1:$port"
+        val details = getString(R.string.agent_token_details, token, url, port)
+        alert(getString(R.string.agent_api_token), details) {
+            positiveButton(R.string.agent_copy_token) { requireContext().sendToClip(token) }
+            negativeButton(R.string.agent_copy_env) {
+                requireContext().sendToClip("READR_URL=$url\nREADR_TOKEN=$token")
+            }
+            neutralButton(R.string.agent_reset_token) {
+                AppConfig.agentApiToken = AgentAuth.generateToken()
+                showAgentTokenDialog()
+            }
         }
     }
 
