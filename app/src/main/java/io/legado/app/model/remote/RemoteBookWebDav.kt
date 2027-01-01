@@ -6,6 +6,8 @@ import io.legado.app.constant.AppPattern.bookFileRegex
 import io.legado.app.constant.BookType
 import io.legado.app.data.entities.Book
 import io.legado.app.exception.NoStackTraceException
+import io.legado.app.help.book.getVerifiedLocalUri
+import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.update
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.webdav.Authorization
@@ -15,7 +17,9 @@ import io.legado.app.model.analyzeRule.CustomUrl
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.isContentScheme
+import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 class RemoteBookWebDav(
     val rootBookUrl: String,
@@ -66,15 +70,17 @@ class RemoteBookWebDav(
         }
     }
 
-    override suspend fun upload(book: Book) {
+    override suspend fun upload(book: Book) = withContext(IO) {
         if (!NetworkUtils.isAvailable()) throw NoStackTraceException("网络不可用")
-        val localBookUri = Uri.parse(book.bookUrl)
+        if (!book.isLocal) throw NoStackTraceException("不是本地书籍")
+        val localBookUri = book.getVerifiedLocalUri()
+            ?: throw NoStackTraceException("无法读取原书籍文件")
         val putUrl = "$rootBookUrl${book.originName}"
         val webDav = WebDav(putUrl, authorization)
-        if (localBookUri.isContentScheme()) {
-            webDav.upload(localBookUri)
-        } else {
+        if (!localBookUri.isContentScheme()) {
             webDav.upload(localBookUri.path!!)
+        } else {
+            webDav.upload(localBookUri)
         }
         book.origin = BookType.webDavTag + CustomUrl(putUrl)
             .putAttribute("serverID", serverID)

@@ -1,15 +1,11 @@
 package io.legado.app.api.agent
 
 import io.legado.app.data.entities.HttpTTS
-import io.legado.app.help.http.okHttpClient
 import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.service.TtsEmotionTagger.LlmParams
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.time.TimeSource
@@ -50,7 +46,7 @@ internal class EmotionTestInput private constructor(
 
     suspend fun runTest(
         engine: HttpTTS?, url: String, apiKey: String, model: String, params: LlmParams,
-        agentToken: String, client: () -> OkHttpClient = { okHttpClient }
+        agentToken: String, client: () -> OkHttpClient = { TtsEmotionTagger.llmClient }
     ): Map<String, Any> {
         val activeMode = mode ?: TtsEmotionTagger.normalizeMode(engine?.emotionTagMode)
             .takeUnless { it == TtsEmotionTagger.MODE_OFF } ?: TtsEmotionTagger.MODE_ELEVENLABS
@@ -64,8 +60,8 @@ internal class EmotionTestInput private constructor(
             "reasoningEffort" to params.reasoningEffort, "latencyMs" to start.elapsedNow().inWholeMilliseconds,
             "taggedCount" to tagged, "totalCount" to paragraphs.size, "items" to items, "error" to error
         )
-        if (url.isBlank() || apiKey.isBlank() || model.isBlank()) {
-            return result("尚未配置 AI 情感打标 LLM（请先设置 ttsEmotionLlmUrl、ttsEmotionLlmApiKey、ttsEmotionLlmModel）")
+        if (!TtsEmotionTagger.isConfigured(url, model)) {
+            return result("请先设置有效的 ttsEmotionLlmUrl 和 ttsEmotionLlmModel")
         }
         return try {
             val chunks = paragraphs.map { TtsEmotionTagger.sanitizeChunk(it, activeMode) }
@@ -79,8 +75,7 @@ internal class EmotionTestInput private constructor(
             val raw = withTimeoutOrNull(timeout) {
                 suspend fun send(active: LlmParams): String {
                     val payload = TtsEmotionTagger.buildRequestPayload(model, messages, active)
-                    val request = Request.Builder().url(endpoint).header("Authorization", "Bearer $apiKey")
-                        .post(payload.toRequestBody("application/json".toMediaType())).build()
+                    val request = TtsEmotionTagger.completionRequest(endpoint, apiKey, payload)
                     val call = http.newCall(request)
                     call.timeout().timeout((timeout - start.elapsedNow().inWholeMilliseconds).coerceAtLeast(1),
                         TimeUnit.MILLISECONDS)

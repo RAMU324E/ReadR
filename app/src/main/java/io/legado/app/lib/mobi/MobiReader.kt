@@ -15,6 +15,46 @@ import java.nio.charset.Charset
 
 class MobiReader {
 
+    // Constructing a KF6Book/KF8Book decompresses the text and indexes every section.
+    fun readCover(pfd: ParcelFileDescriptor): ByteArray? {
+        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+            val channel = input.channel
+            val size = channel.size()
+            fun readAt(start: Long, length: Long): ByteBuffer {
+                require(length in 1..MAX_COVER_RECORD_BYTES && start in 0..(size - length))
+                val buffer = ByteBuffer.allocate(length.toInt())
+                while (buffer.hasRemaining()) {
+                    check(channel.read(buffer, start + buffer.position()) > 0)
+                }
+                return buffer
+            }
+
+            // PDBFile allocates from unchecked offsets. Bound every record used for repair.
+            val count = readAt(76, 2).readUInt16(0)
+            val directory = readAt(78, count * 8L)
+            fun offsetAt(index: Int) = if (index == count) size else
+                Integer.toUnsignedLong(directory.getInt(index * 8))
+            fun record(index: Int): ByteBuffer {
+                require(index in 0 until count)
+                val start = offsetAt(index)
+                require(start >= 78 + count * 8L)
+                return readAt(start, offsetAt(index + 1) - start)
+            }
+
+            val first = readMobiEntryHeaders(record(0))
+            val boundary = first.exth["boundary"] as? Int
+            val headers = if (first.mobi.version < 8 && boundary != null && boundary != -1) {
+                runCatching { readMobiEntryHeaders(record(boundary)) }.getOrDefault(first)
+            } else first
+            val offset = (headers.exth["coverOffset"] as? Int)?.takeUnless { it == -1 }
+                ?: (headers.exth["thumbnailOffset"] as? Int)?.takeUnless { it == -1 }
+                ?: return null
+            val start = first.mobi.resourceStart
+            if (start !in 0 until count || offset !in 0 until (count - start)) return null
+            return record(start + offset).array()
+        }
+    }
+
     fun readMobi(pfd: ParcelFileDescriptor): MobiBook {
         val pdbFile = PDBFile(pfd)
         val record0 = pdbFile.getRecordData(0)
@@ -75,6 +115,7 @@ class MobiReader {
         for (i in 0..<count) {
             val type = buffer.readUInt32(offset)
             val length = buffer.readUInt32(offset + 4)
+            require(length in 8..buffer.limit() - offset)
             if (type in exthRecordTypeMap) {
                 val exthRecordType = exthRecordTypeMap[type]!!
                 val name = exthRecordType.name
@@ -135,6 +176,7 @@ class MobiReader {
             1252 -> Charset.forName("windows-1252")
             else -> error("unknown charset $encoding")
         }
+        require(titleOffset >= 0 && titleLength in 0..content.limit() - titleOffset)
         val title = content.readString(titleOffset, titleLength, charset)
 
         val lang = mobiLangMap[localeLanguage]
@@ -158,6 +200,8 @@ class MobiReader {
     }
 
     companion object {
+        private const val MAX_COVER_RECORD_BYTES = 16L * 1024 * 1024
+
         val exthRecordTypeMap = mapOf(
             100 to ExthRecordType("creator", "string", true),
             101 to ExthRecordType("publisher"),

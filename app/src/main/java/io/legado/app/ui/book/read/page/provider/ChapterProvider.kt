@@ -170,15 +170,17 @@ object ChapterProvider {
 
     private var upViewSizeRunnable: Runnable? = null
 
-    private class QuoteColors(
-        val solidBackground: String?,
-        val background: Int,
-        val text: Int,
-        val accent: Int,
-        val preset: String,
-        val light: Int,
-        val dark: Int,
-    ) {
+    internal class QuoteColors {
+        val isEInkMode = AppConfig.isEInkMode
+        val enabled = !isEInkMode && AppConfig.quoteHighlightEnable
+        val bold = AppConfig.quoteBoldEnable
+        val text = ReadBookConfig.textColor
+        val accent = ThemeStore.accentColor
+        private val background = effectiveQuoteBackgroundColor()
+        private val preset = AppConfig.quoteColorPreset
+        private val light = AppConfig.quoteCustomColorLight
+        private val dark = AppConfig.quoteCustomColorDark
+
         private fun resolve(kind: Byte) = TypographyStyleHelper.resolveQuoteColor(
             background, text, accent, preset, light, dark,
             innerQuote = kind == TypographyStyleHelper.QUOTE_INNER
@@ -196,43 +198,26 @@ object ChapterProvider {
     }
 
     @Volatile
-    private var quoteColors: QuoteColors? = null
+    internal lateinit var quoteColors: QuoteColors
+        private set
 
-    fun effectiveQuoteBackgroundColor(): Int = currentQuoteColors().background
+    fun upColors() {
+        quoteColors = QuoteColors()
+    }
 
-    private fun currentQuoteColors(): QuoteColors {
+    fun effectiveQuoteBackgroundColor(): Int {
         val config = ReadBookConfig.durConfig
-        val cached = quoteColors
-        val text = config.curTextColor()
         // Solid themes can change before upBg refreshes the drawable and its mean color.
-        val solid = if (config.curBgType() == 0) config.curBgStr() else null
-        val solidColor = when {
-            solid == null -> null
-            cached != null && cached.solidBackground == solid -> cached.background
-            else -> runCatching { solid.toColorInt() }.getOrNull()
+        if (config.curBgType() == 0) {
+            runCatching { config.curBgStr().toColorInt() }.getOrNull()?.let { return it }
         }
         // Image means sample the footer, which can have the opposite polarity to the text area.
-        val background = solidColor ?: if (cached != null && cached.solidBackground == null &&
-            cached.text == text
-        ) cached.background else TypographyStyleHelper.imageReferenceBackground(text)
-        val accent = ThemeStore.accentColor
-        val preset = AppConfig.quoteColorPreset
-        val light = AppConfig.quoteCustomColorLight
-        val dark = AppConfig.quoteCustomColorDark
-        return if (cached != null && cached.background == background &&
-            cached.text == text && cached.accent == accent && cached.preset == preset &&
-            cached.light == light && cached.dark == dark
-        ) {
-            cached
-        } else {
-            val source = if (solidColor != null) solid else null
-            QuoteColors(source, background, text, accent, preset, light, dark).also { quoteColors = it }
-        }
+        return TypographyStyleHelper.imageReferenceBackground(config.curTextColor())
     }
 
     @JvmOverloads
     fun resolveQuoteColor(quoteKind: Byte, softRuby: Boolean = false): Int {
-        val colors = currentQuoteColors()
+        val colors = quoteColors
         return if (quoteKind == TypographyStyleHelper.QUOTE_INNER) {
             if (softRuby) colors.softInner else colors.inner
         } else {
@@ -938,6 +923,7 @@ object ChapterProvider {
      * 更新样式
      */
     fun upStyle() {
+        upColors()
         typeface = getTypeface(ReadBookConfig.textFont)
         getPaints(typeface).let {
             titlePaint = it.first

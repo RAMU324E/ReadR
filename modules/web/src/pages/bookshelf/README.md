@@ -1,8 +1,8 @@
-# 「阅读3.0」 web 端（已打包进阅读3.0，不能设置IP）
+# ReadR Web 书架
 
-本程序为「阅读3.0」的配套 web 端，需要保证手机和电脑在同一局域网内，然后手机端打开 web 服务。
+Web 书架已内置于 ReadR。请将手机和电脑连接到同一局域网，然后在手机上开启 Web 服务。
 
-~~在线地址 http://alanskycn.gitee.io/vip/reader/~~
+项目地址 https://github.com/RAMU324E/ReadR
 
 ## 具体实现
 
@@ -30,4 +30,4 @@ pnpm lint:fix
 #格式化代码
 ```
 
-- 调试的时候可以修改.env.development里面的地址连接手机端调试
+- 调试时，在 `.env.development` 中将 `VITE_API` 设为手机端 ReadR Web 服务的地址。

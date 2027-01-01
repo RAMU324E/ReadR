@@ -24,6 +24,7 @@ import io.legado.app.help.book.removeType
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.help.storage.resolveExternalDocumentFile
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
@@ -58,7 +59,9 @@ import java.io.FileOutputStream
  * 阅读界面数据处理
  */
 class ReadBookViewModel(application: Application) : BaseViewModel(application) {
-    val permissionDenialLiveData = MutableLiveData<Int>()
+    data class LocalFileDenial(val bookUrl: String, val externalDocument: Boolean)
+
+    val permissionDenialLiveData = MutableLiveData<LocalFileDenial?>()
     var isInitFinish = false
     var searchContentQuery = ""
     var searchResultList: List<SearchResult>? = null
@@ -69,27 +72,25 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         AppConfig.detectClickArea()
     }
 
-    fun initReadBookConfig(intent: Intent) {
-        val bookUrl = intent.getStringExtra("bookUrl")
-        val book = when {
-            bookUrl.isNullOrEmpty() -> appDb.bookDao.lastReadBook
-            else -> appDb.bookDao.getBook(bookUrl)
-        } ?: return
-        ReadBook.upReadBookConfig(book)
+    private fun findBook(bookUrl: String?): Book? = when {
+        bookUrl.isNullOrEmpty() -> appDb.bookDao.lastReadBook
+        else -> appDb.bookDao.getBook(bookUrl)
+    }
+
+    fun initReadBookConfig(intent: Intent): Book? {
+        return findBook(intent.getStringExtra("bookUrl"))?.also { ReadBook.upReadBookConfig(it) }
     }
 
     /**
      * 初始化
      */
-    fun initData(intent: Intent, success: (() -> Unit)? = null) {
+    fun initData(intent: Intent, preloadedBook: Book? = null, success: (() -> Unit)? = null) {
         execute {
             ReadBook.inBookshelf = intent.getBooleanExtra("inBookshelf", true)
             ReadBook.chapterChanged = intent.getBooleanExtra("chapterChanged", false)
             val bookUrl = intent.getStringExtra("bookUrl")
-            val book = when {
-                bookUrl.isNullOrEmpty() -> appDb.bookDao.lastReadBook
-                else -> appDb.bookDao.getBook(bookUrl)
-            } ?: ReadBook.book
+            val book = preloadedBook?.takeUnless { BaseReadAloudService.isRun }
+                ?: findBook(bookUrl) ?: ReadBook.book
             when {
                 book != null -> initBook(book)
                 else -> {
@@ -147,14 +148,20 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
+    private fun reportLocalFileDenial(book: Book) {
+        // Resolve the canonical path on the reader worker, not in the UI observer.
+        val url = book.bookUrl
+        permissionDenialLiveData.postValue(LocalFileDenial(url, resolveExternalDocumentFile(url) != null))
+    }
+
     private fun checkLocalBookFileExist(book: Book): Boolean {
         try {
-            LocalBook.getBookInputStream(book)
+            LocalBook.getBookInputStream(book).close()
             return true
         } catch (e: Throwable) {
             ReadBook.upMsg("打开本地书籍出错: ${e.localizedMessage}")
             if (e is SecurityException || e is FileNotFoundException) {
-                permissionDenialLiveData.postValue(0)
+                reportLocalFileDenial(book)
             }
             return false
         }
@@ -199,7 +206,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
             }.onFailure {
                 when (it) {
                     is SecurityException, is FileNotFoundException -> {
-                        permissionDenialLiveData.postValue(1)
+                        reportLocalFileDenial(book)
                     }
 
                     else -> {
@@ -383,6 +390,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
     fun refreshContentAll(book: Book) {
         execute {
             BookHelp.clearCache(book)
+            ImageProvider.clear()
             ReadBook.loadContent(false)
         }
     }
@@ -500,8 +508,8 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         execute {
             ReadBook.book?.let { book ->
                 val vFile = BookHelp.getImage(book, src)
-                ImageProvider.bitmapLruCache.remove(vFile.absolutePath)
                 vFile.delete()
+                ImageProvider.remove(vFile.absolutePath)
             }
         }.onFinally {
             ReadBook.loadContent(false)

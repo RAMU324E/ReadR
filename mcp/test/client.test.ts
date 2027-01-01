@@ -83,7 +83,18 @@ test("ADB forwards only loopback and retries exactly once on connection refusal"
   assert.equal(forwards.length, 3);
 });
 
-test("auto-reads agentApiToken over ADB when READR_TOKEN is omitted and refreshes on 401", async t => {
+test("release uses a manual token with automatic forwarding and explains Debug-only discovery", async t => {
+  const env = await mockReadr(t, (_req, res) => res.end(JSON.stringify({ isSuccess: true, data: true })));
+  const release = { ...env, READR_PACKAGE: "io.readr.app", READR_ADB_AUTO: "1" };
+  const calls: string[][] = [];
+  const adb = async (args: string[]) => { calls.push(args); };
+  assert.equal(await new ReadrClient(release, adb).get("status"), true);
+  await assert.rejects(new ReadrClient({ ...release, READR_TOKEN: "" }, adb).get("status"),
+    /io\.readr\.app.*READR_TOKEN.*run-as.*io\.legado\.app\.debug/);
+  assert.deepEqual(calls.map(args => args[0]), ["forward"]);
+});
+
+test("auto-reads the Debug token over ADB when READR_TOKEN is omitted and refreshes on 401", async t => {
   let active = "adb-token-v1";
   const adbCalls: string[][] = [];
   const adb = async (args: string[]) => {
@@ -106,6 +117,7 @@ test("auto-reads agentApiToken over ADB when READR_TOKEN is omitted and refreshe
   active = "adb-token-v2";
   assert.deepEqual(await client.get("status"), { ok: true });
   assert.equal(adbCalls.filter(c => c.includes("cat")).length, 2);
+  assert.deepEqual(adbCalls[0].slice(2, 5), ["shell", "run-as", "io.legado.app.debug"]);
 });
 
 test("falls back to dynamic tcp:0 adb forward when fixed local port is reserved", async t => {
@@ -253,4 +265,12 @@ test("MCP lists 34 annotated tools and routes validated calls to ReadR", async t
   const invalid = { engine: { id: "1", emotionTagMode: "bogus" } };
   assert.equal((await call("readr_save_tts_engine", invalid)).isError, true);
   assert.equal(requests.length, 8);
+  await call("readr_test_tts_engine", { id: "1" });
+  assert.equal(requests[8].path, "/api/agent/ttsEngine/test");
+  assert.equal(post.mock.calls.at(-1)?.arguments[2], 100_000);
+  for (const temperature of [0.3, "0.3"]) {
+    const data = { updates: { ttsEmotionLlmTemperature: temperature } };
+    await call("readr_update_settings", data);
+    assert.deepEqual(requests.at(-1), { method: "POST", path: "/api/agent/settings/update", data });
+  }
 });

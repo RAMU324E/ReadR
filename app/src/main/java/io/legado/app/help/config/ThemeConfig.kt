@@ -117,6 +117,7 @@ object ThemeConfig {
                 context.putPrefInt(PreferKey.cNBackground, DEFAULT_NIGHT_BACKGROUND)
                 context.putPrefInt(PreferKey.cNBBackground, DEFAULT_NIGHT_BOTTOM_BACKGROUND)
             }
+            LocalConfig.modernThemeVersion.markUpdated()
         }.onFailure {
             it.printOnDebug()
         }

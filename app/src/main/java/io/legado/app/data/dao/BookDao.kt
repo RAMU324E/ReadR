@@ -112,6 +112,14 @@ interface BookDao {
     @get:Query("SELECT * FROM books")
     val all: List<Book>
 
+    @get:Query(
+        """
+        SELECT * FROM books WHERE (type & ${BookType.local}) > 0
+        OR (type = 0 AND (origin = '${BookType.localTag}' OR origin GLOB '${BookType.webDavTag}*'))
+        """
+    )
+    val localBooks: List<Book>
+
     @Query("SELECT * FROM books where type & :type > 0 and type & ${BookType.local} = 0")
     fun getByTypeOnLine(type: Int): List<Book>
 

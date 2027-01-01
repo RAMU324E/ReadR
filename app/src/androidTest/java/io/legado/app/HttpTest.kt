@@ -15,6 +15,9 @@ import splitties.systemservices.downloadManager
 
 class HttpTest {
 
+    private val downloadUrl =
+        "https://raw.githubusercontent.com/RAMU324E/ReadR/main/app/src/main/assets/font/number.ttf"
+
     @Test
     fun test() {
         webViewDownloadTest()
@@ -33,18 +36,18 @@ class HttpTest {
                 print(url)
                 webView.destroy()
             }
-            webView.loadUrl("https://gj.legado.cc/legado/?url=https://miaogongzi.lanzout.com/iITmP0s7y26d&type=down")
+            webView.loadUrl(downloadUrl)
         }
     }
 
     private fun downloadManagerTest() {
         runBlocking {
             val request =
-                DownloadManager.Request(Uri.parse("https://gj.legado.cc/legado/?url=https://miaogongzi.lanzout.com/iITmP0s7y26d&type=down"))
+                DownloadManager.Request(Uri.parse(downloadUrl))
             // 设置通知
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
             // 设置下载文件保存的路径和文件名
-            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "test.txt")
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "number.ttf")
             // 添加一个下载任务
             val downloadId = downloadManager.enqueue(request)
             val query = DownloadManager.Query()

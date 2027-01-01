@@ -74,6 +74,7 @@ import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.lib.theme.getSecondaryTextColor
 import io.legado.app.lib.theme.secondaryTextColor
+import io.legado.app.model.ImageProvider
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.model.analyzeRule.AnalyzeRule
@@ -110,6 +111,8 @@ import io.legado.app.ui.book.source.edit.BookSourceEditActivity
 import io.legado.app.ui.book.toc.TocActivityResult
 import io.legado.app.ui.book.toc.rule.TxtTocRuleDialog
 import io.legado.app.ui.browser.WebViewActivity
+import io.legado.app.ui.config.TypographyLayout
+import io.legado.app.ui.config.UPDATE_TYPOGRAPHY
 import io.legado.app.ui.dict.DictDialog
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.login.SourceLoginActivity
@@ -245,6 +248,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     private val popupAction: PopupAction by lazy {
         PopupAction(this)
     }
+    private var typographyLayout = TypographyLayout()
     override val isInitFinish: Boolean get() = viewModel.isInitFinish
     override val isScroll: Boolean get() = binding.readView.isScroll
     private val isAutoPage get() = binding.readView.isAutoPage
@@ -353,7 +357,8 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
-        viewModel.initReadBookConfig(intent)
+        val book = viewModel.initReadBookConfig(intent)
+        ChapterProvider.upColors()
         val targetBookUrl = intent.getStringExtra("bookUrl")
         if (!targetBookUrl.isNullOrEmpty() && ReadBook.book?.bookUrl != targetBookUrl) {
             ReadBook.clearTextChapter()
@@ -362,7 +367,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
         val readerBg = ReadBookConfig.bgMeanColor.takeIf { it != 0 } ?: backgroundColor
         window.setBackgroundDrawable(ColorDrawable(readerBg))
-        viewModel.initData(intent) {
+        viewModel.initData(intent, preloadedBook = book) {
             updateBackPressedCallback()
             refreshAloudSummaries()
         }
@@ -612,6 +617,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             R.id.menu_update_toc -> ReadBook.book?.let {
                 if (it.isEpub) {
                     BookHelp.clearCache(it)
+                    ImageProvider.clear()
                     EpubFile.clear()
                 }
                 if (it.isMobi) {
@@ -2116,7 +2122,22 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
     }
 
+    private fun redrawReaderColors() = binding.readView.run {
+        ChapterProvider.upColors()
+        // Avoid pageFactory getters: fetching adjacent pages clears their read-aloud spans.
+        if (AppConfig.optimizeRender) {
+            for (offset in -1..1) {
+                val pages = ReadBook.textChapter(offset)?.pages ?: continue
+                for (i in pages.indices) pages[i].invalidateAll()
+            }
+        }
+        prevPage.invalidateContentView()
+        curPage.invalidateContentView()
+        nextPage.invalidateContentView()
+    }
+
     override fun observeLiveBus() = binding.run {
+        observeEvent<String>(EventBus.RECREATE) { redrawReaderColors() }
         observeEvent<String>(EventBus.TIME_CHANGED) { readView.upTime() }
         observeEvent<Int>(EventBus.BATTERY_CHANGED) { readView.upBattery(it) }
         observeEvent<Boolean>(EventBus.MEDIA_BUTTON) {
@@ -2126,11 +2147,14 @@ class ReadBookActivity : BaseReadBookActivity(),
                 ReadBook.readAloud(!BaseReadAloudService.pause)
             }
         }
-        observeEvent<ArrayList<Int>>(EventBus.UP_CONFIG) {
-            it.forEach { value ->
+        observeEvent<ArrayList<Int>>(EventBus.UP_CONFIG) { changes ->
+            changes.forEach { value ->
                 when (value) {
                     0 -> upSystemUiVisibility()
-                    1 -> readView.upBg()
+                    1 -> {
+                        readView.upBg()
+                        if (2 !in changes && 8 !in changes) redrawReaderColors()
+                    }
                     2 -> readView.upStyle()
                     3 -> readView.upBgAlpha()
                     4 -> readView.upPageSlopSquare()
@@ -2140,6 +2164,16 @@ class ReadBookActivity : BaseReadBookActivity(),
                     9 -> readView.invalidateTextPage()
                     10 -> ChapterProvider.upLayout()
                     11 -> readView.submitRenderTask()
+                    UPDATE_TYPOGRAPHY -> {
+                        val layout = TypographyLayout()
+                        if (layout == typographyLayout) {
+                            redrawReaderColors()
+                        } else {
+                            typographyLayout = layout
+                            ChapterProvider.upStyle()
+                            if (isInitFinish) ReadBook.loadContent(resetPageOffset = false, preserveReadAloud = true)
+                        }
+                    }
                 }
             }
         }

@@ -9,7 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    if: ${{ github.repository == 'gedoor/legado' }}
+    if: ${{ github.repository == 'RAMU324E/ReadR' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,6 +48,5 @@ jobs:
           add-paths: |
             *cronet*jar
             *cronet.json
-            *updateLog.md
             *gradle.properties
             *cronet-proguard-rules.pro

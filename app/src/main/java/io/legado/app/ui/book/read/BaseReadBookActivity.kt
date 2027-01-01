@@ -9,10 +9,13 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.AppConst.charsets
@@ -21,15 +24,21 @@ import io.legado.app.databinding.ActivityBookReadBinding
 import io.legado.app.databinding.DialogDownloadChoiceBinding
 import io.legado.app.databinding.DialogEditTextBinding
 import io.legado.app.databinding.DialogSimulatedReadingBinding
+import io.legado.app.help.book.cacheLocalUri
+import io.legado.app.help.book.clearLocalUriCache
+import io.legado.app.help.book.isLocal
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.help.storage.needsAllFilesAccess
+import io.legado.app.help.storage.openAllFilesAccessSettings
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.model.CacheBook
 import io.legado.app.model.ReadBook
+import io.legado.app.model.localBook.LocalBook
 import io.legado.app.ui.book.read.config.BgTextConfigDialog
 import io.legado.app.ui.book.read.config.ClickActionConfigDialog
 import io.legado.app.ui.book.read.config.PaddingConfigDialog
@@ -45,7 +54,12 @@ import io.legado.app.utils.setLightStatusBar
 import io.legado.app.utils.setNavigationBarColorAuto
 import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
 import io.legado.app.utils.showDialogFragment
+import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -67,16 +81,58 @@ abstract class BaseReadBookActivity :
                 onBottomDialogChange()
             }
         }
+
+    private var allFilesDialog: AlertDialog? = null
+    private val allFilesResult = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        // Settings does not return a reliable result code; check the actual grant.
+        if (!needsAllFilesAccess()) {
+            clearLocalUriCache()
+            LocalBook.clearCoverRepairCache()
+            lifecycleScope.launch(Dispatchers.IO) { LocalBook.repairMissingLocalCovers() }
+            viewModel.initData(intent)
+        }
+    }
+
     private val selectBookFolderResult = registerForActivityResult(HandleFileContract()) {
         it.uri?.let { uri ->
             ReadBook.book?.let { book ->
-                FileDoc.fromUri(uri, true).find(book.originName)?.let { doc ->
-                    book.bookUrl = doc.uri.toString()
-                    book.save()
-                    viewModel.loadChapterList(book)
-                } ?: ReadBook.upMsg("找不到文件")
+                val targetBookUrl = book.bookUrl
+                val fileName = book.originName
+                lifecycleScope.launch {
+                    val fileUri = try {
+                        withContext(Dispatchers.IO) { FileDoc.fromUri(uri, true).find(fileName)?.uri }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (ReadBook.book?.bookUrl == targetBookUrl) {
+                            ReadBook.upMsg(if (e is SecurityException) "没有权限访问" else "无法读取文件夹")
+                        }
+                        return@launch
+                    }
+                    val current = ReadBook.book ?: return@launch
+                    if (current.bookUrl != targetBookUrl) return@launch
+                    if (fileUri == null) {
+                        ReadBook.upMsg("找不到文件")
+                        return@launch
+                    }
+                    current.cacheLocalUri(fileUri)
+                    AppConfig.defaultBookTreeUri = uri.toString()
+                    launch(Dispatchers.IO) {
+                        LocalBook.repairMissingLocalCovers(retryBookUrl = targetBookUrl)
+                    }
+                    viewModel.initData(intent)
+                }
             }
         } ?: ReadBook.upMsg("没有权限访问")
+    }
+
+    private fun selectBookFolder() {
+        selectBookFolderResult.launch {
+            mode = HandleFileContract.DIR_SYS
+            title = getString(R.string.select_book_folder)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,10 +151,28 @@ abstract class BaseReadBookActivity :
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         binding.navigationBar.setBackgroundColor(bottomBackground)
-        viewModel.permissionDenialLiveData.observe(this) {
-            selectBookFolderResult.launch {
-                mode = HandleFileContract.DIR_SYS
-                title = "选择书籍所在文件夹"
+        viewModel.permissionDenialLiveData.observe(this) { denial ->
+            if (denial == null) return@observe
+            viewModel.permissionDenialLiveData.value = null
+            val book = ReadBook.book ?: return@observe
+            if (book.bookUrl != denial.bookUrl || !book.isLocal) return@observe
+            if (denial.externalDocument && needsAllFilesAccess()) {
+                allFilesDialog?.dismiss()
+                allFilesDialog = AlertDialog.Builder(this)
+                    .setTitle(R.string.all_files_access)
+                    .setMessage(R.string.external_book_access)
+                    .setPositiveButton(R.string.grant_all_files_access) { _, _ ->
+                        if (!openAllFilesAccessSettings { allFilesResult.launch(it) }) {
+                            toastOnUi(R.string.all_files_settings_unavailable)
+                            selectBookFolder()
+                        }
+                    }
+                    .setNeutralButton(R.string.select_folder) { _, _ -> selectBookFolder() }
+                    .setNegativeButton(R.string.all_files_later, null)
+                    .setOnDismissListener { if (allFilesDialog === it) allFilesDialog = null }
+                    .show()
+            } else {
+                selectBookFolder()
             }
         }
         if (!LocalConfig.readHelpVersionIsLast) {
@@ -108,6 +182,12 @@ abstract class BaseReadBookActivity :
                 showClickRegionalConfig()
             }
         }
+    }
+
+    override fun onDestroy() {
+        allFilesDialog?.dismiss()
+        allFilesDialog = null
+        super.onDestroy()
     }
 
     private fun onBottomDialogChange() {

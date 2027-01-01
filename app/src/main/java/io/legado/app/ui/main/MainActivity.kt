@@ -21,12 +21,10 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import io.legado.app.BuildConfig
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
-import io.legado.app.constant.AppConst.appInfo
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.databinding.ActivityMainBinding
-import io.legado.app.databinding.DialogEditTextBinding
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.config.AppConfig
@@ -39,6 +37,7 @@ import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.elevation
 import io.legado.app.lib.theme.primaryColor
+import io.legado.app.model.localBook.LocalBook
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.setNavigationBarColorAuto
 import io.legado.app.service.BaseReadAloudService
@@ -50,7 +49,6 @@ import io.legado.app.ui.main.bookshelf.style2.BookshelfFragment2
 import io.legado.app.ui.main.explore.ExploreFragment
 import io.legado.app.ui.main.my.MyFragment
 import io.legado.app.ui.main.rss.RssFragment
-import io.legado.app.ui.widget.dialog.TextDialog
 import io.legado.app.ui.widget.text.BadgeView
 import io.legado.app.utils.isCreated
 import io.legado.app.utils.getPrefBoolean
@@ -63,11 +61,10 @@ import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import splitties.views.bottomPadding
-import kotlin.coroutines.resume
 
 /**
  * 主界面
@@ -85,7 +82,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         ActivityResultContracts.StartActivityForResult()
     ) {
         migration.receive(this, it)
-        if (it.resultCode != RESULT_OK) finishStartup(null)
+        if (it.resultCode != RESULT_OK) finishStartup()
     }
     private val idBookshelf = 0
     private val idBookshelf1 = 11
@@ -135,13 +132,14 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
-        migration.bind(this, this) { finishStartup(savedInstanceState) }
+        LocalConfig.privacyPolicyOk = true
+        isAutoRefreshedBook = savedInstanceState?.getBoolean("isAutoRefreshedBook") == true
+        if (LocalConfig.password == null) LocalConfig.password = ""
+        migration.bind(this, this) { finishStartup() }
         lifecycleScope.launch(IO) { AppMigration.cleanStaleFiles(applicationContext) }
         if (migration.active) return
         lifecycleScope.launch {
-            //隐私协议
-            if (!privacyPolicy()) return@launch
-            if (!promptMigration()) finishStartup(savedInstanceState)
+            if (!promptMigration()) finishStartup()
         }
     }
 
@@ -166,7 +164,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             }
             .setNegativeButton(R.string.migration_later) { _, _ ->
                 putPrefBoolean(dismissed, true)
-                finishStartup(null)
+                finishStartup()
             }
             .setCancelable(false)
             .show()
@@ -174,27 +172,26 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     private var startupStarted = false
+    private var isAutoRefreshedBook = false
 
-    private fun finishStartup(savedInstanceState: Bundle?) {
+    private fun finishStartup() {
         if (startupStarted) return
         startupStarted = true
         lifecycleScope.launch {
-            //版本更新
-            upVersion()
-            //设置本地密码
-            setLocalPassword()
             notifyAppCrash()
             //备份同步
             backupSync()
             //自动更新书籍
-            val isAutoRefreshedBook = savedInstanceState?.getBoolean("isAutoRefreshedBook") ?: false
             if (AppConfig.autoRefreshBook && !isAutoRefreshedBook) {
-                binding.viewPagerMain.postDelayed(1000) {
+                launch {
+                    delay(1000)
                     viewModel.upAllBookToc()
+                    isAutoRefreshedBook = true
                 }
             }
             binding.viewPagerMain.postDelayed(3000) {
                 viewModel.postLoad()
+                lifecycleScope.launch(IO) { LocalBook.repairMissingLocalCovers() }
             }
         }
     }
@@ -271,88 +268,12 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         }
     }
 
-    /**
-     * 用户隐私与协议
-     */
-    private suspend fun privacyPolicy(): Boolean = suspendCancellableCoroutine sc@{ block ->
-        if (LocalConfig.privacyPolicyOk) {
-            block.resume(true)
-            return@sc
-        }
-        val privacyPolicy = String(assets.open("privacyPolicy.md").readBytes())
-        alert(getString(R.string.privacy_policy), privacyPolicy) {
-            positiveButton(R.string.agree) {
-                LocalConfig.privacyPolicyOk = true
-                block.resume(true)
-            }
-            negativeButton(R.string.refuse) {
-                finish()
-                block.resume(false)
-            }
-        }
-    }
-
-    /**
-     * 版本更新日志
-     */
-    private suspend fun upVersion() = suspendCancellableCoroutine sc@{ block ->
-        if (LocalConfig.versionCode == appInfo.versionCode) {
-            block.resume(null)
-            return@sc
-        }
-        LocalConfig.versionCode = appInfo.versionCode
-        if (LocalConfig.isFirstOpenApp) {
-            val help = String(assets.open("web/help/md/appHelp.md").readBytes())
-            val dialog = TextDialog(getString(R.string.help), help, TextDialog.Mode.MD)
-            dialog.setOnDismissListener {
-                block.resume(null)
-            }
-            showDialogFragment(dialog)
-        } else if (!BuildConfig.DEBUG) {
-            val log = String(assets.open("updateLog.md").readBytes())
-            val dialog = TextDialog(getString(R.string.update_log), log, TextDialog.Mode.MD)
-            dialog.setOnDismissListener {
-                block.resume(null)
-            }
-            showDialogFragment(dialog)
-        } else {
-            block.resume(null)
-        }
-    }
-
-    /**
-     * 设置本地密码
-     */
-    private suspend fun setLocalPassword() = suspendCancellableCoroutine sc@{ block ->
-        if (LocalConfig.password != null) {
-            block.resume(null)
-            return@sc
-        }
-        alert(R.string.set_local_password, R.string.set_local_password_summary) {
-            val editTextBinding = DialogEditTextBinding.inflate(layoutInflater).apply {
-                editView.hint = "password"
-            }
-            customView {
-                editTextBinding.root
-            }
-            onDismiss {
-                block.resume(null)
-            }
-            okButton {
-                LocalConfig.password = editTextBinding.editView.text.toString()
-            }
-            cancelButton {
-                LocalConfig.password = ""
-            }
-        }
-    }
-
     private fun notifyAppCrash() {
         if (!LocalConfig.appCrash || BuildConfig.DEBUG) {
             return
         }
         LocalConfig.appCrash = false
-        alert(getString(R.string.draw), "检测到阅读发生了崩溃，是否打开崩溃日志以便报告问题？") {
+        alert(getString(R.string.draw), "检测到 ReadR 发生了崩溃，是否打开崩溃日志以便报告问题？") {
             yesButton {
                 showDialogFragment<CrashLogsDialog>()
             }
@@ -384,9 +305,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (AppConfig.autoRefreshBook) {
-            outState.putBoolean("isAutoRefreshedBook", true)
-        }
+        outState.putBoolean("isAutoRefreshedBook", isAutoRefreshedBook)
     }
 
     override fun onDestroy() {

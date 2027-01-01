@@ -13,6 +13,7 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.*
 import io.legado.app.constant.AppConst.androidId
+import io.legado.app.help.AppWebDav
 import io.legado.app.help.DirectLinkUpload
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.upType
@@ -20,6 +21,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
+import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.BookCover
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.utils.GSON
@@ -36,6 +38,7 @@ import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.DataInputStream
@@ -47,6 +50,7 @@ import java.io.StringReader
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.logging.Logger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -59,18 +63,27 @@ import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
 import kotlin.io.encoding.Base64
 
+internal fun sameHttpOrigin(first: String, second: String): Boolean {
+    val a = first.toHttpUrlOrNull() ?: return false
+    val b = second.toHttpUrlOrNull() ?: return false
+    return a.scheme == b.scheme && a.host == b.host && a.port == b.port
+}
+
 object AppMigration {
     const val ACTION_EXPORT_MIGRATION = "io.legado.app.ACTION_EXPORT_MIGRATION"
     const val EXTRA_TRANSFER_KEY = "io.legado.app.EXTRA_TRANSFER_KEY"
     const val EXTRA_SOURCE_PACKAGE = "io.legado.app.EXTRA_SOURCE_PACKAGE"
     const val DEBUG_PACKAGE = "io.legado.app.debug"
-    private val ALLOWED_PEER_PACKAGES = listOf(DEBUG_PACKAGE, "io.legado.app.release", "io.legado.app")
+    const val RELEASE_PACKAGE = "io.readr.app"
+    private val ALLOWED_PEER_PACKAGES = listOf(DEBUG_PACKAGE, RELEASE_PACKAGE)
+    private val log = Logger.getLogger("AppMigration")
     private val mutex = Mutex()
     private val random = SecureRandom()
     private const val NONCE_SIZE = 12
     private const val META_LIMIT = 16 * 1024 * 1024
     private const val MAX_ENTRIES = 20_000
-    private const val MAX_BYTES = 2L * 1024 * 1024 * 1024
+    private const val MAX_ARCHIVE_BYTES = 4L * 1024 * 1024 * 1024
+    private const val MAX_EXPANDED_BYTES = 8L * 1024 * 1024 * 1024
     private const val JSON_LIMIT = 64L * 1024 * 1024
     private const val CONFIG_LIMIT = 8L * 1024 * 1024
 
@@ -87,6 +100,7 @@ object AppMigration {
         val sourcesCount: Int,
         val ttsCount: Int,
         val localBooksMigrated: Int,
+        val safLocalBooksCount: Int,
         val emotionApiKeyMigrated: Boolean,
         val skipped: Int
     )
@@ -113,7 +127,8 @@ object AppMigration {
         val ttsEmotionLlmApiKey: String?,
         val localBooks: List<LocalBookTransfer>,
         val skipped: Int,
-        val backupDigest: String
+        val backupDigest: String,
+        val ttsEmotionLlmUrl: String? = null
     )
 
     fun isAllowedCallerPackage(callerPackage: String?, ownPackage: String): Boolean =
@@ -156,6 +171,21 @@ object AppMigration {
         require(name.isNotBlank() && name != "." && name != "..")
         require(name.none { it == '/' || it == '\\' || it == ':' || it.isISOControl() })
         return name
+    }
+
+    // Only display names may be rewritten. Archive paths still require strict validation.
+    internal fun sanitizeFileName(name: String): String = buildString {
+        for (c in name) append(if (c.isISOControl() || c in "/\\:*?\"<>|") '_' else c)
+    }.trim { it.isWhitespace() || it == '.' }.ifBlank { "book" }
+
+    internal fun reserveName(name: String, reserve: (String) -> Boolean): String {
+        val base = sanitizeFileName(name)
+        val stem = base.substringBeforeLast('.')
+        val suffix = base.removePrefix(stem)
+        var candidate = base
+        var i = 2
+        while (!reserve(candidate)) candidate = "$stem (${i++})$suffix"
+        return candidate
     }
 
     internal fun isPrivateLocalPath(
@@ -202,15 +232,14 @@ object AppMigration {
     private fun entryLimit(name: String): Long = when {
         name == "migration_meta.enc" -> META_LIMIT.toLong()
         name == "config.xml" -> CONFIG_LIMIT
-        name == "backup.zip" || name.startsWith("local_books/") -> MAX_BYTES
+        name == "backup.zip" -> MAX_ARCHIVE_BYTES
+        name.startsWith("local_books/") -> MAX_EXPANDED_BYTES
         name.startsWith("covers/") || name.endsWith(".json") -> JSON_LIMIT
         else -> error("Unexpected migration entry")
     }
 
-    // One budget counts the expanded entries of BOTH archives, including backup.zip
-    // itself. A separate cap on the wire file includes ZIP headers and central directory.
     internal class TransferBudget(
-        private var remaining: Long = MAX_BYTES,
+        private var remaining: Long = MAX_EXPANDED_BYTES,
         private var entries: Int = MAX_ENTRIES
     ) {
         fun limited(output: OutputStream, limit: Long): OutputStream {
@@ -244,19 +273,21 @@ object AppMigration {
         fun copy(input: InputStream, output: OutputStream, limit: Long, expected: String? = null) {
             val sink = limited(output, limit)
             if (expected == null) input.copyTo(sink, 64 * 1024)
-            else require(input.copyWithDigest(sink) == expected)
+            else require(input.copyWithDigest(sink) == expected) { "Migration file checksum mismatch" }
         }
     }
 
     internal class MigrationZip(
         output: OutputStream,
         private val budget: TransferBudget,
-        wireLimit: Long = MAX_BYTES
+        wireLimit: Long = MAX_ARCHIVE_BYTES
     ) : java.io.Closeable {
-        private val zip = ZipOutputStream(TransferBudget().limited(output, wireLimit))
+        private val zip = ZipOutputStream(TransferBudget(wireLimit).limited(output, wireLimit))
 
         fun <T> entry(name: String, write: (OutputStream) -> T): T {
-            val sink = budget.limited(zip, entryLimit(name))
+            // The nested archive's contents already count toward the expanded budget.
+            val entryBudget = if (name == "backup.zip") TransferBudget(MAX_ARCHIVE_BYTES) else budget
+            val sink = entryBudget.limited(zip, entryLimit(name))
             zip.putNextEntry(ZipEntry(name))
             val result = write(sink)
             zip.closeEntry()
@@ -278,7 +309,11 @@ object AppMigration {
         return Base64.encode(digest.digest())
     }
 
-    suspend fun exportMigrationBundle(context: Context, includePrivateExtras: Boolean) =
+    suspend fun exportMigrationBundle(
+        context: Context,
+        includePrivateBooks: Boolean,
+        includeLlmApiKey: Boolean
+    ) =
         withContext(IO) {
             mutex.withLock {
                 cleanStaleFiles(context)
@@ -288,17 +323,19 @@ object AppMigration {
                 val key = ByteArray(32).also(random::nextBytes)
                 try {
                     val password = LocalConfig.password
+                    val prefs = context.defaultSharedPreferences.all
+                    val llmApiKey = if (includeLlmApiKey) prefs[PreferKey.ttsEmotionLlmApiKey] as? String else null
                     val books = appDb.bookDao.all
-                    val budget = TransferBudget()
-                    writeBackup(context, backup, books, budget)
-                    check(password == LocalConfig.password)
-                    MigrationZip(bundle.outputStream().buffered(), budget).use { zip ->
+                    val expanded = TransferBudget(entries = MAX_ENTRIES - 1)
+                    val privateLlmUrl = writeBackup(context, backup, books, expanded, prefs)
+                    check(password == LocalConfig.password) { "Backup password changed during export" }
+                    MigrationZip(bundle.outputStream().buffered(), expanded).use { zip ->
                         val digest = zip.entry("backup.zip") { out ->
                             backup.inputStream().use { it.copyWithDigest(out) }
                         }
                         val entries = mutableListOf<LocalBookTransfer>()
                         var skipped = 0
-                        if (includePrivateExtras) {
+                        if (includePrivateBooks) {
                             books.forEachIndexed { index, book ->
                                 val file = try {
                                     privateBook(context, book) ?: return@forEachIndexed
@@ -314,7 +351,8 @@ object AppMigration {
                             sourcePackage = BuildConfig.APPLICATION_ID,
                             sourceVersionName = BuildConfig.VERSION_NAME,
                             backupPassword = password,
-                            ttsEmotionLlmApiKey = if (includePrivateExtras) AppConfig.ttsEmotionLlmApiKey else null,
+                            ttsEmotionLlmApiKey = llmApiKey,
+                            ttsEmotionLlmUrl = if (includeLlmApiKey) privateLlmUrl else null,
                             localBooks = entries,
                             skipped = skipped,
                             backupDigest = digest
@@ -332,8 +370,8 @@ object AppMigration {
         }
 
     private fun MigrationZip.addBook(index: Int, book: Book, file: File): LocalBookTransfer? {
+        val safeFileName = sanitizeFileName(file.name)
         val input = runCatching {
-            sanitizeEntryName(file.name)
             if (!file.isFile || !file.canRead()) return null
             file.inputStream()
         }.getOrNull() ?: return null
@@ -348,15 +386,45 @@ object AppMigration {
             GSON.toJson(chapters, writer)
             writer.flush()
         }
-        return LocalBookTransfer(name, book.bookUrl, file.name, digest, Base64.encode(hash.digest()),
+        return LocalBookTransfer(name, book.bookUrl, safeFileName, digest, Base64.encode(hash.digest()),
             originalLastModified = file.lastModified())
+    }
+
+    internal class CoverExporter(private val covers: File, private val zip: MigrationZip) {
+        private val root = covers.canonicalFile
+        private val copied = mutableMapOf<File, String>()
+        private val names = hashSetOf<String>()
+
+        fun copyCover(path: String?): String? {
+            if (path == null || "://" in path || path.startsWith("data:", true)) return null
+            if ("/covers/" !in "/$path".replace('\\', '/')) return null
+            val source = if (path.startsWith("covers/")) File(covers.parentFile, path) else File(path)
+            val cover = source.canonicalFile
+            if (cover.parentFile != root || !cover.isFile || cover.length() == 0L) return null
+            return copied.getOrPut(cover) {
+                val entry = "covers/${reserveName(cover.name, names::add)}"
+                zip.entry(entry) { out -> cover.inputStream().use { it.copyTo(out) } }
+                entry
+            }
+        }
+
+        fun exportBook(book: Book): Book {
+            val custom = copyCover(book.customCoverUrl) ?: book.customCoverUrl
+            val local = if (book.isLocal && !LocalBook.isOnlineCover(book.coverUrl)) {
+                copyCover(book.coverUrl) ?: copyCover(LocalBook.getCoverPath(book, covers))
+            } else null
+            if (custom == book.customCoverUrl && local == null) return book
+            return book.copy(customCoverUrl = custom, coverUrl = local ?: book.coverUrl)
+        }
     }
 
     // Backup.backupLocked also deletes externalFiles/backup.zip, uploads to WebDAV and
     // falls back to plaintext on encryption errors. Emit the same Restore format locally.
-    private fun writeBackup(context: Context, file: File, books: List<Book>, budget: TransferBudget) {
+    private fun writeBackup(
+        context: Context, file: File, books: List<Book>, budget: TransferBudget, prefs: Map<String, *>
+    ): String? {
         val aes = BackupAES()
-        MigrationZip(file.outputStream().buffered(), budget).use { zip ->
+        return MigrationZip(file.outputStream().buffered(), budget).use { zip ->
             fun json(name: String, data: Any) = zip.entry(name) {
                 val writer = it.bufferedWriter()
                 GSON.toJson(data, writer)
@@ -365,10 +433,12 @@ object AppMigration {
             fun encrypted(name: String, data: Any) = zip.entry(name) {
                 it.write(aes.encryptBase64(GSON.toJson(data)).encodeToByteArray())
             }
-            json("bookshelf.json", books)
+            val covers = CoverExporter(File(context.externalFiles, "covers"), zip)
+            json("bookshelf.json", books.map(covers::exportBook))
             json("bookmark.json", appDb.bookmarkDao.all)
-            val groups = appDb.bookGroupDao.all
-            json("bookGroup.json", groups)
+            json("bookGroup.json", appDb.bookGroupDao.all.map {
+                it.copy(cover = covers.copyCover(it.cover) ?: it.cover)
+            })
             json("bookSource.json", appDb.bookSourceDao.all)
             json("rssSources.json", appDb.rssSourceDao.all)
             json("rssStar.json", appDb.rssStarDao.all)
@@ -387,35 +457,32 @@ object AppMigration {
             DirectLinkUpload.getConfig()?.let { json(DirectLinkUpload.ruleFileName, it) }
             BookCover.getConfig()?.let { json(BookCover.configFileName, it) }
             zip.entry("config.xml") { out ->
-                withAllSettings {
-                    val prefs = context.defaultSharedPreferences.all.filterKeys(BackupConfig::keyIsNotIgnore)
-                    writePreferences(prefs, aes, out)
-                }
+                writePreferences(prefs, aes, out)
             }
-
-            val covers = File(context.externalFiles, "covers").canonicalFile
-            val copied = hashSetOf<String>()
-            fun copyCover(rawPath: String?) {
-                val path = rawPath?.replace('\\', '/') ?: return
-                if ("://" in path || "/covers/" !in "/$path") return
-                val source = if (path.startsWith("covers/")) File(context.externalFiles, path) else File(path)
-                val cover = source.canonicalFile
-                if (cover.parentFile == covers && cover.isFile && copied.add(cover.name)) {
-                    zip.entry("covers/${sanitizeEntryName(cover.name)}") { out ->
-                        cover.inputStream().use { it.copyTo(out) }
-                    }
-                }
-            }
-            books.forEach { copyCover(it.customCoverUrl) }
-            groups.forEach { copyCover(it.cover) }
         }
     }
 
-    internal fun writePreferences(values: Map<String, *>, aes: AES, out: OutputStream) {
+    private val credentialParameter = Regex("key|token|secret|auth", RegexOption.IGNORE_CASE)
+
+    internal fun isPrivateLlmUrl(value: String): Boolean {
+        if (value.isEmpty()) return false
+        val url = value.toHttpUrlOrNull() ?: return true
+        return url.username.isNotEmpty() || url.password.isNotEmpty() ||
+            url.queryParameterNames.any(credentialParameter::containsMatchIn)
+    }
+
+    // Return sensitive endpoints for optional encrypted transfer, never for config.xml.
+    internal fun writePreferences(values: Map<String, *>, aes: AES, out: OutputStream): String? {
+        var privateLlmUrl: String? = null
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument()
         val map = doc.createElement("map")
         doc.appendChild(map)
         for ((key, value) in values) {
+            if (!isMigrationPreferenceIncluded(key)) continue
+            if (key == PreferKey.ttsEmotionLlmUrl && value is String && isPrivateLlmUrl(value)) {
+                privateLlmUrl = value
+                continue
+            }
             val tag = when (value) {
                 is String -> "string"
                 is Int -> "int"
@@ -434,6 +501,7 @@ object AppMigration {
             map.appendChild(node)
         }
         TransformerFactory.newInstance().newTransformer().transform(DOMSource(doc), StreamResult(out))
+        return privateLlmUrl
     }
 
     internal fun readPreferences(
@@ -450,24 +518,42 @@ object AppMigration {
         val root = builder.parse(InputSource(StringReader(text))).documentElement
         require(root.tagName == "map")
         val result = mutableMapOf<String, Any>()
+        val seen = hashSetOf<String>()
         val nodes = root.childNodes
         for (i in 0 until nodes.length) {
             val node = nodes.item(i) as? Element ?: continue
             val key = node.getAttribute("name")
-            require(key.isNotEmpty() && key !in result)
+            require(key.isNotEmpty() && seen.add(key)) { "Invalid or duplicate preference name" }
+            if (!isMigrationPreferenceIncluded(key)) continue
             val raw = node.getAttribute("value")
             val value = when (node.tagName) {
                 "string" -> node.textContent
-                "boolean" -> raw.toBooleanStrict()
-                "int" -> raw.toInt()
-                "long" -> raw.toLong()
-                "float" -> raw.toFloat()
-                else -> error("Unsupported preference type")
+                "boolean" -> raw.toBooleanStrictOrNull()
+                "int" -> raw.toIntOrNull()
+                "long" -> raw.toLongOrNull()
+                "float" -> raw.toFloatOrNull()?.takeIf { it.isFinite() }
+                else -> null
             }
-            require(isPreferenceTypeCompatible(key, value, existing[key])) {
-                "Invalid migration preference type: $key"
+            val converted = if (key == PreferKey.webDavPassword) {
+                (value as? String)?.let { runCatching { aes.decryptStr(it) }.getOrNull() }
+            } else {
+                value?.let { coercePreferenceValue(key, it, existing[key]) }
             }
-            result[key] = if (key == PreferKey.webDavPassword) aes.decryptStr(value as String) else value
+            if (converted == null) {
+                log.warning("Skipping incompatible migration preference: $key")
+                continue
+            }
+            result[key] = converted
+        }
+        if (PreferKey.webDavUrl !in result && PreferKey.webDavUrl in existing &&
+            (PreferKey.webDavAccount in result || PreferKey.webDavPassword in result)
+        ) {
+            result[PreferKey.webDavUrl] = ""
+        }
+        if (PreferKey.webDavUrl in result && result[PreferKey.webDavUrl] != existing[PreferKey.webDavUrl] &&
+            PreferKey.webDavPassword !in result && PreferKey.webDavPassword in existing
+        ) {
+            result[PreferKey.webDavPassword] = ""
         }
         return result
     }
@@ -478,7 +564,6 @@ object AppMigration {
         books.forEach {
             require(it.originalBookUrl.isNotBlank() && urls.add(it.originalBookUrl))
             require(entries.add(sanitizeEntryName(it.entryName)))
-            sanitizeEntryName(it.fileName)
         }
     }
 
@@ -493,17 +578,13 @@ object AppMigration {
         require(target.canonicalFile.parentFile == root.canonicalFile)
     }
 
-    private fun reserveFile(root: File, name: String): File {
-        val base = File(root, sanitizeEntryName(name))
-        val stem = base.nameWithoutExtension
-        val suffix = name.removePrefix(stem)
-        var target = base
-        var i = 2
-        while (true) {
+    private fun reserveFile(root: File, name: String, forBook: Boolean): File {
+        val reserved = reserveName(name) {
+            val target = File(root, it)
             requireContained(root, target)
-            if (!appDb.bookDao.has(target.absolutePath) && target.createNewFile()) return target
-            target = File(root, "$stem (${i++})$suffix")
+            (!forBook || !appDb.bookDao.has(target.absolutePath)) && target.createNewFile()
         }
+        return File(root, reserved)
     }
 
     private data class PendingBook(val item: LocalBookTransfer, val target: File, val toc: File)
@@ -518,16 +599,19 @@ object AppMigration {
                 try {
                     val incoming = File(stage, "incoming.zip")
                     requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
-                        incoming.outputStream().buffered().use { TransferBudget().copy(input, it, MAX_BYTES) }
+                        incoming.outputStream().buffered().use {
+                            TransferBudget(MAX_ARCHIVE_BYTES).copy(input, it, MAX_ARCHIVE_BYTES)
+                        }
                     }
                     val backup = File(stage, "restore")
                     val meta = ZipFile(incoming).use { zip ->
                         zip.stageBundle(context, uri, transferKeyBase64, backup, pending)
                     }
-                    restore(context, meta, backup, pending)
+                    val safLocalBooksCount = restore(context, meta, backup, pending)
                     MigrationResult(
                         appDb.bookDao.allBookCount, appDb.bookSourceDao.allCount(),
                         appDb.httpTTSDao.count, meta.localBooks.size,
+                        safLocalBooksCount,
                         !meta.ttsEmotionLlmApiKey.isNullOrBlank(), meta.skipped
                     )
                 } finally {
@@ -560,9 +644,9 @@ object AppMigration {
         entries().asSequence().forEach { require(expected.remove(it.name)) }
         require(expected.isEmpty())
 
-        val budget = TransferBudget(MAX_BYTES - bytes.size, MAX_ENTRIES - 1)
+        val budget = TransferBudget(MAX_EXPANDED_BYTES - bytes.size, MAX_ENTRIES - 2)
         val archive = File(backup.parentFile, "backup.zip")
-        extract("backup.zip", archive, budget, meta.backupDigest)
+        extract("backup.zip", archive, TransferBudget(MAX_ARCHIVE_BYTES), meta.backupDigest)
         unpackBackup(archive, backup, budget)
         if (meta.localBooks.isEmpty()) return meta
 
@@ -570,8 +654,7 @@ object AppMigration {
         meta.localBooks.forEachIndexed { index, item ->
             val toc = File(backup.parentFile, "toc_$index.json")
             extract("chapters/${item.entryName}.json", toc, budget, item.chaptersDigest)
-            validateChapters(toc, item.originalBookUrl)
-            val target = reserveFile(root, item.fileName)
+            val target = reserveFile(root, item.fileName, forBook = true)
             pending.add(PendingBook(item, target, toc))
             extract("local_books/${item.entryName}", target, budget, item.digest)
             preserveTimestamp(target, item.originalLastModified)
@@ -613,7 +696,13 @@ object AppMigration {
     }
 
     internal fun preserveTimestamp(target: File, originalLastModified: Long) {
-        if (originalLastModified > 0) check(target.setLastModified(originalLastModified))
+        if (originalLastModified <= 0) return
+        val preserved = try {
+            target.setLastModified(originalLastModified)
+        } catch (_: SecurityException) {
+            false
+        }
+        if (!preserved) log.warning("Could not preserve timestamp for ${target.name}")
     }
 
     // Same key derivation as BackupAES, without changing the live password for a trial decrypt.
@@ -648,35 +737,93 @@ object AppMigration {
         return BackupData(books, engines, servers)
     }
 
-    internal fun validateChapters(toc: File, bookUrl: String) {
+    internal fun readChapters(toc: File, bookUrl: String): List<BookChapter>? {
+        val rows = toc.inputStream().use { GSONStrict.fromJsonArray<BookChapter>(it) }.getOrNull()
         val urls = hashSetOf<String>()
         val indices = hashSetOf<Int>()
-        toc.inputStream().use { GSONStrict.fromJsonArray<BookChapter>(it).getOrThrow() }.forEach {
-            // Gson can assign null to Kotlin non-null fields without invoking a setter.
-            requireNotNull(it.title)
-            requireNotNull(it.baseUrl)
-            require(requireNotNull(it.bookUrl) == bookUrl)
-            require(requireNotNull(it.url).isNotBlank() && urls.add(it.url))
-            require(it.index >= 0 && indices.add(it.index))
+        // Gson can populate non-null Kotlin fields with null.
+        if (rows == null || rows.any {
+                it.title == null || it.baseUrl == null || it.bookUrl != bookUrl ||
+                    it.url.isNullOrBlank() || !urls.add(it.url) ||
+                    it.index < 0 || !indices.add(it.index)
+            }
+        ) {
+            log.warning("Skipping malformed chapter list: ${toc.name}")
+            return null
+        }
+        return rows
+    }
+
+    internal class LocalCoverStage(val dir: File) : AutoCloseable {
+        private val staged = mutableMapOf<File, File>()
+
+        fun prepare(book: Book, source: File?, sourceDir: File) {
+            val target = File(LocalBook.getCoverPath(book, dir))
+            requireContained(dir, target)
+            if (source != null) {
+                requireContained(sourceDir, source)
+                if (source.canonicalFile != target.canonicalFile) {
+                    val temp = staged.getOrPut(target) { File.createTempFile("cover", ".tmp", dir) }
+                    source.inputStream().use { input -> temp.outputStream().use { input.copyTo(it) } }
+                }
+            }
+            book.coverUrl = target.absolutePath
+        }
+
+        fun sourceFor(target: File): File = staged[target] ?: target
+
+        fun commit() {
+            for ((target, temp) in staged) check(temp.renameTo(target))
+        }
+
+        override fun close() {
+            staged.values.forEach { it.delete() }
         }
     }
 
-    private fun remapBook(pending: PendingBook) {
+    private fun exportedCoverName(path: String?): String? =
+        path?.takeIf { it.startsWith("covers/") }?.removePrefix("covers/")
+            ?.takeIf { '/' !in it && '\\' !in it }
+
+    internal fun restoreLocalCover(
+        book: Book, stage: LocalCoverStage, covers: Map<String, String>, sourceDir: File = stage.dir
+    ) {
+        if (LocalBook.isOnlineCover(book.coverUrl)) return
+        val source = exportedCoverName(book.coverUrl)?.let { covers[it] }
+            ?: covers["${MD5Utils.md5Encode16(book.bookUrl)}.jpg"]
+        stage.prepare(book, source?.let { File(it) }, sourceDir)
+    }
+
+    internal fun remapLocalBook(old: Book, newUrl: String, stage: LocalCoverStage): Book {
+        val updated = old.copy(bookUrl = newUrl)
+        if (LocalBook.isOnlineCover(old.coverUrl)) return updated
+        val source = old.coverUrl?.let { stage.sourceFor(File(it)) }?.takeIf { it.isFile && it.length() > 0 }
+            ?: stage.sourceFor(File(LocalBook.getCoverPath(old, stage.dir))).takeIf { it.isFile && it.length() > 0 }
+        stage.prepare(updated, source, stage.dir)
+        return updated
+    }
+
+    private fun remapBook(pending: PendingBook, stage: LocalCoverStage) {
         val oldUrl = pending.item.originalBookUrl
         val old = checkNotNull(appDb.bookDao.getBook(oldUrl))
         check(old.isLocal && !appDb.bookDao.has(pending.target.absolutePath))
-        val updated = old.copy(bookUrl = pending.target.absolutePath)
-        updated.coverUrl = LocalBook.getCoverPath(updated)
-        // Re-read one validated TOC at a time. replace deletes first, cascading to chapters.
-        val rows = pending.toc.inputStream().use {
-            GSON.fromJsonArray<BookChapter>(it).getOrThrow()
-        }.ifEmpty { appDb.bookChapterDao.getChapterList(oldUrl) }
+        val updated = remapLocalBook(old, pending.target.absolutePath, stage)
+        // Replacing the parent cascades to its chapters, so snapshot them first.
+        val existing = appDb.bookChapterDao.getChapterList(oldUrl)
+        val rows = remapChapters(pending.toc, oldUrl, updated.bookUrl, existing)
         appDb.bookDao.replace(old, updated)
-        rows.forEach {
-            it.bookUrl = updated.bookUrl
-            if (it.baseUrl == oldUrl) it.baseUrl = updated.bookUrl
-        }
         appDb.bookChapterDao.insert(*rows.toTypedArray())
+    }
+
+    internal fun remapChapters(
+        toc: File, oldUrl: String, newUrl: String, existing: List<BookChapter>
+    ): List<BookChapter> {
+        val rows = readChapters(toc, oldUrl).orEmpty().ifEmpty { existing }
+        rows.forEach {
+            it.bookUrl = newUrl
+            if (it.baseUrl == oldUrl) it.baseUrl = newUrl
+        }
+        return rows
     }
 
     internal data class LlmSettings(val url: String, val model: String, val apiKey: String)
@@ -684,7 +831,9 @@ object AppMigration {
     internal fun pairedSettings(destination: LlmSettings, incoming: LlmSettings): LlmSettings =
         if (incoming.apiKey.isBlank() && destination.apiKey.isNotBlank()) destination else incoming
 
-    private fun preparePreferences(context: Context, backup: File, meta: MigrationMeta): android.content.SharedPreferences.Editor {
+    private fun preparePreferences(
+        context: Context, backup: File, meta: MigrationMeta
+    ): Pair<android.content.SharedPreferences.Editor, Boolean> {
         val destination = LlmSettings(AppConfig.ttsEmotionLlmUrl, AppConfig.ttsEmotionLlmModel,
             AppConfig.ttsEmotionLlmApiKey)
         val destinationPrefs = context.defaultSharedPreferences
@@ -692,38 +841,37 @@ object AppMigration {
             readPreferences(it, candidateCipher(meta.backupPassword), destinationPrefs.all)
         }
         val incoming = LlmSettings(
-            (prefs[PreferKey.ttsEmotionLlmUrl] as String?).orEmpty(),
+            meta.ttsEmotionLlmUrl ?: (prefs[PreferKey.ttsEmotionLlmUrl] as String?).orEmpty(),
             (prefs[PreferKey.ttsEmotionLlmModel] as String?).orEmpty(),
             meta.ttsEmotionLlmApiKey.orEmpty()
         )
-        val llm = pairedSettings(destination, incoming)
+        val llm = if (meta.ttsEmotionLlmUrl != null) incoming else pairedSettings(destination, incoming)
         val editor = destinationPrefs.edit()
-        withAllSettings {
-            for ((key, value) in prefs) {
-                require(BackupConfig.keyIsNotIgnore(key))
-                when (value) {
-                    is Boolean -> editor.putBoolean(key, value)
-                    is Int -> editor.putInt(key, value)
-                    is Float -> editor.putFloat(key, value)
-                    is Long -> editor.putLong(key, value)
-                    is String -> editor.putString(key, value)
-                }
+        for ((key, value) in prefs) {
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Long -> editor.putLong(key, value)
+                is String -> editor.putString(key, value)
             }
         }
-        return editor.putString(PreferKey.ttsEmotionLlmUrl, llm.url)
+        editor.putString(PreferKey.ttsEmotionLlmUrl, llm.url)
             .putString(PreferKey.ttsEmotionLlmModel, llm.model)
             .putString(PreferKey.ttsEmotionLlmApiKey, llm.apiKey)
+        val refreshWebDav = PreferKey.webDavUrl in prefs || PreferKey.webDavAccount in prefs ||
+            PreferKey.webDavPassword in prefs
+        return editor to refreshWebDav
     }
 
-    private fun isPreferenceTypeCompatible(key: String, value: Any, existing: Any?): Boolean {
-        if (existing != null && existing.javaClass != value.javaClass) return false
-        // These keys can be read before defaults are populated on a fresh install.
-        return when (key) {
+    private fun coercePreferenceValue(key: String, value: Any, existing: Any?): Any? {
+        // Known types take precedence over stale values on the destination.
+        val target = when (key) {
             PreferKey.themeMode, PreferKey.userAgent, PreferKey.defaultHomePage,
             PreferKey.webDavUrl, PreferKey.webDavAccount, PreferKey.webDavPassword,
             PreferKey.webDavDir, PreferKey.webDavDeviceName, PreferKey.ttsEngine,
             PreferKey.ttsEmotionLlmUrl, PreferKey.ttsEmotionLlmApiKey, PreferKey.ttsEmotionLlmModel,
-            PreferKey.ttsEmotionLlmReasoningEffort, PreferKey.ttsEmotionLlmTemperature -> value is String
+            PreferKey.ttsEmotionLlmReasoningEffort, PreferKey.ttsEmotionLlmTemperature -> String::class.java
 
             PreferKey.ttsEmotionEnabled, PreferKey.ttsFollowSys, PreferKey.shareLayout,
             PreferKey.hideStatusBar, PreferKey.hideNavigationBar, PreferKey.showDiscovery,
@@ -731,7 +879,7 @@ object AppMigration {
             PreferKey.syncBookProgress, PreferKey.syncBookProgressPlus, PreferKey.onlyLatestBackup,
             PreferKey.antiAlias, PreferKey.useDefaultCover, PreferKey.optimizeRender,
             PreferKey.recordLog, PreferKey.readBodyToLh, PreferKey.useZhLayout,
-            "migrationPromptDismissed" -> value is Boolean
+            "migrationPromptDismissed" -> Boolean::class.javaObjectType
 
             PreferKey.ttsEmotionLlmMaxTokens, PreferKey.ttsEmotionLlmTimeoutSec,
             PreferKey.ttsSpeechRate, PreferKey.ttsTimer, PreferKey.bookGroupStyle,
@@ -739,20 +887,36 @@ object AppMigration {
             PreferKey.readStyleSelect, PreferKey.autoReadSpeed, PreferKey.clickActionTL,
             PreferKey.clickActionTC, PreferKey.clickActionTR, PreferKey.clickActionML,
             PreferKey.clickActionMC, PreferKey.clickActionMR, PreferKey.clickActionBL,
-            PreferKey.clickActionBC, PreferKey.clickActionBR -> value is Int
+            PreferKey.clickActionBC, PreferKey.clickActionBR -> Int::class.javaObjectType
 
-            else -> true
+            else -> existing?.javaClass ?: return value
+        }
+        if (target.isInstance(value)) return value
+        val text = value.toString()
+        return when (target) {
+            String::class.java -> text
+            Boolean::class.javaObjectType -> text.toBooleanStrictOrNull()
+            Int::class.javaObjectType -> if (value is Float) {
+                value.toInt().takeIf { it.toDouble() == value.toDouble() }
+            } else text.toIntOrNull()
+            Long::class.javaObjectType -> if (value is Float) {
+                value.toLong().takeIf { value < Long.MAX_VALUE.toFloat() && it.toFloat() == value }
+            } else text.toLongOrNull()
+            Float::class.javaObjectType -> text.toFloatOrNull()?.takeIf {
+                it.isFinite() && (value !is Number ||
+                    (it < Long.MAX_VALUE.toFloat() && it.toLong() == value.toLong()))
+            }
+            else -> null
         }
     }
 
-    private inline fun withAllSettings(action: () -> Unit) {
-        val ignored = BackupConfig.ignoreConfig.toMap()
-        try {
-            BackupConfig.ignoreConfig.clear()
-            action()
-        } finally {
-            BackupConfig.ignoreConfig.putAll(ignored)
-        }
+    // Migration includes optional restore groups but excludes device-only settings.
+    private fun isMigrationPreferenceIncluded(key: String): Boolean = when (key) {
+        PreferKey.defaultCover, PreferKey.defaultCoverDark, PreferKey.backupPath,
+        PreferKey.defaultBookTreeUri, PreferKey.webDavDeviceName, PreferKey.launcherIcon,
+        PreferKey.bitmapCacheSize, PreferKey.webServiceWakeLock, PreferKey.readAloudWakeLock,
+        PreferKey.audioPlayWakeLock -> false
+        else -> key !in BackupConfig.agentPrefKeys
     }
 
     private inline fun <reified T> File.rows(name: String): List<T> {
@@ -761,20 +925,31 @@ object AppMigration {
         return file.inputStream().use { GSONStrict.fromJsonArray<T>(it).getOrThrow() }
     }
 
+    // Reserve hashed names for local covers, including books remapped later.
+    private val localCoverName = Regex("[0-9a-f]{16}\\.jpg", RegexOption.IGNORE_CASE)
+
+    internal fun installCustomCover(source: File, coverDir: File): String {
+        val base = sanitizeFileName(source.name)
+        val name = if (localCoverName.matches(base)) "custom_$base" else base
+        val dest = reserveFile(coverDir, name, forBook = false)
+        source.inputStream().use { input -> dest.outputStream().use { input.copyTo(it) } }
+        return dest.absolutePath
+    }
+
     // Restore.restoreLocked always redirects the application's preferences directory,
     // even without a config.xml. Import the validated rows directly instead.
-    private fun restoreRows(backup: File, data: BackupData, covers: File) {
+    private fun restoreRows(backup: File, data: BackupData, stage: LocalCoverStage, covers: Map<String, String>) {
+        val custom = mutableMapOf<String, String>()
+        val sourceDir = File(backup, "covers")
         fun remapCover(original: String?): String? {
-            val path = original?.replace('\\', '/') ?: return null
-            if ("://" in path || "/covers/" !in "/$path") return original
-            val name = sanitizeEntryName(path.substringAfterLast('/'))
-            val cover = File(covers, name)
-            return if (File(backup, "covers/$name").isFile && cover.isFile) cover.absolutePath else original
+            val name = exportedCoverName(original) ?: return original
+            val source = covers[name] ?: return original
+            return custom.getOrPut(name) { installCustomCover(File(source), stage.dir) }
         }
         for (book in data.books) {
             book.upType()
             book.customCoverUrl = remapCover(book.customCoverUrl)
-            if (book.isLocal) book.coverUrl = LocalBook.getCoverPath(book)
+            if (book.isLocal) restoreLocalCover(book, stage, covers, sourceDir)
             if (appDb.bookDao.has(book.bookUrl)) {
                 try {
                     appDb.bookDao.update(book)
@@ -827,30 +1002,34 @@ object AppMigration {
         }
     }
 
+    internal fun countSafLocalBooks(books: List<Book>): Int =
+        books.count { it.isLocal && ExternalDocumentUri.parse(it.bookUrl) != null }
+
     private suspend fun restore(
         context: Context, meta: MigrationMeta, backup: File, pending: MutableList<PendingBook>
-    ) {
+    ): Int {
         val data = validateBackup(backup, meta)
-        val prefs = preparePreferences(context, backup, meta)
-        val covers = File(context.externalFiles, "covers")
-        File(backup, "covers").listFiles()?.forEach { source ->
-            val dest = File(covers, source.name)
-            requireContained(covers, dest)
-            source.copyTo(dest, overwrite = true)
-        }
-        appDb.runInTransaction {
-            restoreRows(backup, data, covers)
-            pending.forEach { remapBook(it) }
-            File(backup, BookCover.configFileName).takeIf { it.isFile }?.let {
-                BookCover.saveCoverRule(it.readText())
+        val (prefs, refreshWebDav) = preparePreferences(context, backup, meta)
+        val coverDir = File(context.externalFiles, "covers")
+        val covers = File(backup, "covers").listFiles().orEmpty().associate { it.name to it.absolutePath }
+        if (covers.isNotEmpty()) check(coverDir.mkdirs() || coverDir.isDirectory)
+        LocalCoverStage(coverDir).use { stage ->
+            appDb.runInTransaction {
+                restoreRows(backup, data, stage, covers)
+                pending.forEach { remapBook(it, stage) }
+                File(backup, BookCover.configFileName).takeIf { it.isFile }?.let {
+                    BookCover.saveCoverRule(it.readText())
+                }
             }
+            pending.clear()
+            stage.commit()
         }
-        pending.clear()
         restoreFiles(backup)
         if (!meta.backupPassword.isNullOrBlank() || LocalConfig.password == null) {
             LocalConfig.password = meta.backupPassword.orEmpty()
         }
-        check(prefs.commit())
+        check(prefs.commit()) { "Could not save migrated preferences" }
+        if (refreshWebDav) AppWebDav.upConfig()
         LocalConfig.lastBackup = System.currentTimeMillis()
         withContext(Main) {
             ReadBookConfig.apply {
@@ -863,5 +1042,8 @@ object AppMigration {
             }
             ThemeConfig.applyDayNight(context)
         }
+        LocalBook.clearCoverRepairCache()
+        Coroutine.async(context = IO) { LocalBook.repairMissingLocalCovers() }
+        return countSafLocalBooks(data.books)
     }
 }

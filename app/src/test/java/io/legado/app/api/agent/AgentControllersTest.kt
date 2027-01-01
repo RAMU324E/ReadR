@@ -1,5 +1,6 @@
 package io.legado.app.api.agent
 
+import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.HttpTTS
 import io.legado.app.data.entities.ReplaceRule
 import io.legado.app.data.entities.TxtTocRule
@@ -168,7 +169,37 @@ class AgentControllersTest {
     }
 
     @Test
-    fun ttsOriginChangesRequireFreshHeaders() {
+    fun engineLoginCachesAreClearedOnDeleteRecreationAndOriginChange() {
+        val previous = HttpTTS(id = 12, url = "https://old.test/tts")
+        val recreated = previous.copy(url = "https://new.test/tts")
+        val cleared = mutableSetOf<String>()
+        val source = object : BaseSource by previous {
+            override fun removeLoginInfo() { cleared += "info" }
+            override fun removeLoginHeader() { cleared += "header" }
+        }
+        source.clearTtsLoginIfNeeded(previous.url, "https://old.test/v2")
+        assertTrue(cleared.isEmpty())
+        for ((before, after) in listOf(previous to null, null to recreated, previous to recreated)) {
+            cleared.clear()
+            source.clearTtsLoginIfNeeded(before?.url, after?.url)
+            assertEquals(setOf("info", "header"), cleared)
+        }
+    }
+
+    @Test
+    fun ttsOriginChangesAllowMissingOrBlankOriginalHeaders() {
+        val update = agentBody("""{"url":"http://localhost:8080/speech"}""")
+        for (header in listOf(null, "", "  ")) {
+            val old = agentBody("""{"url":"https://voice.test/a"}""")
+            if (header != null) old.addProperty("header", header)
+            val result = mergeRedactedTtsUpdate(old, update)
+            assertEquals(update.field("url"), result.field("url"))
+            assertTrue(result.field("header").isNullOrBlank())
+        }
+    }
+
+    @Test
+    fun ttsOriginChangesRequireFreshHeadersWhenConfigured() {
         val old = agentBody("""{"url":"https://voice.test/a","header":"Bearer private"}""")
         for (url in listOf("http://voice.test/a", "https://other.test/a", "https://voice.test:444/a")) {
             for (header in listOf(null, "Bearer ****")) {
@@ -237,18 +268,36 @@ class AgentControllersTest {
     }
 
     @Test
-    fun unconfiguredEmotionTestReturnsDefaultsWithoutSending() = runBlocking {
+    fun invalidEmotionEndpointReturnsDefaultsWithoutSending() = runBlocking {
         val input = EmotionTestInput.parse("{}")
         for (engine in listOf(null, HttpTTS(), HttpTTS(emotionTagMode = " MiMo "))) {
-            val result = input.runTest(engine, "https://example.org", "", "model", LlmParams(), "") {
+            val result = input.runTest(engine, "", "", "model", LlmParams(), "") {
                 error("unexpected network request")
             }
             assertEquals(false, result["ok"])
             assertEquals(if (engine?.emotionTagMode == " MiMo ") "mimo" else "elevenlabs", result["mode"])
             assertEquals(3, result["totalCount"])
-            assertEquals("尚未配置 AI 情感打标 LLM（请先设置 ttsEmotionLlmUrl、ttsEmotionLlmApiKey、ttsEmotionLlmModel）",
-                result["error"])
+            assertEquals("请先设置有效的 ttsEmotionLlmUrl 和 ttsEmotionLlmModel", result["error"])
         }
+    }
+
+    @Test
+    fun keylessEmotionTestOmitsAuthorization() = runBlocking {
+        val requests = mutableListOf<okhttp3.Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests += chain.request()
+            val content = """{"items":[{"id":0,"head":"你好","tag":"sad"}]}"""
+            val response = """{"choices":[{"message":{"content":${GSON.toJson(content)}}}]}"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(response.toResponseBody()).build()
+        }.build()
+        val input = EmotionTestInput.parse("""{"paragraphs":["你好"]}""")
+        val result = input.runTest(null, "http://localhost:8080/v1?route=a", "  ", "local",
+            LlmParams(), "") { client }
+        assertEquals(true, result["ok"])
+        assertEquals(1, result["taggedCount"])
+        assertEquals("http://localhost:8080/v1/chat/completions?route=a", requests.single().url.toString())
+        assertNull(requests.single().header("Authorization"))
     }
 
     @Test

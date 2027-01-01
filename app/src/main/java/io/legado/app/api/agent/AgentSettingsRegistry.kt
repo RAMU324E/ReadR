@@ -31,7 +31,6 @@ import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.putPrefString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import splitties.init.appCtx
 
 internal fun <T> onAgentMain(block: () -> T): T =
@@ -162,13 +161,13 @@ object AgentSettingsRegistry {
         setter = { set(it as String) }, apply = {}, secret = secret,
         validator = { value ->
             value.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
-                ?.asString?.trim()?.takeIf(valid)
+                ?.asString?.takeIf(valid)?.trim()
         }
     )
 
     internal fun emotionApiKey(get: () -> String, set: (String) -> Unit) = text(
         PreferKey.ttsEmotionLlmApiKey, "AI 情感 API Key",
-        "只写密钥；已配置时显示 ***，传入 *** 保留原值，空字符串清除。更换接口来源时需重新提供密钥。",
+        "可选密钥；已配置时显示 ***，同源时传入 *** 保留原值，空字符串清除。更换接口来源时自动清除旧密钥。",
         get, set, secret = true
     )
 
@@ -289,14 +288,14 @@ object AgentSettingsRegistry {
         flag(PreferKey.readAloudByMediaButton, "tts", "媒体键朗读", "允许使用媒体按键启动朗读", false),
         flag(PreferKey.ttsEmotionEnabled, "tts", "AI 情感朗读", "启用 AI 情感打标并在朗读时应用情绪标签", true,
             get = { AppConfig.ttsEmotionEnabled }, set = { AppConfig.ttsEmotionEnabled = it }),
-        text(PreferKey.ttsEmotionLlmUrl, "AI 情感接口地址", "需要 HTTP(S) 接口地址或空字符串",
+        text(PreferKey.ttsEmotionLlmUrl, "AI 情感接口地址", "需要有效的 HTTP(S) 接口地址，留空表示清除",
             { AppConfig.ttsEmotionLlmUrl }, { AppConfig.ttsEmotionLlmUrl = it }) {
-            it.isEmpty() || ((it.startsWith("http://", true) || it.startsWith("https://", true)) &&
-                it.substringAfter("://").firstOrNull() !in listOf('/', '\\') &&
-                it.none(Char::isWhitespace) && it.toHttpUrlOrNull() != null)
+            it.isEmpty() || TtsEmotionTagger.parseLlmUrl(it) != null
         },
-        text(PreferKey.ttsEmotionLlmModel, "AI 情感模型", "Chat Completions 请求使用的模型名称",
-            { AppConfig.ttsEmotionLlmModel }, { AppConfig.ttsEmotionLlmModel = it }),
+        text(PreferKey.ttsEmotionLlmModel, "AI 情感模型", "Chat Completions 请求使用的模型名称，留空表示清除",
+            { AppConfig.ttsEmotionLlmModel }, { AppConfig.ttsEmotionLlmModel = it }) {
+            it.isEmpty() || it.isNotBlank()
+        },
         emotionApiKey({ AppConfig.ttsEmotionLlmApiKey }, { AppConfig.ttsEmotionLlmApiKey = it }),
         Setting(
             PreferKey.ttsEmotionLlmReasoningEffort, "tts", "AI 情感推理强度",
@@ -313,10 +312,16 @@ object AgentSettingsRegistry {
             setter = { AppConfig.ttsEmotionLlmMaxTokens = it as Int }, apply = {},
             validator = { value -> value.agentInt()?.takeIf { it == 0 || it in 256..65_536 } }
         ),
-        text(PreferKey.ttsEmotionLlmTemperature, "AI 情感温度", "需要 0.0 至 2.0 的数字字符串，留空省略",
-            { AppConfig.ttsEmotionLlmTemperature }, { AppConfig.ttsEmotionLlmTemperature = it }) {
-            TtsEmotionTagger.parseTemperatureInput(it).first
-        },
+        Setting(
+            PreferKey.ttsEmotionLlmTemperature, "tts", "AI 情感温度",
+            "需要 0.0 至 2.0 的数字或数字字符串，留空省略", "string", "",
+            getter = { AppConfig.ttsEmotionLlmTemperature },
+            setter = { AppConfig.ttsEmotionLlmTemperature = it as String }, apply = {},
+            validator = { value ->
+                value.takeIf { it.isJsonPrimitive && (it.asJsonPrimitive.isString || it.asJsonPrimitive.isNumber) }
+                    ?.asString?.trim()?.takeIf { TtsEmotionTagger.parseTemperatureInput(it).first }
+            }
+        ),
         number(PreferKey.ttsEmotionLlmTimeoutSec, "tts", "AI 情感请求超时", "LLM 请求超时时间（秒）",
             TtsEmotionTagger.DEFAULT_TIMEOUT_SEC,
             10..120, { AppConfig.ttsEmotionLlmTimeoutSec }, { AppConfig.ttsEmotionLlmTimeoutSec = it }),
@@ -380,7 +385,8 @@ object AgentSettingsRegistry {
                 val reason = when {
                     setting == null -> "不支持的设置"
                     setting.options != null -> "可选值：${setting.options.joinToString { "\"$it\"" }}"
-                    setting.key == PreferKey.ttsEmotionLlmMaxTokens -> setting.description
+                    setting.key == PreferKey.ttsEmotionLlmMaxTokens ||
+                        setting.key == PreferKey.ttsEmotionLlmTemperature -> setting.description
                     setting.type == "string" -> "需要字符串：${setting.description}"
                     setting.type == "int" -> "需要 ${setting.min} 至 ${setting.max} 的整数"
                     else -> "需要布尔值"
@@ -407,12 +413,6 @@ object AgentSettingsRegistry {
         return ReturnData().setData(mapOf("applied" to applied, "errors" to errors))
     }
 
-    private fun sameOrigin(oldUrl: String, newUrl: String): Boolean {
-        val old = oldUrl.toHttpUrlOrNull() ?: return false
-        val new = newUrl.toHttpUrlOrNull() ?: return false
-        return old.scheme == new.scheme && old.host == new.host && old.port == new.port
-    }
-
     internal fun applyValidated(
         valid: Map<String, Any>, errors: MutableList<Map<String, String>>,
         oldUrl: String, oldKey: String, writeEndpoint: (String, String) -> Unit, refresh: () -> Unit
@@ -422,7 +422,8 @@ object AgentSettingsRegistry {
         val keyPref = PreferKey.ttsEmotionLlmApiKey
         val url = valid[urlPref] as? String ?: oldUrl
         val supplied = valid[keyPref] as? String
-        val clear = supplied == null && oldKey.isNotEmpty() && url != oldUrl && !sameOrigin(oldUrl, url)
+        val clear = supplied == null && oldKey.isNotEmpty() && url != oldUrl &&
+            !TtsEmotionTagger.sameLlmOrigin(oldUrl, url)
         val newKey = supplied ?: if (clear) "" else oldKey
         var changed = false
         // Never publish a new endpoint with the previous credential, even transiently.

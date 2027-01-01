@@ -12,7 +12,7 @@ import io.legado.app.utils.MD5Utils
 
 /**
  * js加解密扩展类, 在js中通过java变量调用
- * 添加方法，请更新文档/legado/app/src/main/assets/help/JsHelp.md
+ * 添加方法，请更新文档 app/src/main/assets/web/help/md/jsHelp.md
  */
 @Suppress("unused")
 interface JsEncodeUtils {

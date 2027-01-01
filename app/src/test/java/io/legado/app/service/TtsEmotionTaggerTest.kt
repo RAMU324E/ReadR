@@ -20,6 +20,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -39,6 +40,58 @@ class TtsEmotionTaggerTest {
         }
         assertEquals("https://x/custom/chat/completions",
             TtsEmotionTagger.normalizeChatCompletionsUrl(" https://x/custom/chat/completions/ "))
+        val query = "?api-version=2024-10-21&route=a%2Fb&route=c+d"
+        for (base in listOf("proxy%2Ftenant/", "proxy%2Ftenant/v1", "proxy%2Ftenant/v1/chat/completions/")) {
+            assertEquals("https://x/proxy%2Ftenant/v1/chat/completions$query",
+                TtsEmotionTagger.normalizeChatCompletionsUrl("https://x/$base$query"))
+        }
+    }
+
+    @Test
+    fun sessionSkipsClearedOrDisabledConfigurationAfterChapterSplit() = runBlocking {
+        val prefs = mutableMapOf<String, Any>(
+            PreferKey.ttsEmotionLlmUrl to "https://llm.test",
+            PreferKey.ttsEmotionLlmModel to "test"
+        )
+        fun start(snapshot: TtsEmotionTagger.LlmSnapshot) = TtsEmotionTagger.SessionTagger(
+            listOf("正文"), "Chapter", MODE_ELEVENLABS, "", this, params = snapshot
+        )
+        val initial = TtsEmotionTagger.LlmSnapshot(prefs)
+        assertTrue(initial.canTag(MODE_ELEVENLABS))
+        for (url in listOf("", "  ", "invalid")) {
+            prefs[PreferKey.ttsEmotionLlmUrl] = url
+            assertNull(start(TtsEmotionTagger.LlmSnapshot(prefs)))
+        }
+        prefs[PreferKey.ttsEmotionLlmUrl] = initial.url
+        prefs[PreferKey.ttsEmotionLlmModel] = " "
+        assertNull(start(TtsEmotionTagger.LlmSnapshot(prefs)))
+        prefs[PreferKey.ttsEmotionLlmModel] = initial.model
+        prefs[PreferKey.ttsEmotionEnabled] = false
+        assertNull(start(TtsEmotionTagger.LlmSnapshot(prefs)))
+        assertTrue(start(initial) != null)
+    }
+
+    @Test
+    fun editedKeyIsOnlyValidForItsLastOrigin() {
+        val keyEditOrigin = "https://a.test/v1"
+        assertTrue(TtsEmotionTagger.sameLlmOrigin(keyEditOrigin, "https://a.test:443/custom"))
+        for (url in listOf("", "https://b.test/v1", "https://a.test:8443", "http://a.test")) {
+            assertFalse(TtsEmotionTagger.sameLlmOrigin(keyEditOrigin, url))
+        }
+    }
+
+    @Test
+    fun localSessionTagsWithoutAuthorization() = runBlocking {
+        val base = "http://127.0.0.1:8080"
+        assertTrue(TtsEmotionTagger.isConfigured(base, "test"))
+        val requests = mutableListOf<Request>()
+        val tagger = session(endpoint = base) {
+            requests += it
+            response("""{"items":[{"id":0,"head":"段落","tag":"sad"}]}""")
+        }
+        assertEquals(TaggedChunk("[sad] 段落1"), tagger.resolveChunk(1))
+        assertTrue(requests.isNotEmpty())
+        assertTrue(requests.all { it.header("Authorization") == null })
     }
 
     @Test

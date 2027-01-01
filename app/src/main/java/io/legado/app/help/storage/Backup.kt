@@ -197,9 +197,16 @@ object Backup {
             BackupConfig.agentPrefKeys.forEach { edit.remove(it) }
             // LLM credentials are always local-only and must never enter config.xml backups.
             edit.remove(PreferKey.ttsEmotionLlmApiKey)
+            edit.remove(PreferKey.ttsEmotionLlmUrl)
             appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
                 if (BackupConfig.keyIsNotIgnore(key)) {
                     when (key) {
+                        PreferKey.ttsEmotionLlmUrl -> {
+                            if (value is String && !AppMigration.isPrivateLlmUrl(value)) {
+                                edit.putString(key, value)
+                            }
+                        }
+
                         PreferKey.webDavPassword -> {
                             edit.putString(key, aes.runCatching {
                                 encryptBase64(value.toString())

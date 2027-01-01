@@ -24,23 +24,31 @@ object DefaultData {
     fun upVersion() {
         if (LocalConfig.versionCode < AppConst.appInfo.versionCode) {
             Coroutine.async {
-                if (LocalConfig.needUpHttpTTS) {
+                if (LocalConfig.httpTtsVersion.needsUpdate) {
                     importDefaultHttpTTS()
+                    LocalConfig.httpTtsVersion.markUpdated()
                 }
-                if (LocalConfig.needUpTxtTocRule) {
+                if (LocalConfig.txtTocRuleVersion.needsUpdate) {
                     importDefaultTocRules()
+                    LocalConfig.txtTocRuleVersion.markUpdated()
                 }
-                if (LocalConfig.needUpLocalBookToc) {
+                if (LocalConfig.localBookTocVersion.needsUpdate) {
                     val (ok, fail) = io.legado.app.model.localBook.LocalBook.refreshAllLocalBookToc()
                     io.legado.app.constant.AppLog.put(
                         "升级后自动刷新本地书籍目录完成：成功 $ok 本，跳过/失败 $fail 本"
                     )
+                    if (fail == 0) LocalConfig.localBookTocVersion.markUpdated()
                 }
-                if (LocalConfig.needUpRssSources) {
+                if (rssSources.isNotEmpty() && LocalConfig.rssSourceVersion.needsUpdate) {
                     importDefaultRssSources()
+                    LocalConfig.rssSourceVersion.markUpdated()
                 }
-                if (LocalConfig.needUpDictRule) {
+                if (LocalConfig.dictRuleVersion.needsUpdate) {
                     importDefaultDictRules()
+                    LocalConfig.dictRuleVersion.markUpdated()
+                }
+                if (!LocalConfig.localBookTocVersion.needsUpdate) {
+                    LocalConfig.versionCode = AppConst.appInfo.versionCode
                 }
             }.onError {
                 it.printOnDebug()
@@ -54,9 +62,7 @@ object DefaultData {
                 appCtx.assets.open("defaultData${File.separator}httpTTS.json")
                     .readBytes()
             )
-        HttpTTS.fromJsonArray(json).getOrElse {
-            emptyList()
-        }
+        HttpTTS.fromJsonArray(json).getOrThrow()
     }
 
     val readConfigs: List<ReadBookConfig.Config> by lazy {
@@ -73,7 +79,7 @@ object DefaultData {
             appCtx.assets.open("defaultData${File.separator}txtTocRule.json")
                 .readBytes()
         )
-        GSON.fromJsonArray<TxtTocRule>(json).getOrNull() ?: emptyList()
+        GSON.fromJsonArray<TxtTocRule>(json).getOrThrow()
     }
 
     val themeConfigs: List<ThemeConfig.Config> by lazy {
@@ -89,7 +95,7 @@ object DefaultData {
             appCtx.assets.open("defaultData${File.separator}rssSources.json")
                 .readBytes()
         )
-        GSON.fromJsonArray<RssSource>(json).getOrDefault(emptyList())
+        GSON.fromJsonArray<RssSource>(json).getOrThrow()
     }
 
     val coverRule: BookCover.CoverRule by lazy {
@@ -124,13 +130,18 @@ object DefaultData {
     }
 
     fun importDefaultTocRules() {
-        appDb.txtTocRuleDao.deleteDefault()
-        appDb.txtTocRuleDao.insert(*txtTocRules.toTypedArray())
+        appDb.runInTransaction {
+            appDb.txtTocRuleDao.deleteDefault()
+            appDb.txtTocRuleDao.insert(*txtTocRules.toTypedArray())
+        }
     }
 
     fun importDefaultRssSources() {
-        appDb.rssSourceDao.deleteDefault()
-        appDb.rssSourceDao.insert(*rssSources.toTypedArray())
+        if (rssSources.isEmpty()) return
+        appDb.runInTransaction {
+            appDb.rssSourceDao.deleteDefault()
+            appDb.rssSourceDao.insert(*rssSources.toTypedArray())
+        }
     }
 
     fun importDefaultDictRules() {

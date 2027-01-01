@@ -63,7 +63,7 @@ export function registerTools(server: McpServer, client: ReadrClient) {
       indices: z.array(index).min(1).max(10).optional(), upToCurrentProgress, cachedOnly,
       cleanText: z.boolean().default(true), maxChars: z.int().min(1).max(60_000).optional(),
     }), "POST", "chapters");
-  tool("list_bookmarks", "List bookmarks and their time IDs. Progress filtering applies only when bookUrl is given.",
+  tool("list_bookmarks", "List bookmarks and their time IDs. Progress filtering applies to global and single-book queries.",
     read, z.strictObject({ ...page, bookUrl: bookUrl.optional(), upToCurrentProgress }), "GET", "bookmarks");
   tool("list_settings", "List available settings, keys, current values and allowed changes.",
     read, z.strictObject({ category: z.string().optional(), query }), "GET", "settings");
@@ -98,7 +98,9 @@ export function registerTools(server: McpServer, client: ReadrClient) {
 
   tool("update_settings", "Apply setting keys and values from readr_list_settings. Inspect both applied and errors for partial success.",
     update, z.strictObject({
-      updates: z.record(z.string(), z.union([z.boolean(), z.int(), z.string()])),
+      updates: z.object({
+        ttsEmotionLlmTemperature: z.union([z.number().min(0).max(2), z.string()]).optional(),
+      }).catchall(z.union([z.boolean(), z.int(), z.string()])),
     }), "POST", "settings/update");
   const padding = z.int().min(0).max(100).optional();
   const spacing = z.int().min(0).max(30).optional();
@@ -172,7 +174,7 @@ export function registerTools(server: McpServer, client: ReadrClient) {
     }), "POST", "ttsEngine/save");
   tool("test_tts_engine", "Send text to a configured speech engine for synthesis. Returns status, latency and audio size.",
     execute, z.strictObject({ id: long, text: z.string().optional(), rate: z.int().min(5).max(50).optional() }),
-    "POST", "ttsEngine/test", 55_000);
+    "POST", "ttsEngine/test", 100_000);
   tool("test_tts_emotion", "Send sample paragraphs to the configured LLM to preview emotion tags.", execute, z.strictObject({
     mode: z.enum(["mimo", "elevenlabs", "style_var"]).optional(),
     styleOptions: z.string().optional(),

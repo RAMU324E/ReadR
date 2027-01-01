@@ -22,6 +22,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatSeekBar
+import androidx.core.content.edit
 import androidx.core.graphics.ColorUtils as AndroidColorUtils
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
@@ -55,6 +56,7 @@ import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.StringUtils
 import io.legado.app.utils.applyTint
+import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.setEdgeEffectColor
@@ -73,7 +75,9 @@ const val EMOTION_CONFIG = "ttsEmotionLlmConfig"
 internal fun PreferenceFragment.upEmotionSummary() {
     val pref = findPreference<Preference>(EMOTION_CONFIG) ?: return
     pref.summary = if (TtsEmotionTagger.isConfigured()) {
-        "${AppConfig.ttsEmotionLlmModel} · ${AgentAuth.maskSecret(AppConfig.ttsEmotionLlmApiKey)}" +
+        AppConfig.ttsEmotionLlmModel +
+            AgentAuth.maskSecret(AppConfig.ttsEmotionLlmApiKey)?.takeIf { it.isNotBlank() }
+                ?.let { " · $it" }.orEmpty() +
             TtsEmotionTagger.normalizeReasoningEffort(AppConfig.ttsEmotionLlmReasoningEffort)
                 .takeIf { it.isNotEmpty() }?.let { " · 思考: $it" }.orEmpty()
     } else {
@@ -566,20 +570,23 @@ class TtsEmotionLlmDialog : DialogFragment() {
             content.addView(input)
             return input
         }
+        val initial = TtsEmotionTagger.currentLlmParams()
         val url = field(
             R.string.tts_emotion_base_url, R.string.tts_emotion_base_url_hint,
-            AppConfig.ttsEmotionLlmUrl, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            initial.url, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         )
         val key = field(
             R.string.tts_emotion_api_key, R.string.tts_emotion_api_key_hint,
-            AppConfig.ttsEmotionLlmApiKey, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            initial.apiKey, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         ).apply {
             isSaveEnabled = false
             setSelectAllOnFocus(true)
         }
+        var keyEditOrigin = initial.url
+        key.doAfterTextChanged { keyEditOrigin = url.text.toString().trim() }
         val model = field(
             R.string.tts_emotion_model, R.string.tts_emotion_model_hint,
-            AppConfig.ttsEmotionLlmModel, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            initial.model, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         )
 
         content.addView(label(R.string.tts_emotion_reasoning_section, 13f).apply {
@@ -595,7 +602,7 @@ class TtsEmotionLlmDialog : DialogFragment() {
             "low" to R.string.tts_emotion_reasoning_low,
             "medium" to R.string.tts_emotion_reasoning_medium,
             "high" to R.string.tts_emotion_reasoning_high)
-        var selectedReasoning = TtsEmotionTagger.normalizeReasoningEffort(AppConfig.ttsEmotionLlmReasoningEffort)
+        var selectedReasoning = initial.params.reasoningEffort
         val chips = mutableListOf<TextView>()
         val chipRows = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         fun refreshReasoningChips() {
@@ -658,7 +665,7 @@ class TtsEmotionLlmDialog : DialogFragment() {
             }
         }
         val maxTokens = compactNumeric(R.string.tts_emotion_max_tokens, R.string.tts_emotion_max_tokens_hint,
-            AppConfig.ttsEmotionLlmMaxTokens.takeIf { it > 0 }?.toString().orEmpty(), false)
+            initial.params.maxTokens.takeIf { it > 0 }?.toString().orEmpty(), false)
         val temperature = compactNumeric(R.string.tts_emotion_temperature, R.string.tts_emotion_temperature_hint,
             AppConfig.ttsEmotionLlmTemperature, true)
         val parameterRow = LinearLayout(ctx).apply {
@@ -669,7 +676,7 @@ class TtsEmotionLlmDialog : DialogFragment() {
         }
         content.addView(parameterRow)
         val timeout = field(R.string.tts_emotion_timeout, R.string.tts_emotion_timeout_hint,
-            AppConfig.ttsEmotionLlmTimeoutSec.toString(), InputType.TYPE_CLASS_NUMBER)
+            initial.params.timeoutSec.toString(), InputType.TYPE_CLASS_NUMBER)
         fun EditText.value() = text.toString().trim()
 
         val test = action(R.string.tts_emotion_test).apply {
@@ -683,7 +690,21 @@ class TtsEmotionLlmDialog : DialogFragment() {
                 toastOnUi(R.string.clear_cache_success)
             }
         }
-        fun readParams(): TtsEmotionTagger.LlmParams? {
+        fun readParams(forTest: Boolean): TtsEmotionTagger.LlmParams? {
+            val baseUrl = url.value()
+            if ((forTest || baseUrl.isNotEmpty()) && TtsEmotionTagger.parseLlmUrl(baseUrl) == null) {
+                url.error = url.hint
+                url.requestFocus()
+                return null
+            }
+            if (forTest && model.value().isEmpty()) {
+                model.error = model.hint
+                model.requestFocus()
+                return null
+            }
+            if (!TtsEmotionTagger.sameLlmOrigin(keyEditOrigin, baseUrl)) {
+                key.text.clear()
+            }
             val max = TtsEmotionTagger.parseMaxTokens(maxTokens.value())
             if (max == null) {
                 status.setText(R.string.tts_emotion_invalid_max_tokens)
@@ -705,20 +726,13 @@ class TtsEmotionLlmDialog : DialogFragment() {
             return TtsEmotionTagger.LlmParams(selectedReasoning, max, temperatureValue, timeoutValue)
         }
         test.setOnClickListener {
+            val params = readParams(forTest = true) ?: return@setOnClickListener
             val baseUrl = url.value()
             val apiKey = key.value()
             val modelName = model.value()
             val maxRaw = maxTokens.value()
             val temperatureRaw = temperature.value()
             val timeoutRaw = timeout.value()
-            val params = readParams()
-            if (baseUrl.isEmpty() || apiKey.isEmpty() || modelName.isEmpty()) {
-                status.setTextColor(ink)
-                status.setText(R.string.tts_emotion_test_error)
-                status.isVisible = true
-                return@setOnClickListener
-            }
-            if (params == null) return@setOnClickListener
             test.isEnabled = false
             test.setText(R.string.tts_emotion_testing)
             status.isVisible = false
@@ -760,7 +774,7 @@ class TtsEmotionLlmDialog : DialogFragment() {
                 }
                 val color = if (result?.ok == true) 0xFF207748.toInt() else 0xFFB33532.toInt()
                 status.setTextColor(if (eink) ink else contrastInk(tonal, color))
-                status.text = message.replace(apiKey, "****").take(400)
+                status.text = AgentAuth.redactSecrets(message, apiKey).take(400)
                 status.isVisible = true
                 status.doOnLayout {
                     it.requestRectangleOnScreen(Rect(0, 0, it.width, it.height), eink)
@@ -786,23 +800,24 @@ class TtsEmotionLlmDialog : DialogFragment() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(link)
             setOnClickListener {
+                val params = readParams(forTest = false) ?: return@setOnClickListener
                 val baseUrl = url.value()
                 val apiKey = key.value()
                 val modelName = model.value()
-                val params = readParams() ?: return@setOnClickListener
-                val oldParams = TtsEmotionTagger.currentLlmParams()
-                val changed = baseUrl != AppConfig.ttsEmotionLlmUrl ||
-                    modelName != AppConfig.ttsEmotionLlmModel || params != oldParams
-                val reload = (changed || apiKey != AppConfig.ttsEmotionLlmApiKey) &&
-                    BaseReadAloudService.isRun && AppConfig.ttsEmotionEnabled &&
+                val old = TtsEmotionTagger.currentLlmParams()
+                val changed = baseUrl != old.url || modelName != old.model || params != old.params
+                val reload = (changed || apiKey != old.apiKey) &&
+                    BaseReadAloudService.isRun && old.enabled &&
                     TtsEmotionTagger.normalizeMode(ReadAloud.httpTTS?.emotionTagMode) != TtsEmotionTagger.MODE_OFF
-                AppConfig.ttsEmotionLlmUrl = baseUrl
-                AppConfig.ttsEmotionLlmApiKey = apiKey
-                AppConfig.ttsEmotionLlmModel = modelName
-                AppConfig.ttsEmotionLlmReasoningEffort = params.reasoningEffort
-                AppConfig.ttsEmotionLlmMaxTokens = params.maxTokens
-                AppConfig.ttsEmotionLlmTemperature = temperature.value()
-                AppConfig.ttsEmotionLlmTimeoutSec = params.timeoutSec
+                ctx.defaultSharedPreferences.edit {
+                    putString(PreferKey.ttsEmotionLlmUrl, baseUrl)
+                    putString(PreferKey.ttsEmotionLlmApiKey, apiKey)
+                    putString(PreferKey.ttsEmotionLlmModel, modelName)
+                    putString(PreferKey.ttsEmotionLlmReasoningEffort, params.reasoningEffort)
+                    putInt(PreferKey.ttsEmotionLlmMaxTokens, params.maxTokens)
+                    putString(PreferKey.ttsEmotionLlmTemperature, temperature.value())
+                    putInt(PreferKey.ttsEmotionLlmTimeoutSec, params.timeoutSec)
+                }
                 if (changed) TtsEmotionTagger.clearCache()
                 if (reload) ReadAloud.upReadAloudClass(true)
                 parentFragmentManager.setFragmentResult(EMOTION_CONFIG, Bundle.EMPTY)

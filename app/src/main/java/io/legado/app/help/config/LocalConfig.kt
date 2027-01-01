@@ -41,75 +41,37 @@ by appCtx.getSharedPreferences("local", Context.MODE_PRIVATE) {
             putBoolean("privacyPolicyOk", value)
         }
 
-    val readHelpVersionIsLast: Boolean
-        get() = isLastVersion(1, "readHelpVersion", "firstRead")
+    // Keep help available from menus without triggering legacy onboarding.
+    val readHelpVersionIsLast get() = true
+    val backupHelpVersionIsLast get() = true
+    val readMenuHelpVersionIsLast get() = true
+    val bookSourcesHelpVersionIsLast get() = true
+    val webDavBookHelpVersionIsLast get() = true
+    val ruleHelpVersionIsLast get() = true
 
-    val backupHelpVersionIsLast: Boolean
-        get() = isLastVersion(1, "backupHelpVersion", "firstBackup")
+    class DataVersion(private val key: String, private val version: Int) {
+        val needsUpdate: Boolean
+            get() = LocalConfig.getInt(key, 0) < version
 
-    val readMenuHelpVersionIsLast: Boolean
-        get() = isLastVersion(1, "readMenuHelpVersion", "firstReadMenu")
+        fun markUpdated() {
+            LocalConfig.edit { putInt(key, version) }
+        }
+    }
 
-    val bookSourcesHelpVersionIsLast: Boolean
-        get() = isLastVersion(1, "bookSourceHelpVersion", "firstOpenBookSources")
+    val httpTtsVersion = DataVersion("httpTtsVersion", 6)
+    val txtTocRuleVersion = DataVersion("txtTocRuleVersion", 9)
+    val localBookTocVersion = DataVersion("localBookTocVersion", 1)
+    val modernThemeVersion = DataVersion("modernThemeVersion", 2)
+    val rssSourceVersion = DataVersion("rssSourceVersion", 6)
+    val dictRuleVersion = DataVersion("needUpDictRule", 2)
 
-    val webDavBookHelpVersionIsLast: Boolean
-        get() = isLastVersion(1, "webDavBookHelpVersion", "firstOpenWebDavBook")
-
-    val ruleHelpVersionIsLast: Boolean
-        get() = isLastVersion(1, "ruleHelpVersion")
-
-    val needUpHttpTTS: Boolean
-        get() = !isLastVersion(6, "httpTtsVersion")
-
-    val needUpTxtTocRule: Boolean
-        get() = !isLastVersion(9, "txtTocRuleVersion")
-
-    val needUpLocalBookToc: Boolean
-        get() = !isLastVersion(1, "localBookTocVersion")
-
-    val needUpModernTheme: Boolean
-        get() = !isLastVersion(2, "modernThemeVersion")
-
-    val needUpRssSources: Boolean
-        get() = !isLastVersion(6, "rssSourceVersion")
-
-    val needUpDictRule: Boolean
-        get() = !isLastVersion(2, "needUpDictRule")
+    val needUpModernTheme get() = modernThemeVersion.needsUpdate
 
     var versionCode
         get() = getLong(versionCodeKey, 0)
         set(value) {
             edit { putLong(versionCodeKey, value) }
         }
-
-    val isFirstOpenApp: Boolean
-        get() {
-            val value = getBoolean("firstOpen", true)
-            if (value) {
-                edit { putBoolean("firstOpen", false) }
-            }
-            return value
-        }
-
-    @Suppress("SameParameterValue")
-    private fun isLastVersion(
-        lastVersion: Int,
-        versionKey: String,
-        firstOpenKey: String? = null
-    ): Boolean {
-        var version = getInt(versionKey, 0)
-        if (version == 0 && firstOpenKey != null) {
-            if (!getBoolean(firstOpenKey, true)) {
-                version = 1
-            }
-        }
-        if (version < lastVersion) {
-            edit { putInt(versionKey, lastVersion) }
-            return false
-        }
-        return true
-    }
 
     var bookInfoDeleteAlert: Boolean
         get() = getBoolean("bookInfoDeleteAlert", true)

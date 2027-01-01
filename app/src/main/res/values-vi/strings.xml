@@ -1,21 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--App-->
-    <string name="app_name">ReadR</string>
-    <string name="app_name_a">ReadR</string>
-    <string name="receiving_shared_label">Legado·Tìm kiếm</string>
-    <string name="tip_perm_request_storage">Legado cần quyền truy cập bộ nhớ để tìm và đọc sách. Vui lòng vào "Cài đặt ứng dụng" để cấp "Quyền truy cập bộ nhớ".</string>
+    <string name="receiving_shared_label">ReadR·Tìm kiếm</string>
+    <string name="tip_perm_request_storage">ReadR cần quyền truy cập bộ nhớ để tìm và đọc sách. Vui lòng vào "Cài đặt ứng dụng" để cấp "Quyền truy cập bộ nhớ".</string>
 
     <!--Other-->
     <string name="menu_backup">Sao lưu</string>
     <string name="menu_restore">Khôi phục</string>
-    <string name="menu_import_old">Nhập dữ liệu Legado cũ</string>
-    <string name="webdav_cache_backup">Sao lưu sách đệm ngoại tuyến</string>
-    <string name="webdav_cache_backup_s">Xuất ra bộ nhớ cục bộ và sao lưu vào thư mục exports trong thư mục Legado</string>
     <string name="backup_path">Đường dẫn sao lưu</string>
     <string name="select_backup_path">Vui lòng chọn đường dẫn sao lưu.</string>
     <string name="menu_import_old_version">Nhập dữ liệu phiên bản cũ</string>
-    <string name="menu_import_github">Nhập dữ liệu từ Github</string>
     <string name="menu_replace_rule">Thay thế</string>
     <string name="menu_send">Gửi</string>
 
@@ -74,7 +68,6 @@
     <string name="other_setting">Cài đặt khác</string>
     <string name="other_setting_s">Một số cài đặt liên quan đến chức năng</string>
     <string name="about">Giới thiệu</string>
-    <string name="donate">Ủng hộ</string>
     <string name="exit">Thoát</string>
     <string name="exit_no_save">Chưa được lưu. Bạn có muốn tiếp tục chỉnh sửa?</string>
     <string name="read_style">Kiểu đọc</string>
@@ -99,7 +92,6 @@
     <string name="about_description">Đây là một phần mềm đọc mã nguồn mở được phát triển mới bằng Kotlin, chào mừng bạn tham gia.</string>
     <string name="app_share_description">ReadR download link:
 https://github.com/RAMU324E/ReadR/releases</string>
-    <string name="version_name">Phiên bản %s</string>
     <string name="pt_background_verification">Xác minh trong nền</string>
     <string name="ps_background_verification">Bạn có thể thao tác tự do khi đang xác minh nguồn sách</string>
     <string name="pt_auto_refresh">Tự động làm mới</string>
@@ -158,8 +150,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="ps_hide_navigation_bar">Ẩn các nút ảo khi đọc</string>
     <string name="pt_hide_navigation_bar">Ẩn thanh điều hướng</string>
     <string name="re_navigation_bar_color">Màu thanh điều hướng</string>
-    <string name="scoring">Đánh giá</string>
-    <string name="send_mail">Email</string>
     <string name="can_not_open">Mở thất bại</string>
     <string name="can_not_share">Chia sẻ thất bại</string>
     <string name="no_chapter">Không có chương</string>
@@ -187,7 +177,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="scan_image">Quét ảnh cục bộ</string>
     <string name="rule_summary">Mô tả quy tắc</string>
     <string name="share">Chia sẻ</string>
-    <string name="share_app">Chia sẻ tới</string>
     <string name="flow_sys">Theo hệ thống</string>
     <string name="add">Thêm</string>
     <string name="import_book_source">Nhập nguồn sách</string>
@@ -237,7 +226,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="origin_show">Nguồn: %s</string>
     <string name="import_replace_rule">Nhập quy tắc thay thế</string>
     <string name="import_replace_rule_on_line">Nhập quy tắc trực tuyến</string>
-    <string name="check_update_interval">Khoảng thời gian kiểm tra cập nhật</string>
     <string name="bookshelf_px_0">Theo danh sách gần đây</string>
     <string name="bookshelf_px_1">Theo thời gian cập nhật</string>
     <string name="bookshelf_px_2">Theo tên sách</string>
@@ -273,7 +261,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="bookmark_add">Thêm vào dấu trang</string>
     <string name="action_del">Xóa</string>
     <string name="load_over_time">Hết thời gian tải</string>
-    <string name="join_group">Theo dõi:%s</string>
     <string name="copy_complete">Sao chép thành công</string>
     <string name="bookshelf_management">Quản lý tủ sách</string>
     <string name="clear_bookshelf_s">Thao tác này sẽ xóa tất cả sách. Vui lòng cẩn thận.</string>
@@ -284,7 +271,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="text_bold">In đậm</string>
     <string name="text_font">Phông chữ</string>
     <string name="text">Văn bản</string>
-    <string name="home_page">Trang chủ</string>
     <string name="right">Phải</string>
     <string name="left">Trái</string>
     <string name="bottom">Dưới</string>
@@ -334,8 +320,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="menu_action_group">Nhóm</string>
     <string name="download_path">Đường dẫn bộ đệm</string>
     <string name="sys_file_picker">Bộ chọn tệp hệ thống</string>
-    <string name="new_version">Phiên bản mới</string>
-    <string name="download_update">Tải cập nhật</string>
     <string name="volume_key_page_on_play">Phím âm lượng lật trang khi đọc</string>
     <string name="tip_margin_change">Điều chỉnh lề</string>
     <string name="allow_update">Kích hoạt cập nhật</string>
@@ -345,7 +329,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="revert_selection">Đảo ngược</string>
     <string name="search_book_key">Tìm tên sách/tác giả</string>
     <string name="debug_hint">Tên sách, Tác giả, URL</string>
-    <string name="faq">Câu hỏi thường gặp</string>
     <string name="pt_show_all_find">Hiển thị tất cả Khám phá</string>
     <string name="ps_show_all_find">Hiển thị Khám phá của nguồn đã chọn nếu đóng</string>
     <string name="update_toc">Cập nhật chương</string>
@@ -476,7 +459,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="theme">Chủ đề</string>
     <string name="theme_mode">Chế độ chủ đề</string>
     <string name="theme_mode_desc">Chọn chủ đề bạn muốn</string>
-    <string name="join_qq_group">Tham gia nhóm QQ</string>
     <string name="bg_image_per">Đặt ảnh nền cần quyền truy cập bộ nhớ</string>
     <string name="input_book_source_url">Nhập địa chỉ nguồn sách</string>
     <string name="del_file">Xóa tệp</string>
@@ -511,8 +493,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="get_book_list_success">Lấy danh sách tìm kiếm thành công %d</string>
     <string name="non_null_name_url">Tên và URL không được để trống</string>
     <string name="gallery">Thư viện</string>
-    <string name="get_ali_pay_hb">Nhận bao lì xì AliPay</string>
-    <string name="non_update_url">Không có địa chỉ cập nhật</string>
     <string name="check_host_cookie">Đang mở trang chủ, sẽ tự động quay lại trang bắt đầu sau khi thành công</string>
     <string name="click_check_after_success">Sau khi đăng nhập thành công, vui lòng chạm vào biểu tượng ở góc trên bên phải để kiểm tra truy cập trang chủ</string>
     <string name="chapter">Chương</string>
@@ -644,7 +624,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="app_folder_picker">Bộ chọn thư mục ứng dụng</string>
     <string name="app_file_picker">Bộ chọn tệp ứng dụng</string>
     <string name="a10_permission_toast">Android 10+ không thể đọc và ghi tệp do hạn chế quyền</string>
-    <string name="add_to_text_context_menu_s">Nhấn giữ để hiển thị Legado·Tìm kiếm trong menu thao tác</string>
+    <string name="add_to_text_context_menu_s">Nhấn giữ để hiển thị ReadR·Tìm kiếm trong menu thao tác</string>
     <string name="add_to_text_context_menu_t">Thao tác văn bản hiển thị Tìm kiếm</string>
     <string name="record_log">Ghi nhật ký</string>
     <string name="log">Nhật ký</string>
@@ -687,21 +667,15 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="btn_default_s">Mặc định</string>
     <string name="main_menu">Menu chính</string>
     <string name="request_permission">Chạm để cấp quyền</string>
-    <string name="tip_local_perm_request_storage">Legado cần quyền truy cập bộ nhớ, vui lòng chạm vào nút "Cấp quyền" bên dưới, hoặc vào "Cài đặt"-"Quyền ứng dụng"-để mở quyền yêu cầu. Nếu quyền vẫn không hoạt động, vui lòng chạm vào "Chọn thư mục" ở góc trên bên phải để sử dụng bộ chọn thư mục hệ thống.</string>
+    <string name="tip_local_perm_request_storage">ReadR cần quyền truy cập bộ nhớ, vui lòng chạm vào nút "Cấp quyền" bên dưới, hoặc vào "Cài đặt"-"Quyền ứng dụng"-để mở quyền yêu cầu. Nếu quyền vẫn không hoạt động, vui lòng chạm vào "Chọn thư mục" ở góc trên bên phải để sử dụng bộ chọn thư mục hệ thống.</string>
     <string name="alouding_disable">Không thể đọc văn bản đã chọn ở chế độ đọc toàn văn</string>
     <string name="read_body_to_lh">Mở rộng đến phần cắt</string>
     <string name="toc_updateing">Đang cập nhật chương</string>
     <string name="media_button_on_exit_title">Nút tai nghe luôn khả dụng</string>
     <string name="media_button_on_exit_summary">Nút tai nghe khả dụng ngay cả khi thoát ứng dụng.</string>
     <string name="contributors">Người đóng góp</string>
-    <string name="contact">Liên hệ</string>
     <string name="license">Giấy phép</string>
     <string name="other">Khác</string>
-    <string name="official_account">ReadR</string>
-    <string name="follow_official_account">Theo dõi tài khoản WeChat chính thức</string>
-    <string name="wechat">WeChat</string>
-    <string name="thanks">Sự ủng hộ của bạn là động lực để tôi cập nhật</string>
-    <string name="about_official_account">ReadR</string>
     <string name="source_auto_changing">Đang đổi nguồn</string>
     <string name="click_to_apply">Chạm để tham gia</string>
     <string name="middle">Giữa</string>
@@ -741,14 +715,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="starting_download">Bắt đầu tải xuống</string>
     <string name="already_in_download">Sách này đã có trong danh sách tải xuống</string>
     <string name="click_to_open">Nhấn để mở</string>
-    <string name="follow_public_account_summary">ReadR</string>
-    <string name="weChat_appreciation_code">Mã boa WeChat</string>
-    <string name="alipay">AliPay</string>
-    <string name="alipay_red_envelope_search_code">Mã tìm kiếm bao lì xì AliPay</string>
-    <string name="alipay_red_envelope_copy">537954522 Nhấn để sao chép</string>
-    <string name="alipay_red_envelope_qr_code">Mã QR bao lì xì AliPay</string>
-    <string name="alipay_payment_qr_code">Mã QR AliPay</string>
-    <string name="qq_collection_qr_code">Mã QR bộ sưu tập QQ</string>
     <string name="contributors_summary">GitHub: RAMU324E/ReadR</string>
     <string name="clear_cache_summary">Xóa bộ đệm của sách và phông chữ đã tải xuống</string>
     <string name="default_cover">Bìa mặc định</string>
@@ -771,8 +737,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="show_brightness_view">Hiển thị widget độ sáng</string>
     <string name="language">Ngôn ngữ</string>
     <string name="import_rss_source">Nhập nguồn RSS</string>
-    <string name="donate_summary">Sự ủng hộ của bạn làm cho ứng dụng này tốt hơn</string>
-    <string name="about_summary">ReadR</string>
     <string name="read_record">Lịch sử đọc</string>
     <string name="del_read_record">Xóa lịch sử đọc</string>
     <string name="read_record_summary">Tóm tắt lịch sử đọc</string>
@@ -955,8 +919,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="use_replace">Sử dụng thay thế</string>
     <string name="scope_title">Áp dụng cho tiêu đề</string>
     <string name="scope_content">Áp dụng cho nội dung</string>
-    <string name="join_qq_channel">Tham gia kênh QQ</string>
-    <string name="qq_channel_summary">ReadR</string>
     <string name="menu_refresh_dur">Làm mới chương hiện tại</string>
     <string name="menu_refresh_after">Làm mới các chương sau</string>
     <string name="menu_refresh_all">Làm mới tất cả các chương</string>
@@ -1167,12 +1129,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="start_from">Bắt đầu từ</string>
     <string name="daily_chapters">Chương hàng ngày</string>
     <string name="start_chapter">Chương bắt đầu</string>
-    <string name="update_to_variant_title">Kiểm tra cập nhật tìm phiên bản</string>
-    <string name="update_to_variant_summary">Kiểm tra cập nhật khi tìm các phiên bản có chữ ký khác</string>
-    <string name="default_version">Hiện tại</string>
-    <string name="official_version">Phiên bản chính thức</string>
-    <string name="beta_release_version">Phiên bản beta</string>
-    <string name="beta_releaseA_version">Phiên bản song song</string>
     <string name="stream_read_aloud_audio">Phát âm thanh trực tuyến</string>
     <string name="stream_read_aloud_audio_summary">Tức là vừa tải vừa phát, khi mạng kém thì phát sẽ bị gián đoạn, chỉ có nguồn TTS mới có hiệu lực</string>
     <string name="pause_read_aloud_while_phone_calls_title">Tạm dừng đọc trong khi gọi điện</string>

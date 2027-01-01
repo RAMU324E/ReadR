@@ -14,6 +14,7 @@ import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.StringUtils
 import io.legado.app.utils.Utf8BomUtils
 import kotlinx.coroutines.CancellationException
+import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.nio.charset.Charset
@@ -93,6 +94,14 @@ class TextFile(private var book: Book) {
             }
 
             override fun toString(): String = delegate.toString()
+        }
+
+        internal fun windowSize(input: InputStream, start: Long, count: Int): Int {
+            if (input !is FileInputStream) return txtBufferSize
+            // SAF pipes may not report a usable file size.
+            val size = runCatching { input.channel.size() }.getOrNull() ?: return txtBufferSize
+            if (size <= 0) return txtBufferSize
+            return (size - start).coerceIn(count.toLong(), txtBufferSize.toLong()).toInt()
         }
 
         private fun readFully(
@@ -477,22 +486,20 @@ class TextFile(private var book: Book) {
             } else {
                 start
             }
-            val tempBuf = ByteArray(txtBufferSize)
-            val readLen = LocalBook.getBookInputStream(book).use { bis ->
+            val window = LocalBook.getBookInputStream(book).use { bis ->
+                val tempBuf = ByteArray(windowSize(bis, newBufferStart, count))
                 val skipped = skipFully(bis, newBufferStart)
-                if (skipped < newBufferStart) 0 else readFully(bis, tempBuf)
+                val readLen = if (skipped < newBufferStart) 0 else readFully(bis, tempBuf)
+                if (readLen == tempBuf.size) tempBuf else tempBuf.copyOf(readLen)
             }
             bufferStart = newBufferStart
-            txtBuffer = if (readLen == txtBufferSize) tempBuf else tempBuf.copyOf(readLen)
-            bufferEnd = bufferStart + readLen
+            txtBuffer = window
+            bufferEnd = bufferStart + window.size
         }
 
         val cached = txtBuffer
-        val buffer = if (cached != null && start >= bufferStart && end <= bufferEnd) {
-            cached.copyOfRange(
-                (start - bufferStart).toInt(),
-                (end - bufferStart).toInt()
-            )
+        val rawContent = if (cached != null && start >= bufferStart && end <= bufferEnd) {
+            String(cached, (start - bufferStart).toInt(), count, charset)
         } else {
             // Fallback if file was truncated before chapter.end
             val temp = ByteArray(count)
@@ -500,10 +507,9 @@ class TextFile(private var book: Book) {
                 val skipped = skipFully(bis, start)
                 if (skipped < start) 0 else readFully(bis, temp)
             }
-            if (actualRead == count) temp else temp.copyOf(actualRead)
+            String(temp, 0, actualRead, charset)
         }
 
-        val rawContent = String(buffer, charset)
         return TxtTocHelper.stripLeadingTitle(rawContent, chapter.title)
             .replace(padRegex, "　　")
     }

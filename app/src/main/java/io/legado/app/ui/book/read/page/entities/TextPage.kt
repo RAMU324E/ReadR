@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read.page.entities
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
@@ -51,8 +52,11 @@ data class TextPage(
     val charSize: Int get() = text.length.coerceAtLeast(1)
     val chapterPosition: Int get() = textLines.first().chapterPosition
     val searchResult = hashSetOf<TextColumn>()
+    private val clipRect = Rect()
     var isMsgPage: Boolean = false
     var canvasRecorder = CanvasRecorderFactory.create(true)
+    @Volatile
+    private var renderGeneration = 0
     var doublePage = false
     var paddingTop = ChapterProvider.paddingTop
     var isCompleted = false
@@ -305,7 +309,7 @@ data class TextPage(
             }
         } else {
             canvas.withTranslation(0f, relativeOffset) {
-                drawPage(view, this)
+                drawPage(view, this, cullToClip = true)
             }
         }
     }
@@ -325,9 +329,17 @@ data class TextPage(
         }
     }
 
-    private fun drawPage(view: ContentTextView, canvas: Canvas) {
+    private fun drawPage(view: ContentTextView, canvas: Canvas, cullToClip: Boolean) {
+        if (cullToClip && !canvas.getClipBounds(clipRect)) return
         for (i in lines.indices) {
             val line = lines[i]
+            // Inline images can extend arbitrarily far outside their text line.
+            if (cullToClip && (line.onlyTextColumn || line.isImage)) {
+                val pad = maxOf(line.height, line.titleBarHeight, 48f)
+                if (line.lineBottom + pad < clipRect.top || line.lineTop - pad > clipRect.bottom) {
+                    continue
+                }
+            }
             canvas.withTranslation(0f, line.lineTop) {
                 line.draw(view, this)
             }
@@ -336,12 +348,19 @@ data class TextPage(
 
     fun render(view: ContentTextView): Boolean {
         if (!isCompleted) return false
-        return canvasRecorder.recordIfNeeded(view.width, renderHeight) {
-            drawPage(view, this)
+        val generation = renderGeneration
+        val recorded = canvasRecorder.recordIfNeeded(view.width, renderHeight) {
+            drawPage(view, this, cullToClip = false)
         }
+        if (recorded && generation != renderGeneration) {
+            // endRecording can also clear a line's dirty flag mid-invalidation.
+            invalidateAll()
+        }
+        return recorded
     }
 
     fun invalidate() {
+        renderGeneration++
         canvasRecorder.invalidate()
     }
 

@@ -60,6 +60,11 @@ class MobiFile(var book: Book) {
         fun clear() {
             mFile = null
         }
+
+        fun extractCover(book: Book): Bitmap? {
+            val bytes = BookHelp.getBookPFD(book)?.use { MobiReader().readCover(it) } ?: return null
+            return LocalBook.decodeCover { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+        }
     }
 
     private var fileDescriptor: ParcelFileDescriptor? = null

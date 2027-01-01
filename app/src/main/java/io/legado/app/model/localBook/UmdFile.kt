@@ -1,12 +1,18 @@
 package io.legado.app.model.localBook
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.ParcelFileDescriptor
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
+import io.legado.app.help.book.BookHelp
 import io.legado.app.utils.DebugLog
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.printOnDebug
 import me.ag2s.umdlib.domain.UmdBook
 import me.ag2s.umdlib.umd.UmdReader
+import okio.buffer
+import okio.source
 import java.io.File
 import java.io.InputStream
 
@@ -47,6 +53,36 @@ class UmdFile(var book: Book) {
         override fun upBookInfo(book: Book) {
             return getUFile(book).upBookInfo()
         }
+
+        // Skip chapter blocks instead of inflating the entire book in UmdReader.
+        fun extractCover(book: Book): Bitmap? {
+            val descriptor = BookHelp.getBookPFD(book) ?: return null
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).source().buffer().use { input ->
+                if (input.readIntLe() != 0xde9a9b89.toInt()) return null
+                var marker = input.readByte().toInt()
+                while (marker == '#'.code) {
+                    val type = input.readShortLe().toInt()
+                    input.skip(1) // flags
+                    val size = input.readByte().toInt() and 0xff
+                    require(size >= 5)
+                    input.skip(size - 5L)
+                    marker = input.readByte().toInt()
+                    while (marker == '$'.code) {
+                        input.skip(4) // block identifier
+                        val length = input.readIntLe() - 9L
+                        require(length >= 0)
+                        if (type == 130) {
+                            if (length > 16L * 1024 * 1024) return null
+                            val bytes = input.readByteArray(length)
+                            return LocalBook.decodeCover { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+                        }
+                        input.skip(length)
+                        marker = input.readByte().toInt()
+                    }
+                }
+                return null
+            }
+        }
     }
 
 
@@ -64,8 +100,7 @@ class UmdFile(var book: Book) {
     }
 
     private fun readUmd(): UmdBook? {
-        val input = LocalBook.getBookInputStream(book)
-        return UmdReader().read(input)
+        return LocalBook.getBookInputStream(book).use { UmdReader().read(it) }
     }
 
     private fun upBookCover(fastCheck: Boolean = false) {

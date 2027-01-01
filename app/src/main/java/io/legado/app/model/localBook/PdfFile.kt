@@ -8,13 +8,11 @@ import androidx.core.graphics.createBitmap
 import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
-import io.legado.app.help.book.getLocalUri
+import io.legado.app.help.book.BookHelp
 import io.legado.app.utils.BitmapUtils
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.SystemUtils
-import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.printOnDebug
-import splitties.init.appCtx
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -60,6 +58,28 @@ class PdfFile(var book: Book) {
             return getPFile(book).getImage(href)
         }
 
+        fun extractCover(book: Book): Bitmap? {
+            return BookHelp.getBookPFD(book)?.use { descriptor ->
+                PdfRenderer(descriptor).use { openPdfPage(it, 0, cover = true) }
+            }
+        }
+
+        private fun openPdfPage(renderer: PdfRenderer, index: Int, cover: Boolean = false): Bitmap? {
+            if (index >= renderer.pageCount) return null
+            return renderer.openPage(index).use { page ->
+                val width = if (cover) minOf(1080, SystemUtils.screenWidthPx) else SystemUtils.screenWidthPx
+                val height = width.toDouble() * page.height / page.width
+                val bitmap = if (cover && height > 1600) {
+                    createBitmap((1600.0 * page.width / page.height).toInt().coerceAtLeast(1), 1600)
+                } else {
+                    createBitmap(width, height.toInt().coerceAtLeast(1))
+                }
+                bitmap.apply {
+                    eraseColor(Color.WHITE)
+                    page.render(this, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                }
+            }
+        }
     }
 
     /**
@@ -85,19 +105,8 @@ class PdfFile(var book: Book) {
      * @return
      */
     private fun readPdf(): PdfRenderer? {
-        val uri = book.getLocalUri()
-        if (uri.isContentScheme()) {
-            fileDescriptor = appCtx.contentResolver.openFileDescriptor(uri, "r")?.also {
-                pdfRenderer = PdfRenderer(it)
-            }
-        } else {
-            fileDescriptor =
-                ParcelFileDescriptor.open(File(uri.path!!), ParcelFileDescriptor.MODE_READ_ONLY)
-                    ?.also {
-                        pdfRenderer = PdfRenderer(it)
-                    }
-        }
-        return pdfRenderer
+        fileDescriptor = BookHelp.getBookPFD(book)
+        return fileDescriptor?.let { PdfRenderer(it) }
     }
 
     /**
@@ -109,30 +118,6 @@ class PdfFile(var book: Book) {
         fileDescriptor?.close()
     }
 
-
-    /**
-     * 渲染PDF页面
-     * 根据index打开pdf页面,并渲染到Bitmap
-     *
-     * @param renderer
-     * @param index
-     * @return
-     */
-    private fun openPdfPage(renderer: PdfRenderer, index: Int): Bitmap? {
-        if (index >= renderer.pageCount) {
-            return null
-        }
-        return renderer.openPage(index).use { page ->
-            createBitmap(
-                SystemUtils.screenWidthPx,
-                (SystemUtils.screenWidthPx.toDouble() * page.height / page.width).toInt()
-            ).apply {
-                this.eraseColor(Color.WHITE)
-                page.render(this, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            }
-        }
-
-    }
 
     private fun getContent(chapter: BookChapter): String? =
         if (pdfRenderer == null) {
@@ -201,7 +186,7 @@ class PdfFile(var book: Book) {
                     return
                 }
                 FileOutputStream(FileUtils.createFileIfNotExist(book.coverUrl!!)).use { out ->
-                    openPdfPage(renderer, 0)?.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    openPdfPage(renderer, 0, cover = true)?.compress(Bitmap.CompressFormat.JPEG, 90, out)
                     out.flush()
                 }
             }

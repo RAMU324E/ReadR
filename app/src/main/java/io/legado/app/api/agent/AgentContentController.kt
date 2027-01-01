@@ -26,6 +26,7 @@ import io.legado.app.help.book.isType
 import io.legado.app.help.book.isUmd
 import io.legado.app.help.book.isUpError
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.storage.resolveExternalDocumentFile
 import io.legado.app.model.ReadBook
 import io.legado.app.model.localBook.EpubFile
 import io.legado.app.model.localBook.MobiFile
@@ -134,7 +135,17 @@ internal data class ChapterText(
 private fun Book.hasReadableFile(): Boolean = try {
     val uri = Uri.parse(bookUrl)
     when (uri.scheme) {
-        "content" -> appCtx.contentResolver.openInputStream(uri)?.use { it.read() >= 0 } == true
+        "content" -> {
+            val readable = try {
+                appCtx.contentResolver.openInputStream(uri)?.use { it.read() >= 0 } == true
+            } catch (_: Exception) {
+                false
+            }
+            // Migrated SAF grants may be unavailable even when the file is readable.
+            readable || resolveExternalDocumentFile(bookUrl)?.let {
+                it.isFile && it.canRead() && it.length() > 0
+            } == true
+        }
         "file", null -> File(if (uri.scheme == null) bookUrl else uri.path.orEmpty()).let {
             it.isFile && it.canRead()
         }

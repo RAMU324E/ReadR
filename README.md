@@ -63,7 +63,7 @@
 
 ### Agent / MCP 自动化接口（`mcp/`）
 - **端内 `/api/agent/*` 领域接口（34 个端点）**：在「我的 → 其他设置 → Web 服务」中提供默认关闭的「Agent / MCP 接口」开关、一键复制/重置的随机 API Token 以及可选「仅限本机 USB / ADB 访问」开关（全部 Agent 偏好项自动排除在云端/本地备份之外）；修复 `WebService` 在无 Wi-Fi 环境下无法启动的问题，支持纯 USB `adb forward` 离线直连。
-- **电脑端 TypeScript MCP Server（[mcp/](mcp/README.md)）**：基于官方 `@modelcontextprotocol/sdk` 与 `zod` 实现标准 `stdio` MCP 服务，支持 USB ADB 自动读取 Token 与动态端口回退，按只读（16 个）、修改/执行（12 个）、删除（6 个）清晰标注权限并开箱适配 Antigravity / Claude Code / Codex / Cursor；支持：
+- **电脑端 TypeScript MCP Server（[mcp/](mcp/README.md)）**：基于官方 `@modelcontextprotocol/sdk` 与 `zod` 实现标准 `stdio` MCP 服务。USB / ADB 连接自动转发端口，Release 包（`io.readr.app`）必须配置 `READR_TOKEN`，仅 Debug 包（`io.legado.app.debug`）支持通过 `adb shell run-as` 自动读取 Token。按只读（16 个）、修改/执行（12 个）、删除（6 个）清晰标注权限并开箱适配 Antigravity / Claude Code / Codex / Cursor；支持：
   - **统一检索与配置修改**：`readr_find` 一键跨书架、目录、单书已缓存全文、书签、书源、规则、TTS 与可搜索设置目录查找；`readr_list_settings` / `readr_update_settings`（含全部 8 项 AI 情感打标全局参数与 `volumeKeyPageOnPlay`，API Key 脱敏只写、换源自动清旧 Key 与热重载朗读）与 `readr_get/update_reader_style`（实时调整字号/行距/边距/预设）。
   - **防剧透伴读与书架管理**：读取章节与搜索默认受当前阅读进度上限与纯本地/缓存读取保护（绝不隐式联网或触发 WebDAV 下载），支持书签笔记读写、单书覆写（净化/注音朗读/TTS 引擎）与活跃阅读页实时同步、本地传书。
   - **书源、净化、分章与 TTS / 情感打标全闭环**：支持书源 CRUD 与串行加锁的 HTTP 调试日志、替换净化规则实章试跑、TXT 目录规则 512KB 安全预览、在线 TTS 引擎脱敏管理（含 `emotionTagMode` / `emotionStyleOptions`）与连通性测试、`readr_test_tts_emotion` 情感打标干跑预览，以及脱敏诊断摘要。

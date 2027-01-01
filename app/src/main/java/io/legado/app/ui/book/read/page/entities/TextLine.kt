@@ -229,7 +229,7 @@ data class TextLine(
             val quoted = !isTitle &&
                 (quoteLineKind == TypographyStyleHelper.QUOTE_PRIMARY ||
                     quoteLineKind == TypographyStyleHelper.QUOTE_INNER) &&
-                !AppConfig.isEInkMode && AppConfig.quoteHighlightEnable
+                ChapterProvider.quoteColors.enabled
             paint.color = when {
                 isReadAloud -> ThemeStore.accentColor
                 quoted -> ChapterProvider.resolveQuoteColor(quoteLineKind)
@@ -395,7 +395,7 @@ data class TextLine(
         }
 
         internal fun useQuoteBold(paint: Paint): Boolean =
-            AppConfig.quoteBoldEnable && !paint.isFakeBoldText && paint.typeface?.isBold != true
+            ChapterProvider.quoteColors.bold && !paint.isFakeBoldText && paint.typeface?.isBold != true
 
         const val QUOTE_LINE_MIXED: Byte = 3
         val emptyTextLine = TextLine()

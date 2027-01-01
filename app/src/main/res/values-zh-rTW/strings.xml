@@ -1,20 +1,14 @@
 <resources>
     <!--App-->
-    <string name="app_name">ReadR</string>
-    <string name="app_name_a">ReadR</string>
-    <string name="receiving_shared_label">閱讀·搜尋</string>
+    <string name="receiving_shared_label">ReadR·搜尋</string>
     <string name="tip_perm_request_storage">閱讀需要存取記憶卡權限，請前往「設定」—「應用程式權限」—打開所需權限</string>
 
     <!--Other-->
     <string name="menu_backup">備份</string>
     <string name="menu_restore">復原</string>
-    <string name="menu_import_old">匯入閱讀資料</string>
-    <string name="webdav_cache_backup">離線快取書籍備份</string>
-    <string name="webdav_cache_backup_s">匯出本機同時備份到legado資料夾下exports目錄</string>
     <string name="backup_path">備份路徑</string>
     <string name="select_backup_path">請選擇備份路徑</string>
     <string name="menu_import_old_version">匯入舊版資料</string>
-    <string name="menu_import_github">匯入Github資料</string>
     <string name="menu_replace_rule">淨化取代</string>
     <string name="menu_send">傳送</string>
 
@@ -69,7 +63,6 @@
     <string name="other_setting">其它設定</string>
     <string name="other_setting_s">與功能相關的一些設定</string>
     <string name="about">關於</string>
-    <string name="donate">捐贈</string>
     <string name="exit">退出</string>
     <string name="exit_no_save">尚未儲存，是否繼續編輯</string>
     <string name="read_style">閱讀樣式設定</string>
@@ -96,7 +89,6 @@
     </string>
     <string name="app_share_description">ReadR 下载地址：
 https://github.com/RAMU324E/ReadR/releases</string>
-    <string name="version_name">Version %s</string>
     <string name="pt_background_verification">後臺校驗書源</string>
     <string name="ps_background_verification">打開後可以在校驗書源時自由操作</string>
     <string name="pt_auto_refresh">自動重新整理</string>
@@ -108,10 +100,12 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="migrate_from_old_app_summary">直接從已安裝的舊版/Debug 版遷移書架、進度、書源、TTS 與本機書籍</string>
     <string name="migration_export_title">一鍵遷移資料到新版閱讀R</string>
     <string name="migration_export_summary">接收方：%1$s\n\n書架：%2$d 本\n書源：%3$d 個\nHTTP 朗讀引擎：%4$d 個\n私有目錄本機書籍：%5$d 本（%6$.1f MB）\n\n將一併傳輸備份密碼。接收方的同名資料可能被覆寫。</string>
-    <string name="migration_extras">同時遷移 AI 情感 API Key 與私有目錄本機書籍</string>
+    <string name="migration_include_private_books">包含私有本地書籍檔案</string>
+    <string name="migration_include_llm_api_key">包含 AI 情感標註 API Key</string>
+    <string name="migration_peer_outdated_hint">舊版除錯包尚未支援直接遷移到新版，請先升級除錯包或改用本地備份還原。</string>
+    <string name="migration_failed_detail">遷移失敗：%1$s</string>
     <string name="migration_confirm_export">一鍵匯出並遷移</string>
     <string name="migration_progress">正在遷移資料…</string>
-    <string name="migration_failure">遷移失敗，請檢查儲存空間後在「備份與復原」重試。</string>
     <string name="migration_complete">遷移完成</string>
     <string name="migration_result">書架：%1$d 本\n書源：%2$d 個\nHTTP 朗讀引擎：%3$d 個\n已複製私有書籍：%4$d 本\n略過的私有書籍：%5$d 本</string>
     <string name="migration_key_restored">已遷移 AI 情感 API Key</string>
@@ -124,6 +118,12 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="migration_prompt">是否一鍵遷移書架、閱讀進度、書源、朗讀引擎、排版設定與本機書籍？</string>
     <string name="migration_start">一鍵遷移</string>
     <string name="migration_later">稍後再說</string>
+    <string name="all_files_access">所有檔案存取權限</string>
+    <string name="grant_all_files_access">去授權</string>
+    <string name="all_files_later">稍後</string>
+    <string name="external_book_access">請授予「所有檔案存取權限」以開啟外部目錄中的這本書，無需重新匯入。</string>
+    <string name="migration_external_books">偵測到 %1$d 本外部目錄本機書籍，請授予「所有檔案存取權限」後即可直接開啟，無需重新匯入。</string>
+    <string name="all_files_settings_unavailable">請在系統設定中為本應用程式開啟「所有檔案存取權限」。</string>
     <string name="web_dav_set">WebDav設定</string>
     <string name="web_dav_set_import_old">WebDav設定/匯入舊版本資料</string>
     <string name="backup">備份</string>
@@ -175,8 +175,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="ps_hide_navigation_bar">閱讀介面隱藏虛擬按鍵</string>
     <string name="pt_hide_navigation_bar">隱藏導航欄</string>
     <string name="re_navigation_bar_color">導航欄顏色</string>
-    <string name="scoring">評分</string>
-    <string name="send_mail">發送郵件</string>
     <string name="can_not_open">無法打開</string>
     <string name="can_not_share">分享失敗</string>
     <string name="no_chapter">無章節</string>
@@ -204,7 +202,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="scan_image">掃描本機圖片</string>
     <string name="rule_summary">規則說明</string>
     <string name="share">分享</string>
-    <string name="share_app">軟體分享</string>
     <string name="flow_sys">跟隨系統</string>
     <string name="add">新增</string>
     <string name="import_book_source">匯入書源</string>
@@ -254,7 +251,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="origin_show">來源：%s</string>
     <string name="import_replace_rule">匯入取代規則</string>
     <string name="import_replace_rule_on_line">匯入線上規則</string>
-    <string name="check_update_interval">檢查更新間隔</string>
     <string name="bookshelf_px_0">按閱讀時間</string>
     <string name="bookshelf_px_1">按更新時間</string>
     <string name="bookshelf_px_2">按書名</string>
@@ -291,7 +287,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="bookmark_add">新增書籤</string>
     <string name="action_del">刪除</string>
     <string name="load_over_time">載入超時</string>
-    <string name="join_group">關注：%s</string>
     <string name="copy_complete">已複製</string>
     <string name="bookshelf_management">書架管理</string>
     <string name="clear_bookshelf_s">這將會刪除所有書籍，請謹慎操作。</string>
@@ -302,7 +297,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="text_bold">加粗</string>
     <string name="text_font">字體</string>
     <string name="text">文字</string>
-    <string name="home_page">軟體首頁</string>
     <string name="right">右</string>
     <string name="left">左</string>
     <string name="bottom">下</string>
@@ -352,8 +346,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="menu_action_group">分組</string>
     <string name="download_path">內容快取路徑</string>
     <string name="sys_file_picker">系統檔案選擇器</string>
-    <string name="new_version">新版本</string>
-    <string name="download_update">下載更新</string>
     <string name="volume_key_page_on_play">朗讀時音量鍵翻頁</string>
     <string name="tip_margin_change">Tip邊距跟隨邊距調整</string>
     <string name="allow_update">允許更新</string>
@@ -363,7 +355,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="revert_selection">反選</string>
     <string name="search_book_key">搜尋書名、作者</string>
     <string name="debug_hint">書名、作者、URL</string>
-    <string name="faq">常見問題</string>
     <string name="pt_show_all_find">顯示所有發現</string>
     <string name="ps_show_all_find">關閉則只顯示勾選源的發現</string>
     <string name="update_toc">更新目錄</string>
@@ -494,7 +485,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="theme">主題</string>
     <string name="theme_mode">主題模式</string>
     <string name="theme_mode_desc">選擇主題模式</string>
-    <string name="join_qq_group">加入QQ群</string>
     <string name="bg_image_per">獲取背景圖片需儲存權限</string>
     <string name="input_book_source_url">輸入書源網址</string>
     <string name="del_file">刪除文件</string>
@@ -529,8 +519,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="get_book_list_success">搜尋列表獲取成功%d</string>
     <string name="non_null_name_url">名稱和URL不能為空</string>
     <string name="gallery">圖庫</string>
-    <string name="get_ali_pay_hb">領支付寶紅包</string>
-    <string name="non_update_url">沒有獲取到更新地址</string>
     <string name="check_host_cookie">正在打開首頁，成功自動返回主介面</string>
     <string name="click_check_after_success">登入成功後請點擊右上角圖示進行首頁訪問測試</string>
     <string name="chapter">章</string>
@@ -662,7 +650,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="app_folder_picker">內建資料夾選擇器</string>
     <string name="app_file_picker">內建資料夾選擇器</string>
     <string name="a10_permission_toast">Android10以上因權限限制可能無法讀寫文件</string>
-    <string name="add_to_text_context_menu_s">長按文字在操作選單中顯示閱讀·搜尋</string>
+    <string name="add_to_text_context_menu_s">長按文字在操作選單中顯示ReadR·搜尋</string>
     <string name="add_to_text_context_menu_t">文字操作顯示搜尋</string>
     <string name="record_log">記錄日誌</string>
     <string name="log">日誌</string>
@@ -711,14 +699,8 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="media_button_on_exit_title">全程響應耳機按鍵</string>
     <string name="media_button_on_exit_summary">即使退出軟體也響應耳機按鍵</string>
     <string name="contributors">開發人員</string>
-    <string name="contact">聯繫我們</string>
     <string name="license">開源許可</string>
     <string name="other">其它</string>
-    <string name="official_account">ReadR</string>
-    <string name="follow_official_account">關注公眾號</string>
-    <string name="wechat">微信</string>
-    <string name="thanks">您的支援是我更新的動力</string>
-    <string name="about_official_account">ReadR</string>
     <string name="source_auto_changing">正在自動換源</string>
     <string name="click_to_apply">點擊加入</string>
     <string name="middle">中</string>
@@ -758,14 +740,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="starting_download">正在啟動下載</string>
     <string name="already_in_download">該書已在下載列表</string>
     <string name="click_to_open">點擊打開</string>
-    <string name="follow_public_account_summary">ReadR</string>
-    <string name="weChat_appreciation_code">微信讚賞碼</string>
-    <string name="alipay">支付寶</string>
-    <string name="alipay_red_envelope_search_code">支付寶紅包搜尋碼</string>
-    <string name="alipay_red_envelope_copy">537954522 點擊複製</string>
-    <string name="alipay_red_envelope_qr_code">支付寶紅包二維碼</string>
-    <string name="alipay_payment_qr_code">支付寶收款二維碼</string>
-    <string name="qq_collection_qr_code">QQ收款二維碼</string>
     <string name="contributors_summary">GitHub: RAMU324E/ReadR</string>
     <string name="clear_cache_summary">清除已下載書籍和字體快取</string>
     <string name="default_cover">預設封面</string>
@@ -788,8 +762,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="show_brightness_view">顯示亮度調節控制項</string>
     <string name="language">語言</string>
     <string name="import_rss_source">匯入訂閱源</string>
-    <string name="donate_summary">您的支援是我更新的動力</string>
-    <string name="about_summary">ReadR</string>
     <string name="read_record">閱讀記錄</string>
     <string name="del_read_record">刪除閲讀記錄</string>
     <string name="read_record_summary">閱讀時間記錄</string>
@@ -972,8 +944,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="use_replace">使用取代</string>
     <string name="scope_title">作用於標題</string>
     <string name="scope_content">作用於正文</string>
-    <string name="join_qq_channel">加入QQ頻道</string>
-    <string name="qq_channel_summary">ReadR</string>
     <string name="menu_refresh_dur">重新整理目前章節</string>
     <string name="menu_refresh_after">重新整理之後章節</string>
     <string name="menu_refresh_all">重新整理全部章節</string>
@@ -1189,12 +1159,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="start_from">起始日期</string>
     <string name="daily_chapters">日更章數</string>
     <string name="start_chapter">開始篇章</string>
-    <string name="update_to_variant_title">检查更新查找版本</string>
-    <string name="update_to_variant_summary">检查更新时查找其他签名版本</string>
-    <string name="default_version">当前</string>
-    <string name="official_version">正式版</string>
-    <string name="beta_release_version">测试版</string>
-    <string name="beta_releaseA_version">共存版</string>
     <string name="stream_read_aloud_audio">流式播放音频</string>
     <string name="stream_read_aloud_audio_summary">即边下边播，网络不好时播放会断断续续，仅TTS源有效</string>
     <string name="pause_read_aloud_while_phone_calls_title">来电期间暂停朗读</string>

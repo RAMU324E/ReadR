@@ -75,7 +75,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * js扩展类, 在js中通过java变量调用
- * 添加方法，请更新文档/legado/app/src/main/assets/help/JsHelp.md
+ * 添加方法，请更新文档 app/src/main/assets/web/help/md/jsHelp.md
  * 所有对于文件的读写删操作都是相对路径,只能操作阅读缓存内的文件
  * /android/data/{package}/cache/...
  */

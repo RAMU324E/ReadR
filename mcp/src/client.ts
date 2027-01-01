@@ -7,6 +7,9 @@ import { promisify } from "node:util";
 type Args = Record<string, unknown>;
 type AdbRunner = (args: string[], signal: AbortSignal) => Promise<string | void>;
 const run = promisify(execFile);
+const debugPackage = "io.legado.app.debug";
+const tokenHelp = "For release io.readr.app, set READR_TOKEN manually from ReadR → 我的 → 其他设置 → Agent / MCP 接口. " +
+  "READR_ADB_AUTO=1 or READR_ADB_SERIAL enables port forwarding. Automatic token lookup via run-as is Debug-only (" + debugPackage + ").";
 
 async function runAdb(args: string[], signal: AbortSignal): Promise<string> {
   const { stdout } = await run("adb", args, { signal, windowsHide: true, encoding: "utf8" });
@@ -46,7 +49,7 @@ export class ReadrClient {
     }
     this.token = env.READR_TOKEN?.trim() ?? "";
     this.staticToken = Boolean(this.token);
-    this.packageName = env.READR_PACKAGE?.trim() || "io.legado.app.debug";
+    this.packageName = env.READR_PACKAGE?.trim() || debugPackage;
     this.timeout = Number(env.READR_TIMEOUT_MS || 30_000);
     if (!Number.isInteger(this.timeout) || this.timeout < 1 || this.timeout > 2_147_483_647) {
       throw new Error("READR_TIMEOUT_MS must be a positive integer up to 2147483647");
@@ -68,18 +71,18 @@ export class ReadrClient {
 
   private async resolveToken(signal: AbortSignal, forceRefresh = false): Promise<string> {
     if (this.token && !forceRefresh) return this.token;
-    if (!this.adbPrefix) {
-      throw new Error("Set READR_TOKEN to the Agent API Token from ReadR (or set READR_ADB_AUTO=1 / READR_ADB_SERIAL to auto-read via ADB).");
+    if (!this.adbPrefix || this.packageName === "io.readr.app") {
+      throw new Error("Missing READR_TOKEN. " + tokenHelp);
     }
     const xml = await this.adb(
       [...this.adbPrefix, "shell", "run-as", this.packageName, "cat", `shared_prefs/${this.packageName}_preferences.xml`],
       signal
     ).catch(() => {
-      throw new Error("adb token lookup failed: check USB authorization, READR_ADB_SERIAL (adb devices), or set READR_TOKEN manually.");
+      throw new Error("ADB token lookup failed. Check USB authorization and READR_ADB_SERIAL (adb devices). " + tokenHelp);
     });
     const found = typeof xml === "string" ? parsePrefToken(xml) : "";
     if (!found) {
-      throw new Error("Agent API Token not found on device via ADB. Enable Agent / MCP 接口 in ReadR → 我的 → 其它设置 first, or set READR_TOKEN.");
+      throw new Error("Agent API Token not found via ADB. Enable the Agent / MCP API in ReadR. " + tokenHelp);
     }
     this.token = found;
     return found;

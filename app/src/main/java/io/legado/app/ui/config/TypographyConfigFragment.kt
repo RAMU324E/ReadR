@@ -112,13 +112,29 @@ class TypographyConfigFragment : PreferenceFragment(),
     }
 }
 
+internal const val UPDATE_TYPOGRAPHY = 12
+
+// The quick sheet, preferences and API can all batch several changes in one notification.
+internal data class TypographyLayout(
+    val highlight: Boolean = AppConfig.quoteHighlightEnable,
+    val bold: Boolean = AppConfig.quoteBoldEnable,
+    val inner: Boolean = AppConfig.quoteInnerDistinct,
+    val pangu: Boolean = AppConfig.panguSpacingEnable,
+    val titleDecor: String = AppConfig.titleDecorStyle,
+    val sceneDivider: String = AppConfig.sceneDividerStyle,
+    val rubyScale: Int = AppConfig.rubyFontScale,
+    val zhLayout: Boolean = ReadBookConfig.useZhLayout,
+    val fullJustify: Boolean = ReadBookConfig.textFullJustify,
+    val bottomJustify: Boolean = ReadBookConfig.textBottomJustify,
+)
+
 private val typographyHandler = Handler(Looper.getMainLooper())
 private val updateReader = Runnable {
-    postEvent(EventBus.UP_CONFIG, arrayListOf(8, 5))
+    postEvent(EventBus.UP_CONFIG, arrayListOf(UPDATE_TYPOGRAPHY))
 }
 
 internal fun notifyTypographyChanged() {
-    // Apply a multi-key color edit after all preference listeners have run, with one relayout.
+    // Apply a multi-key edit once, after all preference listeners have run.
     typographyHandler.removeCallbacks(updateReader)
     typographyHandler.post(updateReader)
 }

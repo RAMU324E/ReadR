@@ -142,13 +142,18 @@ class HttpReadAloudService : BaseReadAloudService(),
     private val ttsFolderPath: String by lazy {
         cacheDir.absolutePath + File.separator + "httpTTS" + File.separator
     }
-    private val cache by lazy {
-        SimpleCache(
-            File(cacheDir, "httpTTS_cache"),
-            LeastRecentlyUsedCacheEvictor(128 * 1024 * 1024),
-            StandaloneDatabaseProvider(appCtx)
-        )
-    }
+    private val cacheLock = Any()
+    private var cacheDestroyed = false
+    private var simpleCache: SimpleCache? = null
+    private val cache: SimpleCache
+        get() = synchronized(cacheLock) {
+            if (cacheDestroyed) throw CancellationException("TTS service destroyed")
+            simpleCache ?: SimpleCache(
+                File(cacheDir, "httpTTS_cache"),
+                LeastRecentlyUsedCacheEvictor(128 * 1024 * 1024),
+                StandaloneDatabaseProvider(appCtx)
+            ).also { simpleCache = it }
+        }
     private val cacheDataSinkFactory by lazy {
         CacheDataSink.Factory()
             .setCache(cache)
@@ -181,7 +186,11 @@ class HttpReadAloudService : BaseReadAloudService(),
         exoPlayer.stop()
         cancelActiveDownload()
         exoPlayer.release()
-        cache.release()
+        synchronized(cacheLock) {
+            cacheDestroyed = true
+            simpleCache?.release()
+            simpleCache = null
+        }
         Coroutine.async {
             removeCacheFile()
         }

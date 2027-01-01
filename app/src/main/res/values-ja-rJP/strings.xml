@@ -1,21 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--App-->
-    <string name="app_name">ReadR</string>
-    <string name="app_name_a">ReadR</string>
-    <string name="receiving_shared_label">Legado·search</string>
-    <string name="tip_perm_request_storage">Legado needs storage access to find and read books. please go "App Settings" to allow "Storage permission".</string>
+    <string name="receiving_shared_label">ReadR·search</string>
+    <string name="tip_perm_request_storage">ReadR needs storage access to find and read books. please go "App Settings" to allow "Storage permission".</string>
 
     <!--Other-->
     <string name="menu_backup">Home</string>
     <string name="menu_restore">Restore</string>
-    <string name="menu_import_old">Import Legado data</string>
-    <string name="webdav_cache_backup">Offline cache book backup</string>
-    <string name="webdav_cache_backup_s">Export to local and back up to the exports directory under the legado folder</string>
     <string name="backup_path">Backup to</string>
     <string name="select_backup_path">Please select a backup path.</string>
     <string name="menu_import_old_version">Import legacy data</string>
-    <string name="menu_import_github">Import github data</string>
     <string name="menu_replace_rule">Replacement</string>
     <string name="menu_send">Send</string>
 
@@ -54,7 +48,7 @@
     <string name="custom_export_section">カスタムEPUBエクスポートの章</string>
     <string name="last_read">Last reading</string>
     <string name="update_log">What\'s new</string>
-    <string name="bookshelf_empty">The bookshelf is still empty. Search for books or add them from discovery! \n if you use it for the first time, please open legado.top get help!</string>
+    <string name="bookshelf_empty">ReadR の本棚は空です。書籍を検索するか、端末から読み込んでください。</string>
     <string name="action_search">Search</string>
     <string name="action_download">Download</string>
     <string name="layout_list">List</string>
@@ -75,7 +69,6 @@
     <string name="other_setting">Other settings</string>
     <string name="other_setting_s">Some function-related settings</string>
     <string name="about">About</string>
-    <string name="donate">Donations</string>
     <string name="exit">Exit</string>
     <string name="exit_no_save">It has not been saved. Do you want to continue editing?</string>
     <string name="read_style">Book styles</string>
@@ -102,7 +95,6 @@
     </string>
     <string name="app_share_description">ReadR download link:
 https://github.com/RAMU324E/ReadR/releases</string>
-    <string name="version_name">Version %s</string>
     <string name="pt_background_verification">Background-verification</string>
     <string name="ps_background_verification">you can operate freely when verifying the book source</string>
     <string name="pt_auto_refresh">Auto-refresh</string>
@@ -161,8 +153,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="ps_hide_navigation_bar">Hide virtual buttons when reading</string>
     <string name="pt_hide_navigation_bar">Hide navigation bar</string>
     <string name="re_navigation_bar_color">Navigation bar color</string>
-    <string name="scoring">Rating</string>
-    <string name="send_mail">Email</string>
     <string name="can_not_open">Open failed</string>
     <string name="can_not_share">Share failed</string>
     <string name="no_chapter">No chapters</string>
@@ -190,7 +180,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="scan_image">Scan local images</string>
     <string name="rule_summary">Rules description</string>
     <string name="share">Share</string>
-    <string name="share_app">Share to</string>
     <string name="flow_sys">Follow system</string>
     <string name="add">Add</string>
     <string name="import_book_source">Import book sources</string>
@@ -240,7 +229,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="origin_show">Origin: %s</string>
     <string name="import_replace_rule">Import replace rules</string>
     <string name="import_replace_rule_on_line">Import online rules</string>
-    <string name="check_update_interval">Check interval for updates</string>
     <string name="bookshelf_px_0">By recent list</string>
     <string name="bookshelf_px_1">By update time</string>
     <string name="bookshelf_px_2">By book title</string>
@@ -277,7 +265,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="bookmark_add">Add to Bookmarks</string>
     <string name="action_del">Delete</string>
     <string name="load_over_time">Loading timeout</string>
-    <string name="join_group">Follow:%s</string>
     <string name="copy_complete">Copied successfully</string>
     <string name="bookshelf_management">Bookshelf management</string>
     <string name="clear_bookshelf_s">It will delete all books. Be careful,please.</string>
@@ -288,7 +275,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="text_bold">Bold</string>
     <string name="text_font">Font</string>
     <string name="text">Text</string>
-    <string name="home_page">Home page</string>
     <string name="right">Right</string>
     <string name="left">Left</string>
     <string name="bottom">Bottom</string>
@@ -338,8 +324,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="menu_action_group">Groups</string>
     <string name="download_path">Cache path</string>
     <string name="sys_file_picker">System file picker</string>
-    <string name="new_version">New version</string>
-    <string name="download_update">Download updates</string>
     <string name="volume_key_page_on_play">Volume keys to turn page when reading</string>
     <string name="tip_margin_change">Margin adjustment</string>
     <string name="allow_update">Enable update</string>
@@ -349,7 +333,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="revert_selection">Inverse</string>
     <string name="search_book_key">Search book name/author</string>
     <string name="debug_hint">Book name,Author,URL</string>
-    <string name="faq">FAQ</string>
     <string name="pt_show_all_find">Display all Discovery</string>
     <string name="ps_show_all_find">Display the selected origin\'s Discovery if closed</string>
     <string name="update_toc">Update chapters</string>
@@ -480,7 +463,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="theme">Theme</string>
     <string name="theme_mode">Theme mode</string>
     <string name="theme_mode_desc">Select a theme you want</string>
-    <string name="join_qq_group">Join QQ group</string>
     <string name="bg_image_per">Set the background image requires storage permission</string>
     <string name="input_book_source_url">Input book source address</string>
     <string name="del_file">Delete file</string>
@@ -515,8 +497,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="get_book_list_success">Search list obtained successfully%d</string>
     <string name="non_null_name_url">name and URL cannot be empty</string>
     <string name="gallery">Gallery</string>
-    <string name="get_ali_pay_hb">get AliPay red envelopes</string>
-    <string name="non_update_url">No update address</string>
     <string name="check_host_cookie">Opening the homepage, it will return to start page automatically after success</string>
     <string name="click_check_after_success">After successful login, please tap the icon on the upper right corner to test the homepage access</string>
     <string name="chapter">Chapter</string>
@@ -648,7 +628,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="app_folder_picker">App folder picker</string>
     <string name="app_file_picker">App file picker</string>
     <string name="a10_permission_toast">Android 10+ unable to read and write file due to permission restrictions</string>
-    <string name="add_to_text_context_menu_s">Long tap to display Legado·Search in the operation menu</string>
+    <string name="add_to_text_context_menu_s">Long tap to display ReadR·Search in the operation menu</string>
     <string name="add_to_text_context_menu_t">Text operation display Search</string>
     <string name="record_log">Record log</string>
     <string name="log">Log</string>
@@ -690,21 +670,15 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="btn_default_s">Default</string>
     <string name="main_menu">Main menu</string>
     <string name="request_permission">Tap to grant permission</string>
-    <string name="tip_local_perm_request_storage">Legado needs Storage permission, please tap the "Grant Permission" button below, or go to "Settings"-"Application Permissions"-to open the required permission. If the permission is still not work, please tap "Select Folder" in the upper right corner to use the system folder picker.</string>
+    <string name="tip_local_perm_request_storage">ReadR needs Storage permission, please tap the "Grant Permission" button below, or go to "Settings"-"Application Permissions"-to open the required permission. If the permission is still not work, please tap "Select Folder" in the upper right corner to use the system folder picker.</string>
     <string name="alouding_disable">The selected text cannot be spoken in full text speech</string>
     <string name="read_body_to_lh">Extend to cutout</string>
     <string name="toc_updateing">Updating Chapters</string>
     <string name="media_button_on_exit_title">Headset buttons are always available</string>
     <string name="media_button_on_exit_summary">Headset buttons are available even exit the app.</string>
     <string name="contributors">Contributors</string>
-    <string name="contact">Contact</string>
     <string name="license">License</string>
     <string name="other">Other</string>
-    <string name="official_account">ReadR</string>
-    <string name="follow_official_account">Follow WeChat Official Accounts</string>
-    <string name="wechat">WeChat</string>
-    <string name="thanks">Supporting me will be appreciated</string>
-    <string name="about_official_account">ReadR</string>
     <string name="source_auto_changing">Changing source</string>
     <string name="click_to_apply">Tap to join</string>
     <string name="middle">Middle</string>
@@ -744,14 +718,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="starting_download">Starting download</string>
     <string name="already_in_download">This book is already in Download list</string>
     <string name="click_to_open">Click to open</string>
-    <string name="follow_public_account_summary">ReadR</string>
-    <string name="weChat_appreciation_code">WeChat Tipping Code</string>
-    <string name="alipay">AliPay</string>
-    <string name="alipay_red_envelope_search_code">AliPay red envelope search code</string>
-    <string name="alipay_red_envelope_copy">537954522 Click to copy</string>
-    <string name="alipay_red_envelope_qr_code">AliPay red envelope QR code</string>
-    <string name="alipay_payment_qr_code">AliPay QR code</string>
-    <string name="qq_collection_qr_code">QQ Collection QR code</string>
     <string name="contributors_summary">GitHub: RAMU324E/ReadR</string>
     <string name="clear_cache_summary">Clear the cache of the downloaded books and fonts</string>
     <string name="default_cover">Default cover</string>
@@ -774,8 +740,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="show_brightness_view">Show brightness widget</string>
     <string name="language">Language</string>
     <string name="import_rss_source">Import rss source</string>
-    <string name="donate_summary">Your donation makes this app better</string>
-    <string name="about_summary">ReadR</string>
     <string name="read_record">Read record</string>
     <string name="del_read_record">Delete Read record</string>
     <string name="read_record_summary">Read record summary</string>
@@ -958,8 +922,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="use_replace">使用替换</string>
     <string name="scope_title">作用于标题</string>
     <string name="scope_content">作用于正文</string>
-    <string name="join_qq_channel">加入QQ频道</string>
-    <string name="qq_channel_summary">ReadR</string>
     <string name="menu_refresh_dur">刷新当前章节</string>
     <string name="menu_refresh_after">刷新之后章节</string>
     <string name="menu_refresh_all">刷新全部章节</string>
@@ -1175,12 +1137,6 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="start_from">開始日</string>
     <string name="daily_chapters">日更の章数</string>
     <string name="start_chapter">開始の章</string>
-    <string name="update_to_variant_title">检查更新查找版本</string>
-    <string name="update_to_variant_summary">检查更新时查找其他签名版本</string>
-    <string name="default_version">当前</string>
-    <string name="official_version">正式版</string>
-    <string name="beta_release_version">测试版</string>
-    <string name="beta_releaseA_version">共存版</string>
     <string name="stream_read_aloud_audio">流式播放音频</string>
     <string name="stream_read_aloud_audio_summary">即边下边播，网络不好时播放会断断续续，仅TTS源有效</string>
     <string name="pause_read_aloud_while_phone_calls_title">来电期间暂停朗读</string>

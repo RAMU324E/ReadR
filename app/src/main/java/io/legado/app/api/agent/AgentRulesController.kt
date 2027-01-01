@@ -8,6 +8,7 @@ import io.legado.app.api.controller.WebAudioData
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
 import io.legado.app.data.appDb
+import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.data.entities.HttpTTS
@@ -93,6 +94,19 @@ private fun ttsOrigin(url: String): Triple<String, String, Int>? {
     return Triple(parsed.scheme, parsed.host, parsed.port)
 }
 
+private fun ttsOriginChanged(oldUrl: String, newUrl: String): Boolean {
+    if (oldUrl == newUrl) return false
+    val origin = ttsOrigin(oldUrl) ?: return true
+    return origin != ttsOrigin(newUrl)
+}
+
+// Login caches are keyed by engine ID and can outlive the database row.
+internal fun BaseSource.clearTtsLoginIfNeeded(oldUrl: String?, newUrl: String?) {
+    if (oldUrl != null && newUrl != null && !ttsOriginChanged(oldUrl, newUrl)) return
+    removeLoginInfo()
+    removeLoginHeader()
+}
+
 internal fun mergeRedactedTtsUpdate(existing: JsonObject, update: JsonObject): JsonObject {
     val merged = existing.deepCopy()
     var suppliedHeader = false
@@ -116,9 +130,8 @@ internal fun mergeRedactedTtsUpdate(existing: JsonObject, update: JsonObject): J
     }
     val oldUrl = existing.field("url")
     val newUrl = merged.required("url")
-    if (oldUrl != null && oldUrl != newUrl && !suppliedHeader) {
-        val origin = ttsOrigin(oldUrl)
-        require(origin != null && origin == ttsOrigin(newUrl)) {
+    if (oldUrl != null && !suppliedHeader && !existing.field("header").isNullOrBlank()) {
+        require(!ttsOriginChanged(oldUrl, newUrl)) {
             "修改 TTS 接口域名时请重新提供完整请求头，不可自动复用旧域名的认证凭据"
         }
     }
@@ -445,9 +458,7 @@ object AgentRulesController {
         json.required("url")
         val engine = GSON.fromJson(json, HttpTTS::class.java)
         engine.lastUpdateTime = System.currentTimeMillis()
-        if (old != null && ttsOrigin(old.url) != ttsOrigin(engine.url)) {
-            old.removeLoginHeader()
-        }
+        engine.clearTtsLoginIfNeeded(old?.url, engine.url)
         appDb.httpTTSDao.insert(engine)
         onAgentMain { refreshAgentTts(engine.id) }
         mapOf("id" to engine.id.toString(), "name" to engine.name)
@@ -456,6 +467,7 @@ object AgentRulesController {
     fun deleteTtsEngine(postData: String?): ReturnData = agentResult {
         val id = agentBody(postData).required("id").toLong()
         val engine = requireNotNull(appDb.httpTTSDao.get(id)) { "未找到朗读引擎" }
+        engine.clearTtsLoginIfNeeded(engine.url, null)
         appDb.httpTTSDao.delete(engine)
         true
     }
@@ -485,9 +497,8 @@ object AgentRulesController {
         val engine = input.defaultEngine {
             AppConfig.ttsEngine?.toLongOrNull()?.let { appDb.httpTTSDao.get(it) }
         }
-        val (url, apiKey) = onAgentMain { AppConfig.ttsEmotionLlmUrl to AppConfig.ttsEmotionLlmApiKey }
-        input.runTest(engine, url, apiKey,
-            AppConfig.ttsEmotionLlmModel, TtsEmotionTagger.currentLlmParams(), AppConfig.agentApiToken)
+        val config = TtsEmotionTagger.currentLlmParams()
+        input.runTest(engine, config.url, config.apiKey, config.model, config.params, AppConfig.agentApiToken)
     }
 
     fun getDiagnostics(): ReturnData = agentResult {

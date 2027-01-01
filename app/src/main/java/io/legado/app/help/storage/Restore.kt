@@ -265,6 +265,14 @@ object Restore {
             map.forEach { (key, value) ->
                 if (BackupConfig.keyIsNotIgnore(key)) {
                     when (key) {
+                        PreferKey.ttsEmotionLlmUrl -> if (value is String) {
+                            val current = appCtx.getPrefString(key).orEmpty()
+                            if (value != current && !sameHttpOrigin(current, value)) {
+                                edit.remove(PreferKey.ttsEmotionLlmApiKey)
+                            }
+                            edit.putString(key, value)
+                        }
+
                         PreferKey.webDavPassword -> {
                             kotlin.runCatching {
                                 aes.decryptStr(value.toString())

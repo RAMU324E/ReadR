@@ -1,5 +1,7 @@
 package io.legado.app.model.localBook
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import androidx.documentfile.provider.DocumentFile
@@ -9,6 +11,7 @@ import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
 import io.legado.app.constant.BookType
+import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.Book
@@ -22,9 +25,11 @@ import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.addType
 import io.legado.app.help.book.archiveName
+import io.legado.app.help.book.cacheLocalUri
 import io.legado.app.help.book.getArchiveUri
 import io.legado.app.help.book.getLocalUri
 import io.legado.app.help.book.getRemoteUrl
+import io.legado.app.help.book.getVerifiedLocalUri
 import io.legado.app.help.book.isArchive
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isLocal
@@ -35,10 +40,16 @@ import io.legado.app.help.book.isUmd
 import io.legado.app.help.book.removeLocalUriCache
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.storage.needsAllFilesAccess
+import io.legado.app.help.storage.resolveExternalDocumentFile
+import io.legado.app.help.storage.resolveExternalTreeDir
+import io.legado.app.help.storage.sameHttpOrigin
+import io.legado.app.lib.webdav.Authorization
 import io.legado.app.lib.webdav.WebDav
 import io.legado.app.lib.webdav.WebDavException
 import io.legado.app.model.ReadBook
 import io.legado.app.model.analyzeRule.AnalyzeUrl
+import io.legado.app.model.analyzeRule.CustomUrl
 import io.legado.app.utils.ArchiveUtils
 import io.legado.app.utils.FileDoc
 import io.legado.app.utils.FileUtils
@@ -51,8 +62,14 @@ import io.legado.app.utils.inputStream
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.isDataUrl
+import io.legado.app.utils.postEvent
 import io.legado.app.utils.printOnDebug
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -60,6 +77,7 @@ import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.Pattern
 import kotlin.coroutines.coroutineContext
 
@@ -68,6 +86,93 @@ import kotlin.coroutines.coroutineContext
  * 支持在线文件(txt epub umd 压缩文件 本地文件
  */
 object LocalBook {
+
+    private val attemptedCoverRepairs = ConcurrentHashMap.newKeySet<String>()
+    private val coverRepairMutex = Mutex()
+
+    fun clearCoverRepairCache() {
+        attemptedCoverRepairs.clear()
+    }
+
+    internal fun isOnlineCover(url: String?): Boolean =
+        url.isAbsUrl() || url?.startsWith("data:", ignoreCase = true) == true
+
+    internal fun decodeCover(decode: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        decode(options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null
+        options.inJustDecodeBounds = false
+        val longest = maxOf(options.outWidth, options.outHeight)
+        options.inSampleSize = 1
+        while (longest > 1080L * options.inSampleSize) options.inSampleSize *= 2
+        return decode(options)
+    }
+
+    fun ensureLocalCover(book: Book): Boolean {
+        if (isOnlineCover(book.coverUrl)) return false
+        val target = File(getCoverPath(book))
+        if (target.isFile && target.length() > 0) return true
+        // BookHelp.getBookPFD uses the cached URI for each format's extractor.
+        book.cacheLocalUri(book.getVerifiedLocalUri() ?: return false)
+        val bitmap = when {
+            book.isEpub -> EpubFile.extractCover(book)
+            book.isPdf -> PdfFile.extractCover(book)
+            book.isMobi -> MobiFile.extractCover(book)
+            book.isUmd -> UmdFile.extractCover(book)
+            else -> null
+        } ?: return false
+        var temp: File? = null
+        try {
+            target.parentFile!!.mkdirs()
+            temp = File.createTempFile("cover", ".tmp", target.parentFile)
+            val written = temp.outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)
+            }
+            return written && temp.length() > 0 && temp.renameTo(target)
+        } finally {
+            temp?.delete()
+            bitmap.recycle()
+        }
+    }
+
+    suspend fun repairMissingLocalCovers(retryBookUrl: String? = null): Int = withContext(Dispatchers.IO) {
+        coverRepairMutex.withLock {
+            var repaired = 0
+            val books = if (retryBookUrl == null) appDb.bookDao.localBooks else {
+                // A newly granted folder can make a previously failed book readable.
+                attemptedCoverRepairs.remove(retryBookUrl)
+                listOfNotNull(appDb.bookDao.getBook(retryBookUrl))
+            }
+            try {
+                for (book in books) {
+                    ensureActive()
+                    if (!book.customCoverUrl.isNullOrBlank() || isOnlineCover(book.coverUrl) ||
+                        !(book.isEpub || book.isPdf || book.isMobi || book.isUmd)
+                    ) continue
+                    runCatching {
+                        val existing = book.coverUrl?.let { File(it) }
+                        if (existing != null && existing.isFile && existing.length() > 0) return@runCatching
+                        if (!attemptedCoverRepairs.add(book.bookUrl) || !ensureLocalCover(book)) return@runCatching
+                        val targetPath = getCoverPath(book)
+                        if (book.coverUrl != targetPath) {
+                            // Reading progress or metadata may have changed during extraction.
+                            appDb.runInTransaction {
+                                val current = appDb.bookDao.getBook(book.bookUrl) ?: return@runInTransaction
+                                if (current.coverUrl == book.coverUrl && current.customCoverUrl.isNullOrBlank()) {
+                                    current.coverUrl = targetPath
+                                    appDb.bookDao.update(current)
+                                }
+                            }
+                        }
+                        repaired++
+                    }
+                }
+                repaired
+            } finally {
+                if (repaired > 0) postEvent(EventBus.BOOKSHELF_REFRESH, "")
+            }
+        }
+    }
 
     private val nameAuthorPatterns = arrayOf(
         Pattern.compile("(.*?)《([^《》]+)》.*?作者：(.*)"),
@@ -85,29 +190,41 @@ object LocalBook {
                 val localArchiveUri = book.getArchiveUri()
                 val webDavUrl = book.getRemoteUrl()
                 if (localArchiveUri != null) {
-                    // 重新导入对应的压缩包
-                    importArchiveFile(localArchiveUri, book.originName) {
-                        it.contains(book.originName)
-                    }.firstOrNull()?.let {
-                        getBookInputStream(it)
-                    }
+                    recoverArchiveEntry(book, localArchiveUri).inputStream(appCtx).getOrNull()
                 } else if (webDavUrl != null && downloadRemoteBook(book)) {
-                    // 下载远程链接
-                    getBookInputStream(book)
+                    book.getLocalUri().inputStream(appCtx).getOrNull()
                 } else {
                     null
                 }
             }
         if (inputStream != null) return inputStream
         book.removeLocalUriCache()
+        throwOpenError(book, uri)
+    }
+
+    private fun throwOpenError(book: Book, uri: Uri): Nothing {
+        // Scoped storage can hide even the existence of the file until access is granted.
+        if (needsAllFilesAccess() && resolveExternalDocumentFile(book.bookUrl) != null) {
+            throw SecurityException(appCtx.getString(R.string.external_book_access))
+        }
         throw FileNotFoundException("${uri.path} 文件不存在")
     }
 
     fun getLastModified(book: Book): Result<Long> {
         return kotlin.runCatching {
-            val uri = Uri.parse(book.bookUrl)
+            val uri = book.getLocalUri()
             if (uri.isContentScheme()) {
-                return@runCatching DocumentFile.fromSingleUri(appCtx, uri)!!.lastModified()
+                val modified = try {
+                    DocumentFile.fromSingleUri(appCtx, uri)?.lastModified() ?: 0L
+                } catch (_: SecurityException) {
+                    0L
+                }
+                if (modified > 0) return@runCatching modified
+                val file = resolveExternalDocumentFile(uri.toString())
+                if (file != null && file.isFile && file.canRead()) {
+                    return@runCatching file.lastModified()
+                }
+                throwOpenError(book, uri)
             }
             val file = File(uri.path!!)
             if (file.exists()) {
@@ -275,17 +392,8 @@ object LocalBook {
         return content
     }
 
-    fun getCoverPath(book: Book): String {
-        return getCoverPath(book.bookUrl)
-    }
-
-    private fun getCoverPath(bookUrl: String): String {
-        return FileUtils.getPath(
-            appCtx.externalFiles,
-            "covers",
-            "${MD5Utils.md5Encode16(bookUrl)}.jpg"
-        )
-    }
+    fun getCoverPath(book: Book, coverDir: File = File(appCtx.externalFiles, "covers")): String =
+        File(coverDir, "${MD5Utils.md5Encode16(book.bookUrl)}.jpg").absolutePath
 
     /**
      * 下载在线的文件并自动导入到阅读（txt umd epub)
@@ -456,7 +564,16 @@ object LocalBook {
             if (deleteOriginal) {
                 if (book.bookUrl.isContentScheme()) {
                     val uri = Uri.parse(book.bookUrl)
-                    DocumentFile.fromSingleUri(appCtx, uri)?.delete()
+                    val deleted = try {
+                        DocumentFile.fromSingleUri(appCtx, uri)?.delete() == true
+                    } catch (_: SecurityException) {
+                        false
+                    }
+                    if (!deleted) {
+                        // Delete only the original document, never a same-name directory match.
+                        resolveExternalDocumentFile(book.bookUrl)?.takeIf { it.isFile }?.delete()
+                    }
+                    book.removeLocalUriCache()
                 } else {
                     FileUtils.delete(book.bookUrl)
                 }
@@ -515,7 +632,15 @@ object LocalBook {
             val safeFileName = sanitizeFileName(fileName)
             val defaultBookTreeUri = AppConfig.defaultBookTreeUri
             if (defaultBookTreeUri.isNullOrBlank()) throw NoBooksDirException()
-            val treeUri = Uri.parse(defaultBookTreeUri)
+            val configuredUri = Uri.parse(defaultBookTreeUri)
+            // Archive recovery also needs to save the extracted book back to this tree.
+            val treeUri = if (configuredUri.isContentScheme() &&
+                !runCatching { DocumentFile.fromTreeUri(appCtx, configuredUri)?.exists() == true }
+                    .getOrDefault(false)
+            ) {
+                resolveExternalTreeDir(defaultBookTreeUri)?.takeIf { it.canWrite() }
+                    ?.let { Uri.fromFile(it) } ?: configuredUri
+            } else configuredUri
             return if (treeUri.isContentScheme()) {
                 val treeDoc = DocumentFile.fromTreeUri(appCtx, treeUri)
                 var doc = treeDoc!!.findFile(safeFileName)
@@ -571,37 +696,47 @@ object LocalBook {
         return localBook
     }
 
-    //下载book对应的远程文件 并更新Book
+    private fun recoverArchiveEntry(book: Book, archiveUri: Uri): Uri {
+        val file = ArchiveUtils.deCompress(archiveUri) { entry ->
+            entry.substringAfterLast('/') == book.originName
+        }.singleOrNull() ?: throw NoStackTraceException(appCtx.getString(R.string.unsupport_archivefile_entry))
+        return saveBookFile(file.inputStream(), book.originName).also { book.cacheLocalUri(it) }
+    }
+
+    // 下载远程文件，保留原书籍和章节的关联
     private fun downloadRemoteBook(localBook: Book): Boolean {
         val webDavUrl = localBook.getRemoteUrl()
         if (webDavUrl.isNullOrBlank()) throw NoStackTraceException("Book file is not webDav File")
         try {
             AppConfig.defaultBookTreeUri
                 ?: throw NoBooksDirException()
-            // 兼容旧版链接
-            val webdav: WebDav = kotlin.runCatching {
-                WebDav.fromPath(webDavUrl)
-            }.getOrElse {
-                AppWebDav.authorization?.let { WebDav(webDavUrl, it) }
+            val remote = CustomUrl(webDavUrl)
+            val url = remote.getUrl()
+            val authorization = if (url != webDavUrl) {
+                val id = remote.getAttr()["serverID"]?.toString()?.toLongOrNull()
+                    ?: throw WebDavException("Invalid WebDAV server ID")
+                val config = appDb.serverDao.get(id)?.getWebDavConfig()
+                    ?: throw WebDavException("Unknown WebDAV server")
+                if (!sameHttpOrigin(url, config.url)) throw WebDavException("WebDAV origin mismatch")
+                Authorization(config)
+            } else {
+                // Legacy links without a server ID belong only to the default endpoint.
+                val default = AppWebDav.defaultBookWebDav
                     ?: throw WebDavException("Unexpected defaultBookWebDav")
+                if (!sameHttpOrigin(url, default.rootBookUrl)) throw WebDavException("WebDAV origin mismatch")
+                default.authorization
             }
             val inputStream = runBlocking {
-                webdav.downloadInputStream()
+                WebDav(url, authorization).downloadInputStream()
             }
             inputStream.use {
                 if (localBook.isArchive) {
                     // 压缩包
                     val archiveUri = saveBookFile(it, localBook.archiveName)
-                    val newBook = importArchiveFile(archiveUri, localBook.originName) { name ->
-                        name.contains(localBook.originName)
-                    }.first()
-                    localBook.origin = newBook.origin
-                    localBook.bookUrl = newBook.bookUrl
+                    recoverArchiveEntry(localBook, archiveUri)
                 } else {
                     // txt epub pdf umd
-                    val fileUri = saveBookFile(it, localBook.originName)
-                    localBook.bookUrl = FileDoc.fromUri(fileUri, false).toString()
-                    localBook.save()
+                    localBook.cacheLocalUri(saveBookFile(it, localBook.originName))
                 }
             }
             return true

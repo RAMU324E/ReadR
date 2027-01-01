@@ -35,6 +35,7 @@ import io.legado.app.lib.permission.Permissions
 import io.legado.app.lib.permission.PermissionsCompat
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.primaryColor
+import io.legado.app.model.localBook.LocalBook
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.widget.dialog.WaitDialog
@@ -67,7 +68,11 @@ class BackupConfigFragment : PreferenceFragment(),
     private var migrationFallback: AlertDialog? = null
     private val migrateFromPeer = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { migration.receive(requireContext(), it) }
+    ) { result ->
+        migration.receive(requireContext(), result) {
+            showMigrationFallback(getString(R.string.migration_peer_outdated_hint))
+        }
+    }
     private val waitDialog by lazy { WaitDialog(requireContext()) }
     private var backupJob: Job? = null
     private var restoreJob: Job? = null
@@ -100,6 +105,9 @@ class BackupConfigFragment : PreferenceFragment(),
             waitDialog.show()
             val task = Coroutine.async {
                 Restore.restore(appCtx, uri)
+            }.onSuccess {
+                LocalBook.clearCoverRepairCache()
+                lifecycleScope.launch(IO) { LocalBook.repairMissingLocalCovers() }
             }.onFinally {
                 waitDialog.dismiss()
             }
@@ -405,6 +413,10 @@ class BackupConfigFragment : PreferenceFragment(),
         }
         val message = if (peer == null) getString(R.string.migration_no_peer)
             else getString(R.string.migration_unsupported, peer.packageName, peer.versionName)
+        showMigrationFallback(message)
+    }
+
+    private fun showMigrationFallback(message: String) {
         migrationFallback?.dismiss()
         migrationFallback = AlertDialog.Builder(requireContext())
             .setTitle(R.string.migrate_from_old_app)

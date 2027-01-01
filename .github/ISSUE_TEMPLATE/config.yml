@@ -1,11 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 简繁转化
-    url: https://github.com/liuyueyi/quick-chinese-transfer/issues/new
-    about: 简繁转化问题请优先到quick-chinese-transfer反馈
-  - name: 讨论 / Discussions
-    url: https://github.com/gedoor/legado/discussions
-    about: Please ask and answer questions here.
-  - name: 常见问题 / Wiki
-    url: https://github.com/gedoor/legado/wiki
-    about: Read wiki if your are new here.
+  - name: ReadR 使用说明 / Getting started
+    url: https://github.com/RAMU324E/ReadR#readme
+    about: 查看使用说明和配置示例。 / Read the setup guide and examples.
+  - name: ReadR 下载 / Releases
+    url: https://github.com/RAMU324E/ReadR/releases/latest
+    about: 下载最新版并查看更新说明。 / Download the latest release and review changes.

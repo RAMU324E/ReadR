@@ -30,6 +30,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.Charset
 
+internal fun Resource.isOversizedChapter(): Boolean {
+    val knownSize = size
+    return (if (knownSize < 0) data.size.toLong() else knownSize) >= 45_000
+}
+
 class EpubFile(var book: Book) {
 
     companion object : BaseLocalBookParse {
@@ -39,7 +44,7 @@ class EpubFile(var book: Book) {
         private fun getEFile(book: Book): EpubFile {
             if (eFile == null || eFile?.book?.bookUrl != book.bookUrl) {
                 eFile?.close()
-                eFile = EpubFile(book)
+                eFile = EpubFile(book).also { it.upBookCover(true) }
                 //对于Epub文件默认不启用替换
                 //io.legado.app.data.entities.Book getUseReplaceRule
                 return eFile!!
@@ -75,6 +80,15 @@ class EpubFile(var book: Book) {
         fun clear() {
             eFile?.close()
             eFile = null
+        }
+
+        fun extractCover(book: Book): Bitmap? {
+            val parser = EpubFile(book)
+            return try {
+                parser.epubBook?.let { parser.coverBitmap(it) }
+            } finally {
+                parser.close()
+            }
         }
     }
 
@@ -119,10 +133,6 @@ class EpubFile(var book: Book) {
             }
             return field
         }
-
-    init {
-        upBookCover(true)
-    }
 
     /**
      * 重写epub文件解析代码，直接读出压缩包文件生成Resources给epublib，这样的好处是可以逐一修改某些文件的格式错误
@@ -416,6 +426,13 @@ class EpubFile(var book: Book) {
         }
     }
 
+    private fun coverBitmap(eBook: EpubBook): Bitmap? {
+        val resource = eBook.coverImage ?: findFallbackCoverResource(eBook) ?: return null
+        return LocalBook.decodeCover { options ->
+            resource.inputStream.use { BitmapFactory.decodeStream(it, null, options) }
+        }
+    }
+
     private fun upBookCover(fastCheck: Boolean = false) {
         try {
             epubBook?.let { eBook ->
@@ -425,16 +442,11 @@ class EpubFile(var book: Book) {
                 if (fastCheck && File(book.coverUrl!!).exists()) {
                     return
                 }
-                val coverRes = eBook.coverImage ?: findFallbackCoverResource(eBook)
-                coverRes?.inputStream?.use { input ->
-                    val cover = BitmapFactory.decodeStream(input)
-                    if (cover != null) {
-                        FileOutputStream(FileUtils.createFileIfNotExist(book.coverUrl!!)).use { out ->
-                            cover.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                            out.flush()
-                        }
-                        cover.recycle()
+                coverBitmap(eBook)?.let { cover ->
+                    FileOutputStream(FileUtils.createFileIfNotExist(book.coverUrl!!)).use { out ->
+                        cover.compress(Bitmap.CompressFormat.JPEG, 90, out)
                     }
+                    cover.recycle()
                 } ?: AppLog.putDebug("Epub: 封面获取为空. path: ${book.bookUrl}")
             }
         } catch (e: Exception) {
@@ -595,7 +607,7 @@ class EpubFile(var book: Book) {
                 continue
             }
             val res = contents[spineIdx]
-            if (res.data.size < 45_000) {
+            if (!res.isOversizedChapter()) {
                 expanded.add(ch)
                 continue
             }

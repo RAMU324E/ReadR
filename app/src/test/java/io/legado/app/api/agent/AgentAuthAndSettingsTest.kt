@@ -173,9 +173,12 @@ class AgentAuthAndSettingsTest {
         assertNull(enabled.validate(JsonPrimitive("true")))
         val model = emotion.getValue(PreferKey.ttsEmotionLlmModel)
         assertEquals("model-x", model.validate(JsonPrimitive(" model-x ")))
+        assertEquals("", model.validate(JsonPrimitive("")))
+        assertNull(model.validate(JsonPrimitive(" ")))
         assertNull(model.validate(JsonPrimitive(42)))
         val url = emotion.getValue(PreferKey.ttsEmotionLlmUrl)
-        for (address in listOf("", "http://localhost:8000", "https://llm.example/v1")) {
+        assertEquals("", url.validate(JsonPrimitive("")))
+        for (address in listOf("http://localhost:8000", "https://llm.example/v1")) {
             assertEquals(address, url.validate(JsonPrimitive(" $address ")))
         }
         for (bad in listOf("ftp://llm.example", "http:abc", "https://", "https:///bad", "http://bad host")) {
@@ -189,7 +192,12 @@ class AgentAuthAndSettingsTest {
         val temperature = emotion.getValue(PreferKey.ttsEmotionLlmTemperature)
         for (t in listOf("", "0", "0.75", "2.0")) assertEquals(t, temperature.validate(JsonPrimitive(" $t ")))
         for (t in listOf("bad", "NaN", "Infinity", "-0.1", "2.01")) assertNull(temperature.validate(JsonPrimitive(t)))
-        assertNull(temperature.validate(JsonPrimitive(1)))
+        assertEquals("0.3", temperature.validate(JsonPrimitive(0.3)))
+        assertEquals("0.3", temperature.validate(JsonPrimitive(" 0.3 ")))
+        assertEquals("1", temperature.validate(JsonPrimitive(1)))
+        for (t in listOf(Double.NaN, Double.POSITIVE_INFINITY, -0.1, 2.01)) {
+            assertNull(temperature.validate(JsonPrimitive(t)))
+        }
         val timeout = emotion.getValue(PreferKey.ttsEmotionLlmTimeoutSec)
         assertEquals(TtsEmotionTagger.DEFAULT_TIMEOUT_SEC, timeout.defaultValue)
         for (n in listOf(10, 120)) assertEquals(n, timeout.validate(JsonPrimitive(n)))

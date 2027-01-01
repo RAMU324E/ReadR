@@ -51,7 +51,6 @@ public class UmdCover {
 //		g.setColor(Color.BLACK);
 //		g.fillRect(0, 0, img.getWidth(), img.getHeight());
 //		g.setColor(Color.WHITE);
-//		g.setFont(new Font("����", Font.PLAIN, 12));
 //
 //		FontMetrics fm = g.getFontMetrics();
 //		int ascent = fm.getAscent();

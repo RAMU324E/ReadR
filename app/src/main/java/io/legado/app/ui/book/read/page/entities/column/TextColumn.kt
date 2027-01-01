@@ -4,9 +4,6 @@ import android.graphics.Canvas
 import android.os.Build
 import androidx.annotation.Keep
 import io.legado.app.help.PaintPool
-import io.legado.app.help.config.AppConfig
-import io.legado.app.help.config.ReadBookConfig
-import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextLine.Companion.emptyTextLine
@@ -55,13 +52,14 @@ data class TextColumn @JvmOverloads constructor(
         } else {
             ChapterProvider.contentPaint
         }
+        val colors = ChapterProvider.quoteColors
         val quoted = quoteKind != TypographyStyleHelper.QUOTE_NONE && !textLine.isTitle &&
-            footnoteContent == null && !AppConfig.isEInkMode && AppConfig.quoteHighlightEnable
+            footnoteContent == null && colors.enabled
         val textColor = when {
-            textLine.isReadAloud || isSearchResult -> ThemeStore.accentColor
-            footnoteContent != null && !AppConfig.isEInkMode -> ThemeStore.accentColor
+            textLine.isReadAloud || isSearchResult -> colors.accent
+            footnoteContent != null && !colors.isEInkMode -> colors.accent
             quoted -> ChapterProvider.resolveQuoteColor(quoteKind)
-            else -> ReadBookConfig.textColor
+            else -> colors.text
         }
         val y = textLine.lineBase - textLine.lineTop
         if (footnoteContent != null) {
@@ -86,7 +84,7 @@ data class TextColumn @JvmOverloads constructor(
                     canvas.drawText(charData, baseX, superY, paint)
                 }
                 paint.strokeWidth = 1f.dpToPx().coerceAtLeast(1f)
-                if (!AppConfig.isEInkMode) {
+                if (!colors.isEInkMode) {
                     paint.alpha = (paint.alpha * 0.65f).toInt().coerceIn(80, 255)
                 }
                 val underlineY = (y + 1f.dpToPx()).coerceAtMost(textLine.height - 0.5f.dpToPx())

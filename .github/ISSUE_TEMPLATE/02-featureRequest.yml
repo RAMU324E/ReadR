@@ -4,12 +4,12 @@ labels: ["需求"]
 body:
   - type: checkboxes
     attributes:
-      label: 确认 / Assignments
-      description: 提交issue请确保完成以下前提，否则该issue可能被忽略 / Make sure you read checkbox below 
+      label: 确认 / Checklist
+      description: 提交issue请确保完成以下前提，否则该issue可能被忽略 / Check each item before submitting
       options:
         - label: 搜索现有issues，不存在相似或相关的issue / No related requests
           required: true
-        - label: 最新[测试版](https://github.com/gedoor/legado/releases/beta)没有此功能 / Latest beta app does not this feature
+        - label: "[ReadR 最新版](https://github.com/RAMU324E/ReadR/releases/latest)没有此功能 / The latest ReadR release does not include this feature"
           required: true
 
   - type: textarea
@@ -21,13 +21,13 @@ body:
   - type: textarea
     attributes:
       label: 期望实现方式 / How to implement
-      placeholder: 阅读应该如何实现该功能
+      placeholder: ReadR 应如何实现该功能
     validations:
       required: true
   - type: input
     attributes:
-      label: 阅读版本 / Legado version
-      placeholder: "3.22.110823"
+      label: ReadR 版本 / ReadR version
+      placeholder: "1.0.16"
     validations:
       required: true
   - type: textarea

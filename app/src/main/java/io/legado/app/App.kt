@@ -113,7 +113,7 @@ class App : Application() {
                         2 -> ChineseUtils.preLoad(true, TransType.SIMPLE_TO_TRADITIONAL)
                     }
                 }
-                runCatching { Cronet.preDownload() }
+                if (AppConfig.isCronet) runCatching { Cronet.preDownload() }
                 runCatching { installGmsTlsProvider(appCtx) }
                 runCatching {
                     val now = System.currentTimeMillis()

@@ -6,8 +6,6 @@ import com.google.gson.JsonParseException
 import com.google.gson.Strictness
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.entities.HttpTTS
-import io.legado.app.help.config.AppConfig
-import io.legado.app.help.http.okHttpClient
 import io.legado.app.utils.defaultSharedPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +17,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -105,12 +106,25 @@ object TtsEmotionTagger {
         return raw.trim().toIntOrNull()?.takeIf { it in 10..120 }
     }
 
-    fun currentLlmParams(): LlmParams = LlmParams(
-        reasoningEffort = normalizeReasoningEffort(AppConfig.ttsEmotionLlmReasoningEffort),
-        maxTokens = AppConfig.ttsEmotionLlmMaxTokens.let { if (it > 0) it.coerceIn(256, 65_536) else 0 },
-        temperature = parseTemperature(AppConfig.ttsEmotionLlmTemperature),
-        timeoutSec = AppConfig.ttsEmotionLlmTimeoutSec.coerceIn(10, 120)
-    )
+    internal class LlmSnapshot(prefs: Map<String, *>) {
+        val enabled = prefs[PreferKey.ttsEmotionEnabled] != false
+        val url = (prefs[PreferKey.ttsEmotionLlmUrl] as? String).orEmpty()
+        val model = (prefs[PreferKey.ttsEmotionLlmModel] as? String).orEmpty()
+        val apiKey = (prefs[PreferKey.ttsEmotionLlmApiKey] as? String).orEmpty()
+        val params = LlmParams(
+            reasoningEffort = normalizeReasoningEffort(
+                prefs[PreferKey.ttsEmotionLlmReasoningEffort] as? String ?: DEFAULT_REASONING_EFFORT
+            ),
+            maxTokens = (prefs[PreferKey.ttsEmotionLlmMaxTokens] as? Int ?: DEFAULT_MAX_TOKENS)
+                .let { if (it > 0) it.coerceIn(256, 65_536) else 0 },
+            temperature = parseTemperature(prefs[PreferKey.ttsEmotionLlmTemperature] as? String),
+            timeoutSec = (prefs[PreferKey.ttsEmotionLlmTimeoutSec] as? Int ?: DEFAULT_TIMEOUT_SEC).coerceIn(10, 120)
+        )
+
+        fun canTag(mode: String?) = enabled && normalizeMode(mode) != MODE_OFF && isConfigured(url, model)
+    }
+
+    internal fun currentLlmParams() = LlmSnapshot(appCtx.defaultSharedPreferences.all)
 
     fun normalizeMode(raw: String?): String = when (raw?.trim()?.lowercase(Locale.ROOT)) {
         MODE_ELEVENLABS -> MODE_ELEVENLABS
@@ -119,11 +133,25 @@ object TtsEmotionTagger {
         else -> MODE_OFF
     }
 
-    fun isConfigured(): Boolean = AppConfig.ttsEmotionLlmUrl.isNotBlank() &&
-        AppConfig.ttsEmotionLlmApiKey.isNotBlank() && AppConfig.ttsEmotionLlmModel.isNotBlank()
+    internal fun parseLlmUrl(raw: String): HttpUrl? {
+        val url = raw.trim()
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return null
+        if (url.substringAfter("://").firstOrNull() in listOf('/', '\\') || url.any(Char::isWhitespace)) return null
+        return url.toHttpUrlOrNull()
+    }
+
+    internal fun sameLlmOrigin(oldUrl: String, newUrl: String): Boolean {
+        val old = parseLlmUrl(oldUrl) ?: return false
+        val new = parseLlmUrl(newUrl) ?: return false
+        return old.scheme == new.scheme && old.host == new.host && old.port == new.port
+    }
+
+    fun isConfigured(url: String, model: String): Boolean = model.isNotBlank() && parseLlmUrl(url) != null
+
+    fun isConfigured(): Boolean = currentLlmParams().let { isConfigured(it.url, it.model) }
 
     fun shouldTag(httpTts: HttpTTS): Boolean =
-        AppConfig.ttsEmotionEnabled && normalizeMode(httpTts.emotionTagMode) != MODE_OFF && isConfigured()
+        currentLlmParams().canTag(httpTts.emotionTagMode)
 
     fun modeShortLabel(mode: String?): String = when (normalizeMode(mode)) {
         MODE_ELEVENLABS -> "11Labs"
@@ -135,12 +163,15 @@ object TtsEmotionTagger {
     fun clearCache() = synchronized(cacheLock) { cache.clear() }
 
     fun normalizeChatCompletionsUrl(raw: String): String {
-        val base = raw.trim().trimEnd('/')
-        return when {
-            base.endsWith("/chat/completions", ignoreCase = true) -> base
-            base.endsWith("/v1", ignoreCase = true) -> "$base/chat/completions"
-            else -> "$base/v1/chat/completions"
+        val base = requireNotNull(parseLlmUrl(raw)) { "Invalid LLM URL" }
+        val segments = base.pathSegments.dropLastWhile { it.isEmpty() }
+        val builder = base.newBuilder().encodedPath(base.encodedPath.trimEnd('/').ifEmpty { "/" })
+        val last = segments.lastOrNull()
+        if (!last.equals("completions", true) || !segments.getOrNull(segments.size - 2).equals("chat", true)) {
+            if (!last.equals("v1", true)) builder.addPathSegment("v1")
+            builder.addPathSegments("chat/completions")
         }
+        return builder.build().toString()
     }
 
     internal val thinkBlock = Regex("""<think>[\s\S]*?</think>""", RegexOption.IGNORE_CASE)
@@ -167,6 +198,7 @@ object TtsEmotionTagger {
         messages: List<Map<String, String>>,
         params: LlmParams
     ): String {
+        require(model.isNotBlank()) { "Missing LLM model" }
         val payload = linkedMapOf<String, Any>("model" to model, "messages" to messages)
         if (params.reasoningEffort.isNotEmpty()) payload["reasoning_effort"] = params.reasoningEffort
         if (params.maxTokens > 0) payload["max_tokens"] = params.maxTokens
@@ -371,9 +403,16 @@ object TtsEmotionTagger {
         return result
     }
 
+    internal val llmClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
     private suspend fun post(request: Request, timeoutSec: Int): String {
         val timeout = timeoutSec.coerceIn(10, 120).toLong()
-        val client = okHttpClient.newBuilder()
+        val client = llmClient.newBuilder()
             .callTimeout(timeout, TimeUnit.SECONDS)
             .readTimeout(timeout, TimeUnit.SECONDS)
             .build()
@@ -412,6 +451,12 @@ object TtsEmotionTagger {
         })
     }
 
+    internal fun completionRequest(endpoint: String, apiKey: String, payload: String): Request =
+        Request.Builder().url(endpoint)
+            .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .build()
+
     private suspend fun requestBatch(
         endpoint: String, apiKey: String, model: String, chapterTitle: String,
         chunks: List<String>, start: Int, mode: String, options: String,
@@ -424,10 +469,7 @@ object TtsEmotionTagger {
         )
         fun buildRequest(activeParams: LlmParams): Request {
             val payload = buildRequestPayload(model, messages, activeParams)
-            return Request.Builder().url(endpoint)
-                .header("Authorization", "Bearer $apiKey")
-                .post(payload.toRequestBody("application/json".toMediaType()))
-                .build()
+            return completionRequest(endpoint, apiKey, payload)
         }
         val rawResponse = try {
             send(buildRequest(params))
@@ -449,7 +491,7 @@ object TtsEmotionTagger {
         model: String,
         mode: String = MODE_ELEVENLABS,
         styleOptions: String = "",
-        params: LlmParams = currentLlmParams()
+        params: LlmParams = currentLlmParams().params
     ): TestResult {
         val sample = "“你终于回来了！”她激动地喊道。"
         val start = TimeSource.Monotonic.markNow()
@@ -478,27 +520,26 @@ object TtsEmotionTagger {
         private val mode: String,
         private val styleOptions: String,
         private val scope: CoroutineScope,
-        model: String? = null,
-        baseUrl: String? = null,
-        apiKey: String? = null,
+        private val model: String,
+        baseUrl: String,
+        private val apiKey: String,
         private val predownload: Boolean = false,
         private val params: LlmParams = LlmParams(),
         private val send: suspend (Request) -> String = { request -> post(request, params.timeoutSec) }
     ) {
-        private val model: String
-        private val endpoint: String
-        private val apiKey: String
-
-        init {
-            // Keep the endpoint and credential from the same preferences revision.
-            val prefs = if (model == null || baseUrl == null || apiKey == null) {
-                appCtx.defaultSharedPreferences.all
-            } else emptyMap<String, Any>()
-            this.model = model ?: (prefs[PreferKey.ttsEmotionLlmModel] as? String).orEmpty()
-            this.apiKey = apiKey ?: (prefs[PreferKey.ttsEmotionLlmApiKey] as? String).orEmpty()
-            endpoint = normalizeChatCompletionsUrl(baseUrl ?: (prefs[PreferKey.ttsEmotionLlmUrl] as? String).orEmpty())
+        companion object {
+            // Preferences may have changed since the player decided how to split the chapter.
+            internal operator fun invoke(
+                chunks: List<String>, chapterTitle: String, mode: String, styleOptions: String,
+                scope: CoroutineScope, params: LlmSnapshot, predownload: Boolean = false
+            ): SessionTagger? {
+                if (!params.canTag(mode)) return null
+                return SessionTagger(chunks, chapterTitle, mode, styleOptions, scope,
+                    params.model, params.url, params.apiKey, predownload, params.params)
+            }
         }
 
+        private val endpoint = normalizeChatCompletionsUrl(baseUrl)
         private val firstTarget = if (predownload) 0 else 1
         private val frozen = ConcurrentHashMap<Int, TaggedChunk>()
         private val jobs = mutableMapOf<Int, Job>()

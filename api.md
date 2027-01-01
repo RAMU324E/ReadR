@@ -1,4 +1,4 @@
-# 阅读[API](/app/src/main/java/io/legado/app/api/controller)
+# ReadR [API](/app/src/main/java/io/legado/app/api/controller)
 
 ## 对于[Web](/app/src/main/java/io/legado/app/web/)的配置
 
@@ -9,7 +9,7 @@
 ### Web
 
 以下说明假设您的操作在本机进行，且开放端口为1234。  
-如果您要从远程计算机访问[阅读]()，请将`127.0.0.1`替换成手机IP。
+如果您要从远程计算机访问 ReadR，请将`127.0.0.1`替换成手机IP。
 
 #### 插入单个书源
 
@@ -186,8 +186,7 @@ Method = POST
 ### [Content Provider](/app/src/main/java/io/legado/app/api/ReaderProvider.kt)
 
 
-* 需声明`io.legado.READ_WRITE`权限
-* `providerHost`为`包名.readerProvider`, 如`io.legado.app.release.readerProvider`,不同包的地址不同,防止冲突安装失败
+* `providerHost`为`包名.readerProvider`, 正式版为 `io.readr.app.readerProvider`，调试版为 `io.legado.app.debug.readerProvider`。
 * 以下出现的`providerHost`请自行替换
 
 #### 插入单个书源or订阅源
