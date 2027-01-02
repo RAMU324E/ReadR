@@ -112,6 +112,7 @@ class AgentAuthAndSettingsTest {
             readAloudUseRuby streamReadAloudAudio ignoreAudioFocus readAloudWakeLock ttsEmotionEnabled
             ttsEmotionLlmUrl ttsEmotionLlmApiKey ttsEmotionLlmModel ttsEmotionLlmReasoningEffort
             ttsEmotionLlmMaxTokens ttsEmotionLlmTemperature ttsEmotionLlmTimeoutSec
+            ttsEmotionContextBefore ttsEmotionContextAfter ttsEmotionBatchSize ttsSynthesisConcurrency
             readr_translate_enabled readr_translate_use_shared_endpoint readr_translate_api_url readr_translate_api_key
             readr_translate_main_model readr_translate_sub_model readr_translate_reasoning_effort
             readr_translate_temperature readr_translate_max_tokens readr_translate_timeout_sec
@@ -173,7 +174,7 @@ class AgentAuthAndSettingsTest {
     fun emotionSettingsHaveStrictTypesAndBounds() {
         val registry = AgentSettingsRegistry.settings
         val emotion = registry.filterKeys { it.startsWith("ttsEmotion") }
-        assertEquals(8, emotion.size)
+        assertEquals(11, emotion.size)
         assertTrue(emotion.values.all { it.category == "tts" })
         assertEquals(false, registry.getValue(PreferKey.volumeKeyPageOnPlay).defaultValue)
         val enabled = emotion.getValue(PreferKey.ttsEmotionEnabled)
@@ -211,6 +212,27 @@ class AgentAuthAndSettingsTest {
         assertEquals(TtsEmotionTagger.DEFAULT_TIMEOUT_SEC, timeout.defaultValue)
         for (n in listOf(10, 120)) assertEquals(n, timeout.validate(JsonPrimitive(n)))
         for (n in listOf(9, 121)) assertNull(timeout.validate(JsonPrimitive(n)))
+        val contextBefore = emotion.getValue(PreferKey.ttsEmotionContextBefore)
+        assertEquals(TtsEmotionTagger.DEFAULT_CONTEXT_BEFORE, contextBefore.defaultValue)
+        for (n in listOf(10, 60, 200)) assertEquals(n, contextBefore.validate(JsonPrimitive(n)))
+        for (n in listOf(9, 201, 60.5)) assertNull(contextBefore.validate(JsonPrimitive(n)))
+        assertNull(contextBefore.validate(JsonPrimitive("60")))
+        val contextAfter = emotion.getValue(PreferKey.ttsEmotionContextAfter)
+        assertEquals(TtsEmotionTagger.DEFAULT_CONTEXT_AFTER, contextAfter.defaultValue)
+        for (n in listOf(5, 25, 100)) assertEquals(n, contextAfter.validate(JsonPrimitive(n)))
+        for (n in listOf(4, 101, 25.5)) assertNull(contextAfter.validate(JsonPrimitive(n)))
+        assertNull(contextAfter.validate(JsonPrimitive("25")))
+        val batchSize = emotion.getValue(PreferKey.ttsEmotionBatchSize)
+        assertEquals(TtsEmotionTagger.DEFAULT_BATCH_SIZE, batchSize.defaultValue)
+        for (n in listOf(10, 30, 60)) assertEquals(n, batchSize.validate(JsonPrimitive(n)))
+        for (n in listOf(9, 61, 30.5)) assertNull(batchSize.validate(JsonPrimitive(n)))
+        assertNull(batchSize.validate(JsonPrimitive("30")))
+        val concurrency = registry.getValue(PreferKey.ttsSynthesisConcurrency)
+        assertEquals("tts", concurrency.category)
+        assertEquals(3, concurrency.defaultValue)
+        for (n in listOf(1, 3, 8)) assertEquals(n, concurrency.validate(JsonPrimitive(n)))
+        for (n in listOf(0, 9, 3.5)) assertNull(concurrency.validate(JsonPrimitive(n)))
+        assertNull(concurrency.validate(JsonPrimitive("3")))
         val reasoning = emotion.getValue(PreferKey.ttsEmotionLlmReasoningEffort)
         assertEquals(TtsEmotionTagger.DEFAULT_REASONING_EFFORT, reasoning.defaultValue)
         for (level in listOf("", "none", "minimal", "low", "medium", "high")) {
@@ -219,10 +241,12 @@ class AgentAuthAndSettingsTest {
         val rejected = AgentSettingsRegistry.updateSettings(
             """{"updates":{"ttsEmotionLlmReasoningEffort":"invalid","ttsEmotionLlmTimeoutSec":121,
                 "ttsEmotionLlmMaxTokens":255,"ttsEmotionLlmTemperature":"bad","ttsEmotionLlmUrl":"x",
-                "ttsEmotionLlmApiKey":123,"ttsEmotionLlmModel":false,"ttsEmotionEnabled":null}}"""
+                "ttsEmotionLlmApiKey":123,"ttsEmotionLlmModel":false,"ttsEmotionEnabled":null,
+                "ttsEmotionContextBefore":9,"ttsEmotionContextAfter":101,
+                "ttsEmotionBatchSize":61,"ttsSynthesisConcurrency":9}}"""
         ).data as Map<*, *>
         assertTrue((rejected["applied"] as List<*>).isEmpty())
-        assertEquals(8, (rejected["errors"] as List<*>).size)
+        assertEquals(12, (rejected["errors"] as List<*>).size)
         assertTrue(rejected["errors"].toString().contains("256"))
     }
 

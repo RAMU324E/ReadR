@@ -3,12 +3,14 @@ package io.legado.app.service
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import io.legado.app.constant.PreferKey
+import io.legado.app.data.entities.HttpTTS
 import io.legado.app.help.http.CookieManager
 import io.legado.app.help.storage.BackupConfig
 import io.legado.app.service.TtsEmotionTagger.MODE_ELEVENLABS
 import io.legado.app.service.TtsEmotionTagger.MODE_MIMO
 import io.legado.app.service.TtsEmotionTagger.MODE_STYLE_VAR
 import io.legado.app.service.TtsEmotionTagger.TaggedChunk
+import io.readr.app.translate.model.GlossaryEntry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -356,8 +358,12 @@ class TtsEmotionTaggerTest {
         val prompt = payload.getAsJsonArray("messages")[1].asJsonObject.get("content").asString
         val input = JsonParser.parseString(prompt).asJsonObject
         assertEquals("Chapter", input.get("chapterTitle").asString)
-        assertEquals((25..30).map { "段落$it" }, input.getAsJsonArray("contextBefore").map { it.asString })
-        assertEquals(listOf("段落61", "段落62"), input.getAsJsonArray("contextAfter").map { it.asString })
+        assertEquals((0..30).map { "段落$it" }, input.getAsJsonArray("contextBefore").map { it.asString })
+        assertEquals((61..85).map { "段落$it" }, input.getAsJsonArray("contextAfter").map { it.asString })
+        val recentTags = input.getAsJsonArray("recentTags")
+        assertEquals(1, recentTags.size())
+        assertEquals(-30, recentTags[0].asJsonObject.get("offset").asInt)
+        assertEquals("warmly", recentTags[0].asJsonObject.get("tag").asString)
         val items = input.getAsJsonArray("items")
         assertEquals((0..29).toList(), items.map { it.asJsonObject.get("id").asInt })
         assertEquals("段落31", items[0].asJsonObject.get("text").asString)
@@ -517,5 +523,277 @@ class TtsEmotionTaggerTest {
             TtsEmotionTagger.MODE_ELEVENLABS,
             ""
         )
+    }
+
+    @Test
+    fun filtersVoiceDriftAndSfxPerCueWithoutNukingGoodCue() {
+        fun tag(value: String) = TtsEmotionTagger.assembleTaggedChunk("hello", MODE_ELEVENLABS, "", value)
+        assertEquals(TaggedChunk("[excited] hello"), tag("booming, excited"))
+        assertEquals(TaggedChunk("[tense] hello"), tag("deep male voice, tense"))
+        assertEquals(TaggedChunk("[frantic] hello"), tag("roaring, frantic"))
+        assertEquals(TaggedChunk("hello"), tag("booming, screaming"))
+        assertEquals(TaggedChunk("hello"), tag("gruff, old man"))
+        assertEquals(TaggedChunk("[whispers, trembling] hello"), tag("door slams, whispers, trembling"))
+    }
+
+    @Test
+    fun projectsSubChunksKeepingSustainedToneAndStrippingTransientCues() {
+        val para = "第一段很长的内容。第二段继续说。第三段结尾。"
+        val taggedEleven = TtsEmotionTagger.assembleTaggedChunk(para, MODE_ELEVENLABS, "", "sighs, weary")
+        assertEquals(
+            TaggedChunk("[sighs, weary] 第一段很长的内容。"),
+            TtsEmotionTagger.projectSubChunk(para, "第一段很长的内容。", 0, taggedEleven, MODE_ELEVENLABS)
+        )
+        assertEquals(
+            TaggedChunk("[weary] 第二段继续说。"),
+            TtsEmotionTagger.projectSubChunk(para, "第二段继续说。", 1, taggedEleven, MODE_ELEVENLABS)
+        )
+        val transientOnly = TtsEmotionTagger.assembleTaggedChunk(para, MODE_ELEVENLABS, "", "clears throat")
+        assertEquals(
+            TaggedChunk("[clears throat] 第一段很长的内容。"),
+            TtsEmotionTagger.projectSubChunk(para, "第一段很长的内容。", 0, transientOnly, MODE_ELEVENLABS)
+        )
+        assertEquals(
+            TaggedChunk("第二段继续说。"),
+            TtsEmotionTagger.projectSubChunk(para, "第二段继续说。", 1, transientOnly, MODE_ELEVENLABS)
+        )
+        val sustainedOnly = TtsEmotionTagger.assembleTaggedChunk(para, MODE_ELEVENLABS, "", "confident, energetic")
+        assertEquals(
+            TaggedChunk("[confident, energetic] 第二段继续说。"),
+            TtsEmotionTagger.projectSubChunk(para, "第二段继续说。", 1, sustainedOnly, MODE_ELEVENLABS)
+        )
+        val taggedMimo = TtsEmotionTagger.assembleTaggedChunk(para, MODE_MIMO, "", "温柔、慢速")
+        assertEquals(
+            TaggedChunk("<style>温柔、慢速</style>第二段继续说。"),
+            TtsEmotionTagger.projectSubChunk(para, "第二段继续说。", 1, taggedMimo, MODE_MIMO)
+        )
+        val taggedStyle = TtsEmotionTagger.assembleTaggedChunk(para, MODE_STYLE_VAR, "平静, 温柔", "温柔")
+        assertEquals(
+            TaggedChunk("第二段继续说。", "温柔"),
+            TtsEmotionTagger.projectSubChunk(para, "第二段继续说。", 1, taggedStyle, MODE_STYLE_VAR)
+        )
+    }
+
+    @Test
+    fun tracksCrossParagraphOpenQuotesCastAndCharCaps() {
+        val chunks = listOf(
+            "旁白开始。",
+            "『第一句还没说完。",
+            "第二句继续在同一段台词里。",
+            "第三句结束台词。』",
+            "旁白恢复。"
+        )
+        val flags = TtsEmotionTagger.computeInQuoteFlags(chunks)
+        assertEquals(listOf(false, false, true, true, false), flags.toList())
+        val cast = TtsEmotionTagger.buildCastFromGlossary(
+            listOf(
+                GlossaryEntry(src = "アリス", dst = "爱丽丝", type = "person", note = "活泼少女", locked = true),
+                GlossaryEntry(src = "王都", dst = "王都", type = "place", note = "忽略地点"),
+                GlossaryEntry(src = "ボブ", dst = "鲍勃", type = "person", note = "", locked = false)
+            )
+        )
+        assertEquals(
+            listOf(
+                mapOf("name" to "アリス (爱丽丝)", "note" to "活泼少女"),
+                mapOf("name" to "ボブ (鲍勃)")
+            ),
+            cast
+        )
+        val prompt = TtsEmotionTagger.buildUserPrompt(
+            chapterTitle = "第一章",
+            chunks = chunks,
+            start = 2,
+            batchSize = 3,
+            contextBeforeCount = 10,
+            contextAfterCount = 5,
+            inQuoteFlags = flags,
+            cast = cast
+        )
+        val obj = JsonParser.parseString(prompt).asJsonObject
+        val items = obj.getAsJsonArray("items")
+        assertTrue(items[0].asJsonObject.get("inQuote").asBoolean)
+        assertTrue(items[1].asJsonObject.get("inQuote").asBoolean)
+        assertFalse(items[2].asJsonObject.has("inQuote"))
+        assertEquals(2, obj.getAsJsonArray("cast").size())
+
+        val hugeBefore = List(30) { "甲".repeat(1_500) } + listOf("目标段") + List(15) { "乙".repeat(1_500) }
+        val capped = JsonParser.parseString(
+            TtsEmotionTagger.buildUserPrompt("大章", hugeBefore, start = 30, batchSize = 1, contextBeforeCount = 30, contextAfterCount = 15)
+        ).asJsonObject
+        val beforeChars = capped.getAsJsonArray("contextBefore").sumOf { it.asString.length }
+        val afterChars = capped.getAsJsonArray("contextAfter").sumOf { it.asString.length }
+        assertTrue(beforeChars in 1..18_000)
+        assertTrue(afterChars in 1..8_000)
+    }
+
+    @Test
+    fun liveSeedBatchTagsFirstSpokenParagraphAndPreservesPrecedingContext() = runBlocking {
+        val prompts = mutableListOf<String>()
+        val chunks = List(20) { "段落$it" }
+        val tagger = TtsEmotionTagger.SessionTagger(
+            chunks = chunks,
+            chapterTitle = "中段续播",
+            mode = MODE_ELEVENLABS,
+            styleOptions = "",
+            scope = this,
+            model = "test",
+            baseUrl = "https://seed.test",
+            apiKey = "",
+            params = TtsEmotionTagger.LlmParams(contextBefore = 60, contextAfter = 25, batchSize = 10),
+            initialIndex = 5,
+            awaitFirstMs = 2_500L,
+            send = { request ->
+                val buffer = Buffer()
+                requireNotNull(request.body).writeTo(buffer)
+                prompts.add(buffer.readUtf8())
+                response("""{"items":[{"id":0,"head":"段落","tag":"confident, energetic"}]}""")
+            }
+        )
+        val first = tagger.resolveChunk(5, isFirstParagraph = true)
+        assertEquals(TaggedChunk("[confident, energetic] 段落5"), first)
+        val firstPayload = JsonParser.parseString(prompts.first()).asJsonObject
+        val userContent = firstPayload.getAsJsonArray("messages")[1].asJsonObject.get("content").asString
+        val input = JsonParser.parseString(userContent).asJsonObject
+        assertEquals((0..4).map { "段落$it" }, input.getAsJsonArray("contextBefore").map { it.asString })
+        assertEquals((5..8).map { "段落$it" }, input.getAsJsonArray("items").map { it.asJsonObject.get("text").asString })
+    }
+
+    @Test
+    fun snapshotClampsContextBatchAndConcurrencyResolvesAgainstEngineRate() {
+        val snapshot = TtsEmotionTagger.LlmSnapshot(
+            mapOf(
+                PreferKey.ttsEmotionLlmUrl to "https://llm.test",
+                PreferKey.ttsEmotionLlmModel to "m",
+                PreferKey.ttsEmotionContextBefore to 999,
+                PreferKey.ttsEmotionContextAfter to 1,
+                PreferKey.ttsEmotionBatchSize to 99
+            )
+        )
+        assertEquals(200, snapshot.params.contextBefore)
+        assertEquals(5, snapshot.params.contextAfter)
+        assertEquals(60, snapshot.params.batchSize)
+
+        assertEquals(4, HttpReadAloudService.resolveSynthesisConcurrency(HttpTTS(concurrentRate = ""), 4))
+        assertEquals(6, HttpReadAloudService.resolveSynthesisConcurrency(HttpTTS(concurrentRate = "0"), 6))
+        assertEquals(2, HttpReadAloudService.resolveSynthesisConcurrency(HttpTTS(concurrentRate = "2/1000"), 6))
+        assertEquals(1, HttpReadAloudService.resolveSynthesisConcurrency(HttpTTS(concurrentRate = "1/1000"), 4))
+        assertEquals(3, HttpReadAloudService.resolveSynthesisConcurrency(HttpTTS(concurrentRate = "5/1000"), 3))
+        assertEquals(8, HttpReadAloudService.resolveSynthesisConcurrency(HttpTTS(concurrentRate = ""), 20))
+    }
+
+    @Test
+    fun systemPromptUsesSpeakerConsistencyWithoutSparseQuota() {
+        val prompt = TtsEmotionTagger.buildSystemPrompt(MODE_ELEVENLABS, "")
+        assertFalse(prompt.contains("sparsely (20-40%)"))
+        assertTrue(prompt.contains("speaker-consistent"))
+        assertTrue(prompt.contains("\"inQuote\":true"))
+        assertTrue(prompt.contains("recentTags"))
+        assertTrue(prompt.contains("male, female"))
+    }
+
+    @Test
+    fun tracksNestedAndStraightAsciiDoubleQuotesAcrossParagraphs() {
+        val nested = listOf(
+            "「外层「内层」继续",
+            "说完了。」",
+            "旁白。"
+        )
+        assertEquals(listOf(false, true, false), TtsEmotionTagger.computeInQuoteFlags(nested).toList())
+
+        val straight = listOf(
+            "Narration.",
+            "\"First line of dialogue.",
+            "Second line still inside quotes.",
+            "Final line closes it.\"",
+            "Back to narration."
+        )
+        assertEquals(listOf(false, false, true, true, false), TtsEmotionTagger.computeInQuoteFlags(straight).toList())
+
+        val repeatedCurlyOpen = listOf(
+            "“First paragraph of speech.",
+            "“Final paragraph of speech.”",
+            "Plain narration after closing quote."
+        )
+        assertEquals(listOf(false, true, false), TtsEmotionTagger.computeInQuoteFlags(repeatedCurlyOpen).toList())
+    }
+
+    @Test
+    fun cacheKeyInvalidatesWhenContextAfterChanges() = runBlocking {
+        var calls = 0
+        suspend fun runSession(afterText: String): TaggedChunk {
+            val tagger = TtsEmotionTagger.SessionTagger(
+                chunks = listOf("前文", "「没事。」", afterText),
+                chapterTitle = "后文敏感",
+                mode = MODE_ELEVENLABS,
+                styleOptions = "",
+                scope = this,
+                model = "test",
+                baseUrl = "https://afterhash.test",
+                apiKey = "",
+                tagFirst = true,
+                send = {
+                    calls++
+                    val tag = if (calls == 1) "calm" else "sobbing"
+                    response("""{"items":[{"id":1,"head":"没事","tag":"$tag"}]}""")
+                }
+            )
+            return tagger.resolveChunk(1)
+        }
+        assertEquals(TaggedChunk("[calm] 「没事。」"), runSession("她平静地微笑着。"))
+        assertEquals(TaggedChunk("[sobbing] 「没事。」"), runSession("她强忍着泪水哽咽道。"))
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun seedBatchPropagatesRecentTagsToFirstRegularBatch() = runBlocking {
+        val requests = mutableListOf<String>()
+        val seedGate = CompletableDeferred<Unit>()
+        val chunks = List(20) { "段落$it" }
+        val tagger = TtsEmotionTagger.SessionTagger(
+            chunks = chunks,
+            chapterTitle = "种子接力",
+            mode = MODE_ELEVENLABS,
+            styleOptions = "",
+            scope = this,
+            model = "test",
+            baseUrl = "https://seed-recent.test",
+            apiKey = "",
+            params = TtsEmotionTagger.LlmParams(contextBefore = 60, contextAfter = 25, batchSize = 10),
+            initialIndex = 5,
+            awaitFirstMs = 2_500L,
+            send = { request ->
+                val buffer = Buffer()
+                requireNotNull(request.body).writeTo(buffer)
+                val body = buffer.readUtf8()
+                val idx = requests.size
+                requests.add(body)
+                if (idx == 0) {
+                    seedGate.await()
+                    response("""{"items":[{"id":0,"head":"段落","tag":"confident, energetic"},{"id":3,"head":"段落","tag":"playfully, teasing"}]}""")
+                } else {
+                    response("""{"items":[{"id":0,"head":"段落","tag":"playfully, teasing"}]}""")
+                }
+            }
+        )
+        val firstDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+            tagger.resolveChunk(5, isFirstParagraph = true)
+        }
+        yield()
+        // Seed batch has been sent; first regular batch must still be waiting on seedJob.
+        assertEquals(1, requests.size)
+        seedGate.complete(Unit)
+        assertEquals(TaggedChunk("[confident, energetic] 段落5"), firstDeferred.await())
+        assertEquals(TaggedChunk("[playfully, teasing] 段落9"), tagger.resolveChunk(9))
+        assertEquals(2, requests.size)
+
+        val secondPayload = JsonParser.parseString(requests[1]).asJsonObject
+        val userContent = secondPayload.getAsJsonArray("messages")[1].asJsonObject.get("content").asString
+        val input = JsonParser.parseString(userContent).asJsonObject
+        val recentTags = input.getAsJsonArray("recentTags")
+        assertEquals(2, recentTags.size())
+        assertEquals(-4, recentTags[0].asJsonObject.get("offset").asInt)
+        assertEquals("confident, energetic", recentTags[0].asJsonObject.get("tag").asString)
+        assertEquals(-1, recentTags[1].asJsonObject.get("offset").asInt)
+        assertEquals("playfully, teasing", recentTags[1].asJsonObject.get("tag").asString)
     }
 }

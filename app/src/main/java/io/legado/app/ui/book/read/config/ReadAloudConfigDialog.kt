@@ -31,7 +31,9 @@ import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.config.EMOTION_CONFIG
 import io.legado.app.ui.config.TtsEmotionLlmDialog
+import io.legado.app.ui.config.showTtsConcurrencySelector
 import io.legado.app.ui.config.upEmotionSummary
+import io.legado.app.ui.config.upTtsConcurrencySummary
 import io.legado.app.utils.GSON
 import io.legado.app.utils.StringUtils
 import io.legado.app.utils.applyNavigationBarPadding
@@ -134,6 +136,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             findPreference<SwitchPreference>(PreferKey.pauseReadAloudWhilePhoneCalls)?.let {
                 it.isEnabled = AppConfig.ignoreAudioFocus
             }
+            upTtsConcurrencySummary()
         }
 
         private fun resolveGlobalRubyModeLabel(): String {
@@ -232,6 +235,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(this)
             upSpeakEngineSummary()
             upEmotionSummary()
+            upTtsConcurrencySummary()
             upBookRubySummary()
         }
 
@@ -250,6 +254,12 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                     showDialogFragment(TtsEmotionLlmDialog())
                     return true
                 }
+                PreferKey.ttsSynthesisConcurrency -> {
+                    context?.showTtsConcurrencySelector {
+                        if (isAdded) upTtsConcurrencySummary()
+                    }
+                    return true
+                }
                 PreferKey.ttsEngine -> showDialogFragment(SpeakEngineDialog())
                 "sysTtsConfig" -> IntentHelp.openTTSSetting()
             }
@@ -265,6 +275,12 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                     upEmotionSummary()
                     if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
                 }
+
+                PreferKey.ttsEmotionContextBefore,
+                PreferKey.ttsEmotionContextAfter,
+                PreferKey.ttsEmotionBatchSize -> upEmotionSummary()
+
+                PreferKey.ttsSynthesisConcurrency -> upTtsConcurrencySummary()
 
                 PreferKey.readAloudUseRuby -> {
                     upBookRubySummary()

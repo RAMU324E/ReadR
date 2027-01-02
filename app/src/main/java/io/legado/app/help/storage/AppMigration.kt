@@ -889,6 +889,8 @@ object AppMigration {
             "migrationPromptDismissed" -> Boolean::class.javaObjectType
 
             PreferKey.ttsEmotionLlmMaxTokens, PreferKey.ttsEmotionLlmTimeoutSec,
+            PreferKey.ttsEmotionContextBefore, PreferKey.ttsEmotionContextAfter,
+            PreferKey.ttsEmotionBatchSize, PreferKey.ttsSynthesisConcurrency,
             PreferKey.ttsSpeechRate, PreferKey.ttsTimer, PreferKey.bookGroupStyle,
             PreferKey.bookshelfLayout, PreferKey.threadCount, PreferKey.comicStyleSelect,
             PreferKey.readStyleSelect, PreferKey.autoReadSpeed, PreferKey.clickActionTL,

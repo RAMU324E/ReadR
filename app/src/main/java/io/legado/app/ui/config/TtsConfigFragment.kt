@@ -1,5 +1,6 @@
 package io.legado.app.ui.config
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -39,6 +40,7 @@ import io.legado.app.data.entities.HttpTTS
 import io.legado.app.help.IntentHelp
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.dialogs.SelectItem
+import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.prefs.SwitchPreference
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.UiStyleHelper
@@ -62,6 +64,7 @@ import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.toastOnUi
+import io.readr.app.translate.model.TranslationModes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.flow.catch
@@ -72,14 +75,50 @@ import kotlinx.coroutines.withContext
 
 const val EMOTION_CONFIG = "ttsEmotionLlmConfig"
 
+internal val TTS_CONCURRENCY_OPTIONS = listOf(
+    1 to R.string.tts_concurrency_opt_1,
+    2 to R.string.tts_concurrency_opt_2,
+    3 to R.string.tts_concurrency_opt_3,
+    4 to R.string.tts_concurrency_opt_4,
+    6 to R.string.tts_concurrency_opt_6,
+    8 to R.string.tts_concurrency_opt_8
+)
+
+internal fun PreferenceFragment.upTtsConcurrencySummary() {
+    val pref = findPreference<Preference>(PreferKey.ttsSynthesisConcurrency) ?: return
+    val concurrency = AppConfig.ttsSynthesisConcurrency.coerceIn(1, 8)
+    pref.summary = getString(R.string.tts_synthesis_concurrency_summary, concurrency)
+}
+
+internal fun Context.showTtsConcurrencySelector(onSelected: (Int) -> Unit = {}) {
+    val current = AppConfig.ttsSynthesisConcurrency.coerceIn(1, 8)
+    val labels = TTS_CONCURRENCY_OPTIONS.map { (count, resId) ->
+        val label = getString(resId)
+        if (count == current) "✓ $label" else label
+    }
+    selector(getString(R.string.tts_synthesis_concurrency), labels) { _, index ->
+        val selected = TTS_CONCURRENCY_OPTIONS[index].first
+        val changed = AppConfig.ttsSynthesisConcurrency != selected
+        AppConfig.ttsSynthesisConcurrency = selected
+        onSelected(selected)
+        if (changed && BaseReadAloudService.isRun) {
+            ReadAloud.upReadAloudClass(true)
+        }
+        toastOnUi(getString(R.string.tts_concurrency_updated_toast, selected))
+    }
+}
+
 internal fun PreferenceFragment.upEmotionSummary() {
     val pref = findPreference<Preference>(EMOTION_CONFIG) ?: return
     pref.summary = if (TtsEmotionTagger.isConfigured()) {
+        val ctxBefore = AppConfig.ttsEmotionContextBefore.coerceIn(10, 200)
+        val ctxAfter = AppConfig.ttsEmotionContextAfter.coerceIn(5, 100)
         AppConfig.ttsEmotionLlmModel +
             AgentAuth.maskSecret(AppConfig.ttsEmotionLlmApiKey)?.takeIf { it.isNotBlank() }
                 ?.let { " · $it" }.orEmpty() +
             TtsEmotionTagger.normalizeReasoningEffort(AppConfig.ttsEmotionLlmReasoningEffort)
-                .takeIf { it.isNotEmpty() }?.let { " · 思考: $it" }.orEmpty()
+                .takeIf { it.isNotEmpty() }?.let { " · 思考: $it" }.orEmpty() +
+            " · 上下文: $ctxBefore/$ctxAfter"
     } else {
         getString(R.string.tts_emotion_unconfigured)
     }
@@ -100,6 +139,7 @@ class TtsConfigFragment : PreferenceFragment(),
             AppConfig.ignoreAudioFocus
         upSpeechRateSummary()
         upSpeakEngineSummary()
+        upTtsConcurrencySummary()
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -127,6 +167,7 @@ class TtsConfigFragment : PreferenceFragment(),
         upSpeakEngineSummary()
         upSpeechRateSummary()
         upEmotionSummary()
+        upTtsConcurrencySummary()
     }
 
     override fun onPause() {
@@ -151,6 +192,13 @@ class TtsConfigFragment : PreferenceFragment(),
                 return true
             }
 
+            PreferKey.ttsSynthesisConcurrency -> {
+                context?.showTtsConcurrencySelector {
+                    if (isAdded) upTtsConcurrencySummary()
+                }
+                return true
+            }
+
             "sysTtsConfig" -> {
                 IntentHelp.openTTSSetting()
                 return true
@@ -172,6 +220,12 @@ class TtsConfigFragment : PreferenceFragment(),
                 upEmotionSummary()
                 if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
             }
+
+            PreferKey.ttsEmotionContextBefore,
+            PreferKey.ttsEmotionContextAfter,
+            PreferKey.ttsEmotionBatchSize -> upEmotionSummary()
+
+            PreferKey.ttsSynthesisConcurrency -> upTtsConcurrencySummary()
 
             PreferKey.ttsFollowSys, PreferKey.ttsSpeechRate -> {
                 upSpeechRateSummary()
@@ -605,14 +659,16 @@ class TtsEmotionLlmDialog : DialogFragment() {
         var selectedReasoning = initial.params.reasoningEffort
         val chips = mutableListOf<TextView>()
         val chipRows = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        fun styleChip(chip: TextView, active: Boolean) {
+            chip.background = UiStyleHelper.createRoundedCardDrawable(
+                if (active) (if (eink) Color.BLACK else AndroidColorUtils.setAlphaComponent(ctx.accentColor, 0x29)) else tonal,
+                if (eink) 3f else 10f
+            )
+            chip.setTextColor(if (active) (if (eink) Color.WHITE else ctx.accentColor) else ink)
+        }
         fun refreshReasoningChips() {
             chips.forEachIndexed { index, chip ->
-                val active = reasoningValues[index].first == selectedReasoning
-                chip.background = UiStyleHelper.createRoundedCardDrawable(
-                    if (active) (if (eink) Color.BLACK else AndroidColorUtils.setAlphaComponent(ctx.accentColor, 0x29)) else tonal,
-                    if (eink) 3f else 10f
-                )
-                chip.setTextColor(if (active) (if (eink) Color.WHITE else ctx.accentColor) else ink)
+                styleChip(chip, reasoningValues[index].first == selectedReasoning)
             }
         }
         reasoningValues.chunked(3).forEach { rowValues ->
@@ -640,6 +696,96 @@ class TtsEmotionLlmDialog : DialogFragment() {
         }
         content.addView(chipRows)
         refreshReasoningChips()
+
+        content.addView(label(R.string.tts_emotion_context_window, 12f).apply {
+            setPadding(0, 6.dpToPx(), 0, 4.dpToPx())
+        })
+        val contextPresets = listOf(
+            (25 to 10) to R.string.tts_emotion_ctx_compact,
+            (60 to 25) to R.string.tts_emotion_ctx_standard,
+            (120 to 45) to R.string.tts_emotion_ctx_wide,
+            (200 to 80) to R.string.tts_emotion_ctx_full
+        )
+        var selectedContextBefore = initial.params.contextBefore
+        var selectedContextAfter = initial.params.contextAfter
+        val contextChips = mutableListOf<TextView>()
+        val contextRows = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        fun refreshContextChips() {
+            contextChips.forEachIndexed { index, chip ->
+                val (before, after) = contextPresets[index].first
+                styleChip(chip, before == selectedContextBefore && after == selectedContextAfter)
+            }
+        }
+        contextPresets.chunked(2).forEach { rowValues ->
+            contextRows.addView(LinearLayout(ctx).apply {
+                rowValues.forEachIndexed { colIndex, (pair, title) ->
+                    val chip = TextView(ctx).apply {
+                        text = getString(title)
+                        textSize = 13f
+                        setSingleLine()
+                        gravity = Gravity.CENTER
+                        minHeight = 38.dpToPx()
+                        isFocusable = true
+                        setPadding(6.dpToPx(), 4.dpToPx(), 6.dpToPx(), 4.dpToPx())
+                        UiStyleHelper.applyPressFeedback(this)
+                        setOnClickListener {
+                            selectedContextBefore = pair.first
+                            selectedContextAfter = pair.second
+                            status.isVisible = false
+                            refreshContextChips()
+                        }
+                    }
+                    contextChips += chip
+                    addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                        if (colIndex != rowValues.lastIndex) marginEnd = 6.dpToPx()
+                    })
+                }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = 6.dpToPx() })
+        }
+        content.addView(contextRows)
+        refreshContextChips()
+
+        content.addView(label(R.string.tts_emotion_batch_size, 12f).apply {
+            setPadding(0, 6.dpToPx(), 0, 4.dpToPx())
+        })
+        val batchPresets = listOf(
+            15 to R.string.tts_emotion_batch_15,
+            30 to R.string.tts_emotion_batch_30,
+            45 to R.string.tts_emotion_batch_45,
+            60 to R.string.tts_emotion_batch_60
+        )
+        var selectedBatchSize = initial.params.batchSize
+        val batchChips = mutableListOf<TextView>()
+        fun refreshBatchChips() {
+            batchChips.forEachIndexed { index, chip ->
+                styleChip(chip, batchPresets[index].first == selectedBatchSize)
+            }
+        }
+        val batchRow = LinearLayout(ctx).apply {
+            batchPresets.forEachIndexed { colIndex, (value, title) ->
+                val chip = TextView(ctx).apply {
+                    text = getString(title)
+                    textSize = 13f
+                    setSingleLine()
+                    gravity = Gravity.CENTER
+                    minHeight = 38.dpToPx()
+                    isFocusable = true
+                    setPadding(6.dpToPx(), 4.dpToPx(), 6.dpToPx(), 4.dpToPx())
+                    UiStyleHelper.applyPressFeedback(this)
+                    setOnClickListener {
+                        selectedBatchSize = value
+                        status.isVisible = false
+                        refreshBatchChips()
+                    }
+                }
+                batchChips += chip
+                addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                    if (colIndex != batchPresets.lastIndex) marginEnd = 6.dpToPx()
+                })
+            }
+        }
+        content.addView(batchRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = 6.dpToPx() })
+        refreshBatchChips()
 
         fun compactNumeric(title: Int, hint: Int, initial: String, decimal: Boolean): EditText {
             val input = EditText(ctx).apply {
@@ -723,7 +869,15 @@ class TtsEmotionLlmDialog : DialogFragment() {
                 status.setTextColor(ink); status.isVisible = true
                 return null
             }
-            return TtsEmotionTagger.LlmParams(selectedReasoning, max, temperatureValue, timeoutValue)
+            return TtsEmotionTagger.LlmParams(
+                reasoningEffort = selectedReasoning,
+                maxTokens = max,
+                temperature = temperatureValue,
+                timeoutSec = timeoutValue,
+                contextBefore = selectedContextBefore,
+                contextAfter = selectedContextAfter,
+                batchSize = selectedBatchSize
+            )
         }
         test.setOnClickListener {
             val params = readParams(forTest = true) ?: return@setOnClickListener
@@ -753,7 +907,10 @@ class TtsEmotionLlmDialog : DialogFragment() {
                 }
                 if (url.value() != baseUrl || key.value() != apiKey || model.value() != modelName ||
                     maxTokens.value() != maxRaw || temperature.value() != temperatureRaw ||
-                    timeout.value() != timeoutRaw || selectedReasoning != params.reasoningEffort) {
+                    timeout.value() != timeoutRaw || selectedReasoning != params.reasoningEffort ||
+                    selectedContextBefore != params.contextBefore ||
+                    selectedContextAfter != params.contextAfter ||
+                    selectedBatchSize != params.batchSize) {
                     return@launch
                 }
                 val message = if (result?.ok == true) {
@@ -807,8 +964,9 @@ class TtsEmotionLlmDialog : DialogFragment() {
                 val old = TtsEmotionTagger.currentLlmParams()
                 val changed = baseUrl != old.url || modelName != old.model || params != old.params
                 val reload = (changed || apiKey != old.apiKey) &&
-                    BaseReadAloudService.isRun && old.enabled &&
-                    TtsEmotionTagger.normalizeMode(ReadAloud.httpTTS?.emotionTagMode) != TtsEmotionTagger.MODE_OFF
+                    BaseReadAloudService.isRun && (old.enabled || AppConfig.ttsEmotionEnabled) &&
+                    (TtsEmotionTagger.normalizeMode(ReadAloud.httpTTS?.emotionTagMode) != TtsEmotionTagger.MODE_OFF ||
+                        ReadBook.book?.getEffectiveTranslateMode() == TranslationModes.MODE_BILINGUAL)
                 ctx.defaultSharedPreferences.edit {
                     putString(PreferKey.ttsEmotionLlmUrl, baseUrl)
                     putString(PreferKey.ttsEmotionLlmApiKey, apiKey)
@@ -817,6 +975,9 @@ class TtsEmotionLlmDialog : DialogFragment() {
                     putInt(PreferKey.ttsEmotionLlmMaxTokens, params.maxTokens)
                     putString(PreferKey.ttsEmotionLlmTemperature, temperature.value())
                     putInt(PreferKey.ttsEmotionLlmTimeoutSec, params.timeoutSec)
+                    putInt(PreferKey.ttsEmotionContextBefore, params.contextBefore)
+                    putInt(PreferKey.ttsEmotionContextAfter, params.contextAfter)
+                    putInt(PreferKey.ttsEmotionBatchSize, params.batchSize)
                 }
                 if (changed) TtsEmotionTagger.clearCache()
                 if (reload) ReadAloud.upReadAloudClass(true)

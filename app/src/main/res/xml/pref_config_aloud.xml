@@ -28,6 +28,11 @@
             app:iconSpaceReserved="false" />
 
         <io.legado.app.lib.prefs.Preference
+            android:key="ttsSynthesisConcurrency"
+            android:title="@string/tts_synthesis_concurrency"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.Preference
             android:key="sysTtsConfig"
             android:summary="@string/sys_tts_config_summary"
             android:title="@string/sys_tts_config"

@@ -45,8 +45,14 @@ internal fun <T> onAgentMain(block: () -> T): T =
     else runBlocking(Dispatchers.Main) { block() }
 
 internal fun refreshAgentTts(engineId: Long? = null) {
+    val bilingualOrigActive = engineId != null && ReadBook.book?.let {
+        it.getEffectiveTranslateMode() == io.readr.app.translate.model.TranslationModes.MODE_BILINGUAL &&
+            it.getTranslateTtsMode() != io.readr.app.translate.model.TranslationModes.TTS_TRANSLATED_ONLY &&
+            it.getTtsEngine() == engineId.toString()
+    } == true
     if (engineId != null && ReadAloud.httpTTS?.id != engineId &&
-        ReadAloud.resolvedEngineSpec != engineId.toString() && ReadAloud.ttsEngine != engineId.toString()
+        ReadAloud.resolvedEngineSpec != engineId.toString() && ReadAloud.ttsEngine != engineId.toString() &&
+        !bilingualOrigActive
     ) return
     TtsEmotionTagger.clearCache()
     if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
@@ -519,6 +525,19 @@ object AgentSettingsRegistry {
         number(PreferKey.ttsEmotionLlmTimeoutSec, "tts", "AI 情感请求超时", "LLM 请求超时时间（秒）",
             TtsEmotionTagger.DEFAULT_TIMEOUT_SEC,
             10..120, { AppConfig.ttsEmotionLlmTimeoutSec }, { AppConfig.ttsEmotionLlmTimeoutSec = it }),
+        number(PreferKey.ttsEmotionContextBefore, "tts", "AI 情感前文上下文", "打标时参考的前文段落数量（10 至 200）",
+            TtsEmotionTagger.DEFAULT_CONTEXT_BEFORE,
+            10..200, { AppConfig.ttsEmotionContextBefore }, { AppConfig.ttsEmotionContextBefore = it }),
+        number(PreferKey.ttsEmotionContextAfter, "tts", "AI 情感后看上下文", "打标时参考的后文段落数量（5 至 100）",
+            TtsEmotionTagger.DEFAULT_CONTEXT_AFTER,
+            5..100, { AppConfig.ttsEmotionContextAfter }, { AppConfig.ttsEmotionContextAfter = it }),
+        number(PreferKey.ttsEmotionBatchSize, "tts", "AI 情感单批段数", "单次 LLM 请求打标的段落数量（10 至 60）",
+            TtsEmotionTagger.DEFAULT_BATCH_SIZE,
+            10..60, { AppConfig.ttsEmotionBatchSize }, { AppConfig.ttsEmotionBatchSize = it }),
+        number(PreferKey.ttsSynthesisConcurrency, "tts", "在线语音并发预合成", "在线 TTS 并发预合成请求路数（1 至 8）",
+            3, 1..8, { AppConfig.ttsSynthesisConcurrency }, { AppConfig.ttsSynthesisConcurrency = it }) {
+            if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
+        },
 
         number(PreferKey.preDownloadNum, "behavior", "预下载章节数", "阅读时提前缓存的章节数量",
             10, 0..9999, { AppConfig.preDownloadNum }, { AppConfig.preDownloadNum = it }),

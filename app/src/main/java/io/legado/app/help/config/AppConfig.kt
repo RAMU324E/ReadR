@@ -449,6 +449,31 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
         ).coerceIn(10, 120)
         set(value) = appCtx.putPrefInt(PreferKey.ttsEmotionLlmTimeoutSec, value.coerceIn(10, 120))
 
+    var ttsEmotionContextBefore: Int
+        get() = appCtx.getPrefInt(
+            PreferKey.ttsEmotionContextBefore,
+            io.legado.app.service.TtsEmotionTagger.DEFAULT_CONTEXT_BEFORE
+        ).coerceIn(10, 200)
+        set(value) = appCtx.putPrefInt(PreferKey.ttsEmotionContextBefore, value.coerceIn(10, 200))
+
+    var ttsEmotionContextAfter: Int
+        get() = appCtx.getPrefInt(
+            PreferKey.ttsEmotionContextAfter,
+            io.legado.app.service.TtsEmotionTagger.DEFAULT_CONTEXT_AFTER
+        ).coerceIn(5, 100)
+        set(value) = appCtx.putPrefInt(PreferKey.ttsEmotionContextAfter, value.coerceIn(5, 100))
+
+    var ttsEmotionBatchSize: Int
+        get() = appCtx.getPrefInt(
+            PreferKey.ttsEmotionBatchSize,
+            io.legado.app.service.TtsEmotionTagger.DEFAULT_BATCH_SIZE
+        ).coerceIn(10, 60)
+        set(value) = appCtx.putPrefInt(PreferKey.ttsEmotionBatchSize, value.coerceIn(10, 60))
+
+    var ttsSynthesisConcurrency: Int
+        get() = appCtx.getPrefInt(PreferKey.ttsSynthesisConcurrency, 3).coerceIn(1, 8)
+        set(value) = appCtx.putPrefInt(PreferKey.ttsSynthesisConcurrency, value.coerceIn(1, 8))
+
     var agentLoopbackOnly: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.agentLoopbackOnly, false)
         set(value) = appCtx.putPrefBoolean(PreferKey.agentLoopbackOnly, value)

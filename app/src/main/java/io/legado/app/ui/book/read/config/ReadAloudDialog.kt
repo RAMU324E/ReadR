@@ -31,6 +31,7 @@ import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.config.EMOTION_CONFIG
 import io.legado.app.ui.config.TtsEmotionLlmDialog
+import io.legado.app.ui.config.showTtsConcurrencySelector
 import io.readr.app.translate.model.TranslationModes
 import io.legado.app.ui.widget.seekbar.SeekBarChangeListener
 import io.legado.app.utils.*
@@ -111,6 +112,12 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
             } else {
                 UiStyleHelper.createRoundedCardDrawable(tonalBg, 15f, withStroke = true)
             }
+            tvTtsConcurrency.setTextColor(textColor)
+            tvTtsConcurrency.background = if (AppConfig.isEInkMode) {
+                null
+            } else {
+                UiStyleHelper.createRoundedCardDrawable(tonalBg, 14f, withStroke = true)
+            }
             tvPre.setTextColor(textColor)
             tvNext.setTextColor(textColor)
             ivPlayPrev.setColorFilter(textColor)
@@ -156,6 +163,13 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
             showDialogFragment(SpeakEngineDialog().apply {
                 setOnDismissListener { upSpeakEngineSummary() }
             })
+        }
+        tvTtsConcurrency.setOnClickListener {
+            if (currentHttpTts == null) return@setOnClickListener
+            UiStyleHelper.performLightHaptic(it)
+            context?.showTtsConcurrencySelector {
+                if (view != null) upTtsConcurrencyPillState()
+            }
         }
         tvAiEmotion.setOnClickListener {
             val engine = currentHttpTts ?: return@setOnClickListener
@@ -351,6 +365,17 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
         pill.stylePill(active)
     }
 
+    private fun upTtsConcurrencyPillState() {
+        val pill = binding.tvTtsConcurrency
+        if (currentHttpTts == null) {
+            pill.isGone = true
+            return
+        }
+        val concurrency = AppConfig.ttsSynthesisConcurrency.coerceIn(1, 8)
+        pill.isVisible = true
+        pill.text = getString(R.string.tts_concurrency_pill, concurrency)
+    }
+
     private fun showEmotionModes(engine: HttpTTS, fullMenu: Boolean) {
         val title = if (fullMenu) {
             R.string.tts_emotion_settings_engine
@@ -445,6 +470,7 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
             if (view == null || ReadBook.book?.bookUrl != snapshotUrl) return@launch
             currentHttpTts = resolved.httpTts
             upAiEmotionPillState()
+            upTtsConcurrencyPillState()
             binding.tvTtsEngine.text = if (resolved.isBookOverride) {
                 getString(R.string.tts_pill_book_bound, resolved.displayName)
             } else {

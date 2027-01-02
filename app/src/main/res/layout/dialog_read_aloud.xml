@@ -251,6 +251,22 @@
                 android:layout_gravity="center"
                 android:layout_weight="1" />
 
+            <TextView
+                android:id="@+id/tv_tts_concurrency"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_gravity="center_vertical"
+                android:layout_marginEnd="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:singleLine="true"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:ignore="TouchTargetSizeCheck" />
+
             <io.legado.app.lib.theme.view.ThemeSwitch
                 android:id="@+id/cb_tts_follow_sys"
                 android:layout_width="wrap_content"
