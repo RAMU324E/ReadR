@@ -42,6 +42,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
@@ -719,12 +721,14 @@ object ReadBook : CoroutineScope by MainScope() {
                 val book = book!!
                 val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, index)!!
                 val content = BookHelp.getContent(book, chapter) ?: downloadAwait(chapter)
-                contentLoadFinishAwait(
+                val loaded = contentLoadFinishAwait(
                     book, chapter, content, upContent, resetPageOffset,
                     preserveReadAloud = preserveReadAloud,
                     expectedNavGen = navGen
                 )
-                success?.invoke()
+                if (loaded) success?.invoke()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 AppLog.put("加载正文出错\n${e.localizedMessage}")
             } finally {
@@ -832,79 +836,18 @@ object ReadBook : CoroutineScope by MainScope() {
         }
         chapterLoadingJobs[chapter.index]?.cancel()
         val job = Coroutine.async(this, start = CoroutineStart.LAZY) {
-            val contentProcessor = ContentProcessor.get(book.name, book.origin)
-            val displayTitle = chapter.getDisplayTitle(
-                contentProcessor.getTitleReplaceRules(),
-                book.getUseReplaceRule()
+            buildAndConsumeTextChapter(
+                this, book, chapter, content, upContent, resetPageOffset,
+                preserveReadAloud, expectedNavGen, cancelPrevious = false
             )
-            val contents = contentProcessor
-                .getContent(book, chapter, content, includeTitle = false)
-            ensureActive()
-            val textChapter = ChapterProvider.getTextChapterAsync(
-                this, book, chapter, displayTitle, contents, simulatedChapterSize
-            )
-            when (val offset = chapter.index - durChapterIndex) {
-                0 -> curChapterLoadingLock.withLock {
-                    withContext(Main) {
-                        ensureActive()
-                        curTextChapter = textChapter
-                    }
-                    callBack?.upMenuView()
-                    var available = false
-                    for (page in textChapter.layoutChannel) {
-                        val index = page.index
-                        if (!available && page.containPos(durChapterPos)) {
-                            if (upContent) {
-                                callBack?.upContent(offset, resetPageOffset)
-                            }
-                            available = true
-                        }
-                        if (upContent && isScroll) {
-                            if (max(index - 3, 0) < durPageIndex) {
-                                callBack?.upContent(offset, false)
-                            }
-                        }
-                        callBack?.onLayoutPageCompleted(index, page)
-                    }
-                    if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
-                    curPageChanged(
-                        preserveReadAloud = preserveReadAloud && expectedNavGen == manualNavGeneration.get()
-                    )
-                    callBack?.contentLoadFinish()
-                }
-
-                -1 -> prevChapterLoadingLock.withLock {
-                    withContext(Main) {
-                        ensureActive()
-                        prevTextChapter = textChapter
-                    }
-                    textChapter.layoutChannel.receiveAsFlow().collect()
-                    if (upContent) callBack?.upContent(offset, resetPageOffset)
-                }
-
-                1 -> nextChapterLoadingLock.withLock {
-                    withContext(Main) {
-                        ensureActive()
-                        nextTextChapter = textChapter
-                    }
-                    for (page in textChapter.layoutChannel) {
-                        if (page.index > 1) {
-                            continue
-                        }
-                        if (upContent) callBack?.upContent(offset, resetPageOffset)
-                    }
-                }
-            }
-
-            return@async
         }.onError {
             if (it is CancellationException) {
                 return@onError
             }
             AppLog.put("ChapterProvider ERROR", it)
             appCtx.toastOnUi("ChapterProvider ERROR:\n${it.stackTraceStr}")
-        }.onSuccess {
-            success?.invoke()
+        }.onSuccess { loaded ->
+            if (loaded) success?.invoke()
         }
         chapterLoadingJobs[chapter.index] = job
         job.start()
@@ -918,81 +861,111 @@ object ReadBook : CoroutineScope by MainScope() {
         resetPageOffset: Boolean,
         preserveReadAloud: Boolean = false,
         expectedNavGen: Long = manualNavGeneration.get()
-    ) {
+    ): Boolean {
+        chapterLoadingJobs.remove(chapter.index)?.cancel()
         removeLoading(chapter.index)
         if (chapter.index !in durChapterIndex - 1..durChapterIndex + 1) {
-            return
+            return false
         }
-        kotlin.runCatching {
-            val contentProcessor = ContentProcessor.get(book.name, book.origin)
-            val displayTitle = chapter.getDisplayTitle(
-                contentProcessor.getTitleReplaceRules(),
-                book.getUseReplaceRule()
-            )
-            val contents = contentProcessor
-                .getContent(book, chapter, content, includeTitle = false)
-            val textChapter = ChapterProvider.getTextChapterAsync(
-                this@ReadBook, book, chapter, displayTitle, contents, simulatedChapterSize
-            )
-            when (val offset = chapter.index - durChapterIndex) {
-                0 -> {
-                    curTextChapter?.cancelLayout()
-                    withContext(Main) {
-                        curTextChapter = textChapter
-                    }
-                    callBack?.upMenuView()
-                    var available = false
-                    for (page in textChapter.layoutChannel) {
-                        val index = page.index
-                        if (!available && page.containPos(durChapterPos)) {
-                            if (upContent) {
-                                callBack?.upContent(offset, resetPageOffset)
-                            }
-                            available = true
-                        }
-                        if (upContent && isScroll) {
-                            if (max(index - 3, 0) < durPageIndex) {
-                                callBack?.upContent(offset, false)
-                            }
-                        }
-                        callBack?.onLayoutPageCompleted(index, page)
-                    }
-                    if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
-                    curPageChanged(
-                        preserveReadAloud = preserveReadAloud && expectedNavGen == manualNavGeneration.get()
-                    )
-                    callBack?.contentLoadFinish()
-                }
-
-                -1 -> {
-                    prevTextChapter?.cancelLayout()
-                    withContext(Main) {
-                        prevTextChapter = textChapter
-                    }
-                    textChapter.layoutChannel.receiveAsFlow().collect()
-                    if (upContent) callBack?.upContent(offset, resetPageOffset)
-                }
-
-                1 -> {
-                    nextTextChapter?.cancelLayout()
-                    withContext(Main) {
-                        nextTextChapter = textChapter
-                    }
-                    for (page in textChapter.layoutChannel) {
-                        if (page.index > 1) {
-                            continue
-                        }
-                        if (upContent) callBack?.upContent(offset, resetPageOffset)
-                    }
-                }
+        return kotlin.runCatching {
+            coroutineScope {
+                buildAndConsumeTextChapter(
+                    this, book, chapter, content, upContent, resetPageOffset,
+                    preserveReadAloud, expectedNavGen, cancelPrevious = true
+                )
             }
         }.onFailure {
-            if (it is CancellationException) {
-                return@onFailure
-            }
+            if (it is CancellationException) throw it
             AppLog.put("ChapterProvider ERROR", it)
             appCtx.toastOnUi("ChapterProvider ERROR:\n${it.stackTraceStr}")
+        }.getOrDefault(false)
+    }
+
+    private suspend fun buildAndConsumeTextChapter(
+        layoutScope: CoroutineScope,
+        book: Book,
+        chapter: BookChapter,
+        content: String,
+        upContent: Boolean,
+        resetPageOffset: Boolean,
+        preserveReadAloud: Boolean,
+        expectedNavGen: Long,
+        cancelPrevious: Boolean
+    ): Boolean {
+        val contentProcessor = ContentProcessor.get(book.name, book.origin)
+        val displayTitle = chapter.getDisplayTitle(
+            contentProcessor.getTitleReplaceRules(),
+            book.getUseReplaceRule()
+        )
+        val contents = contentProcessor
+            .getContent(book, chapter, content, includeTitle = false)
+        currentCoroutineContext().ensureActive()
+        val offset = chapter.index - durChapterIndex
+        if (offset !in -1..1 || this.book?.bookUrl != book.bookUrl) return false
+        val textChapter = ChapterProvider.getTextChapterAsync(
+            layoutScope, book, chapter, displayTitle, contents, simulatedChapterSize
+        )
+        if (cancelPrevious) {
+            // Stop the old producer before waiting for its consumer to release the lock.
+            when (offset) {
+                0 -> curTextChapter?.cancelLayout()
+                -1 -> prevTextChapter?.cancelLayout()
+                1 -> nextTextChapter?.cancelLayout()
+            }
         }
+        suspend fun publishIfCurrent(publish: () -> Unit): Boolean = withContext(Main) {
+            ensureActive()
+            if (ReadBook.book?.bookUrl != book.bookUrl || chapter.index - durChapterIndex != offset) {
+                textChapter.cancelLayout()
+                return@withContext false
+            }
+            publish()
+            true
+        }
+        when (offset) {
+            0 -> curChapterLoadingLock.withLock {
+                if (!publishIfCurrent { curTextChapter = textChapter }) return false
+                callBack?.upMenuView()
+                var available = false
+                for (page in textChapter.layoutChannel) {
+                    val index = page.index
+                    if (!available && page.containPos(durChapterPos)) {
+                        if (upContent) {
+                            callBack?.upContent(offset, resetPageOffset)
+                        }
+                        available = true
+                    }
+                    if (upContent && isScroll) {
+                        if (max(index - 3, 0) < durPageIndex) {
+                            callBack?.upContent(offset, false)
+                        }
+                    }
+                    callBack?.onLayoutPageCompleted(index, page)
+                }
+                if (upContent) callBack?.upContent(offset, !available && resetPageOffset)
+                curPageChanged(
+                    preserveReadAloud = preserveReadAloud && expectedNavGen == manualNavGeneration.get()
+                )
+                callBack?.contentLoadFinish()
+            }
+
+            -1 -> prevChapterLoadingLock.withLock {
+                if (!publishIfCurrent { prevTextChapter = textChapter }) return false
+                textChapter.layoutChannel.receiveAsFlow().collect()
+                if (upContent) callBack?.upContent(offset, resetPageOffset)
+            }
+
+            1 -> nextChapterLoadingLock.withLock {
+                if (!publishIfCurrent { nextTextChapter = textChapter }) return false
+                for (page in textChapter.layoutChannel) {
+                    if (page.index > 1) {
+                        continue
+                    }
+                    if (upContent) callBack?.upContent(offset, resetPageOffset)
+                }
+            }
+        }
+        return true
     }
 
     @Synchronized

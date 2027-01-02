@@ -8,14 +8,14 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.ItemBookshelfGridBinding
 import io.legado.app.databinding.ItemBookshelfGridGroupBinding
-import io.legado.app.help.book.isLocal
-import io.legado.app.help.config.AppConfig
-import io.legado.app.utils.invisible
+import io.legado.app.ui.main.bookshelf.BookCardBinder
 import splitties.views.onLongClick
 
 @Suppress("UNUSED_PARAMETER")
 class BooksAdapterGrid(context: Context, callBack: CallBack) :
     BaseBooksAdapter<RecyclerView.ViewHolder>(context, callBack) {
+
+    private val binder = BookCardBinder(callBack::isUpdate)
 
     override fun onCreateViewHolder(
         parent: ViewGroup,
@@ -35,7 +35,7 @@ class BooksAdapterGrid(context: Context, callBack: CallBack) :
         when (holder) {
             is BookViewHolder -> (getItem(position) as? Book)?.let {
                 holder.registerListener(it)
-                holder.onBind(it, position, payloads)
+                binder.bindGrid(holder.binding, it, payloads)
             }
 
             is GroupViewHolder -> (getItem(position) as? BookGroup)?.let {
@@ -48,40 +48,6 @@ class BooksAdapterGrid(context: Context, callBack: CallBack) :
     inner class BookViewHolder(val binding: ItemBookshelfGridBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
-        fun onBind(item: Book, position: Int) = binding.run {
-            tvName.text = item.name
-            ivCover.load(item.getDisplayCover(), item.name, item.author, false, item.origin)
-            upProgress(this, item)
-            upRefresh(this, item)
-        }
-
-        fun onBind(item: Book, position: Int, payloads: MutableList<Any>) = binding.run {
-            if (payloads.isEmpty()) {
-                onBind(item, position)
-            } else {
-                for (i in payloads.indices) {
-                    val bundle = payloads[i] as Bundle
-                    bundle.keySet().forEach {
-                        when (it) {
-                            "name" -> tvName.text = item.name
-                            "cover" -> ivCover.load(
-                                item.getDisplayCover(),
-                                item.name,
-                                item.author,
-                                false,
-                                item.origin
-                            )
-
-                            "refresh" -> {
-                                upProgress(this, item)
-                                upRefresh(this, item)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         fun registerListener(item: Any) {
             binding.root.setOnClickListener {
                 callBack.onItemClick(item)
@@ -90,33 +56,6 @@ class BooksAdapterGrid(context: Context, callBack: CallBack) :
                 callBack.onItemLongClick(item)
             }
         }
-
-        private fun upProgress(binding: ItemBookshelfGridBinding, item: Book) {
-            val total = item.totalChapterNum
-            val pct = if (total > 0) {
-                ((item.durChapterIndex + 1) * 100 / total).coerceIn(0, 100)
-            } else {
-                0
-            }
-            binding.pbReadProgress.progress = pct
-            binding.tvProgress.text = "$pct%"
-        }
-
-        private fun upRefresh(binding: ItemBookshelfGridBinding, item: Book) {
-            if (!item.isLocal && callBack.isUpdate(item.bookUrl)) {
-                binding.bvUnread.invisible()
-                binding.rlLoading.visible()
-            } else {
-                binding.rlLoading.inVisible()
-                if (AppConfig.showUnread) {
-                    binding.bvUnread.setBadgeCount(item.getUnreadChapterNum())
-                    binding.bvUnread.setHighlight(item.lastCheckCount > 0)
-                } else {
-                    binding.bvUnread.invisible()
-                }
-            }
-        }
-
     }
 
     inner class GroupViewHolder(val binding: ItemBookshelfGridGroupBinding) :

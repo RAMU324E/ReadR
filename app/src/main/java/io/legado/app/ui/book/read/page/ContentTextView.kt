@@ -15,9 +15,7 @@ import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextPage
 import io.legado.app.ui.book.read.page.entities.TextPos
 import io.legado.app.ui.book.read.page.entities.column.BaseColumn
-import io.legado.app.ui.book.read.page.entities.column.ButtonColumn
 import io.legado.app.ui.book.read.page.entities.column.ImageColumn
-import io.legado.app.ui.book.read.page.entities.column.ReviewColumn
 import io.legado.app.ui.book.read.page.entities.column.TextColumn
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.book.read.page.provider.TextPageFactory
@@ -26,7 +24,6 @@ import io.legado.app.utils.activity
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.showDialogFragment
-import io.legado.app.utils.toastOnUi
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
@@ -244,22 +241,10 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
             return true
         }
         var handled = false
-        touch(x, y) { _, textPos, textPage, textLine, column ->
-            when (column) {
-                is ButtonColumn -> {
-                    context.toastOnUi("Button Pressed!")
-                    handled = true
-                }
-
-                is ReviewColumn -> {
-                    context.toastOnUi("Button Pressed!")
-                    handled = true
-                }
-
-                is ImageColumn -> if (AppConfig.previewImageByClick) {
-                    activity?.showDialogFragment(PhotoDialog(column.src))
-                    handled = true
-                }
+        touch(x, y) { _, _, _, _, column ->
+            if (column is ImageColumn && AppConfig.previewImageByClick) {
+                activity?.showDialogFragment(PhotoDialog(column.src))
+                handled = true
             }
         }
         return handled

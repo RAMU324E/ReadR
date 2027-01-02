@@ -1,8 +1,7 @@
-# 阅读web端
- 使用vue3 web书架和web源编辑
+# ReadR Web 源编辑器
+使用 Vue 3 提供书源与订阅源管理界面。
 ## 路由
-* http://localhost:8080/ 书架
-* http://localhost:8080/#/bookSource 书源编辑
+* http://localhost:8080/#/bookSource 书源编辑（默认根路径 `/` 重定向至此）
 * http://localhost:8080/#/rssSource 订阅源编辑
 
 ## 兼容性

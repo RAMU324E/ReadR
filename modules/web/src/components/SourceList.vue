@@ -58,6 +58,13 @@ const sourceUrlSelect = ref<string[]>([])
 const searchKey = ref('')
 const sources = computed(() => store.sources)
 
+watch(
+  () => store.isBookSourceMode,
+  () => {
+    sourceUrlSelect.value = []
+  },
+)
+
 /* 筛选源 */
 const sourcesFiltered = computed<Source[]>(() => {
   const key = searchKey.value
@@ -80,8 +87,10 @@ const sourceSelect = computed<Source[]>(() => {
 })
 
 const deleteSelectSources = () => {
+  const { isBookSourceMode } = store
   const sourceSelectValue = sourceSelect.value
   API.deleteSource(sourceSelectValue).then(({ data }) => {
+    if (isBookSourceMode !== store.isBookSourceMode) return
     if (!data.isSuccess) return ElMessage.error(data.errorMsg)
     store.deleteSources(sourceSelectValue)
     const sourceUrlSelectRawValue = toRaw(sourceUrlSelect.value)
@@ -99,6 +108,7 @@ const clearAllSources = () => {
 
 //导入本地文件
 const importSourceFile = () => {
+  const { isBookSourceMode } = store
   const input = document.createElement('input')
   input.type = 'file'
   input.accept = '.json,.txt'
@@ -110,6 +120,7 @@ const importSourceFile = () => {
     const reader = new FileReader()
     reader.readAsText(files[0])
     reader.onload = () => {
+      if (isBookSourceMode !== store.isBookSourceMode) return
       try {
         const jsonData = JSON.parse(reader.result as string)
         store.saveSources(jsonData)
@@ -121,14 +132,13 @@ const importSourceFile = () => {
   input.click()
 }
 
-const isBookSource = /bookSource/i.test(window.location.href)
 const outExport = () => {
   const exportFile = document.createElement('a')
   const sources =
       sourceUrlSelect.value.length === 0
         ? sourcesFiltered.value
         : sourceSelect.value,
-    sourceType = isBookSource ? 'BookSource' : 'RssSource'
+    sourceType = store.isBookSourceMode ? 'BookSource' : 'RssSource'
 
   exportFile.download = `${sourceType}_${Date()
     .replace(/.*?\s(\d+)\s(\d+)\s(\d+:\d+:\d+).*/, '$2$1$3')

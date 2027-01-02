@@ -646,6 +646,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 } else {
                     it.removeDelTag(Book.rubyTag)
                 }
+                ReadBook.saveRead()
                 refreshContentAll(it)
             }
 
@@ -656,6 +657,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 } else {
                     it.removeDelTag(Book.hTag)
                 }
+                ReadBook.saveRead()
                 refreshContentAll(it)
             }
 

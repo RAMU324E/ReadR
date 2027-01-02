@@ -1,7 +1,7 @@
 package io.legado.app
 
 import android.content.Context
-import android.net.Uri
+import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
@@ -16,13 +16,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ExampleInstrumentedTest {
     @Test
-    fun testContentProvider() {
-        // Context of the app under test.
+    fun appDoesNotExportContentProviders() {
         val appContext = ApplicationProvider.getApplicationContext<Context>()
-        val uri = Uri.parse("content://${appContext.packageName}.readerProvider/bookSources/query")
-        appContext.contentResolver.query(uri, null, null, null, null).use { cursor ->
-            assertTrue(requireNotNull(cursor).moveToFirst())
-            assertTrue(cursor.getString(0).isNotBlank())
-        }
+        val info = appContext.packageManager.getPackageInfo(
+            appContext.packageName, PackageManager.GET_PROVIDERS
+        )
+        assertTrue(info.providers.orEmpty().none { it.exported })
     }
 }

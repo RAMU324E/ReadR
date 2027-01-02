@@ -3,6 +3,10 @@ import { createWebHashHistory, createRouter } from 'vue-router'
 
 export const sourceRoutes = [
   {
+    path: '/',
+    redirect: '/bookSource',
+  },
+  {
     path: '/bookSource',
     name: 'book-home',
     component: sourceEditor,
@@ -11,6 +15,10 @@ export const sourceRoutes = [
     path: '/rssSource',
     name: 'rss-home',
     component: sourceEditor,
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    redirect: '/bookSource',
   },
 ]
 

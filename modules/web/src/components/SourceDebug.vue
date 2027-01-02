@@ -55,9 +55,8 @@ const startDebug = async () => {
   )
 }
 
-const isBookSource = computed(() => {
-  return /bookSource/i.test(window.location.href)
-})
+const route = useRoute()
+const isBookSource = computed(() => !/rssSource/i.test(route.path))
 </script>
 
 <style lang="scss" scoped>

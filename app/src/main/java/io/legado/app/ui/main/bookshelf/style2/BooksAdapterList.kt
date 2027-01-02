@@ -8,16 +8,16 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.ItemBookshelfListBinding
 import io.legado.app.databinding.ItemBookshelfListGroupBinding
-import io.legado.app.help.book.isLocal
-import io.legado.app.help.config.AppConfig
+import io.legado.app.ui.main.bookshelf.BookCardBinder
 import io.legado.app.utils.gone
-import io.legado.app.utils.invisible
 import io.legado.app.utils.visible
 import splitties.views.onLongClick
 
 @Suppress("UNUSED_PARAMETER")
 class BooksAdapterList(context: Context, callBack: CallBack) :
     BaseBooksAdapter<RecyclerView.ViewHolder>(context, callBack) {
+
+    private val binder = BookCardBinder(callBack::isUpdate)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         return when (viewType) {
@@ -34,7 +34,15 @@ class BooksAdapterList(context: Context, callBack: CallBack) :
         when (holder) {
             is BookViewHolder -> (getItem(position) as? Book)?.let {
                 holder.registerListener(it)
-                holder.onBind(it, position, payloads)
+                if (payloads.isEmpty()) {
+                    with(holder.binding) {
+                        flHasNew.visible()
+                        ivAuthor.visible()
+                        ivLast.visible()
+                        ivRead.visible()
+                    }
+                }
+                binder.bindList(holder.binding, it, payloads)
             }
 
             is GroupViewHolder -> (getItem(position) as? BookGroup)?.let {
@@ -47,46 +55,6 @@ class BooksAdapterList(context: Context, callBack: CallBack) :
     inner class BookViewHolder(val binding: ItemBookshelfListBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
-        fun onBind(item: Book, position: Int) = binding.run {
-            tvName.text = item.name
-            tvAuthor.text = item.author
-            tvRead.text = item.durChapterTitle
-            tvLast.text = item.latestChapterTitle
-            ivCover.load(item.getDisplayCover(), item.name, item.author, false, item.origin)
-            flHasNew.visible()
-            ivAuthor.visible()
-            ivLast.visible()
-            ivRead.visible()
-            upRefresh(this, item)
-        }
-
-        fun onBind(item: Book, position: Int, payloads: MutableList<Any>) = binding.run {
-            if (payloads.isEmpty()) {
-                onBind(item, position)
-            } else {
-                for (i in payloads.indices) {
-                    val bundle = payloads[i] as Bundle
-                    bundle.keySet().forEach {
-                        when (it) {
-                            "name" -> tvName.text = item.name
-                            "author" -> tvAuthor.text = item.author
-                            "dur" -> tvRead.text = item.durChapterTitle
-                            "last" -> tvLast.text = item.latestChapterTitle
-                            "cover" -> ivCover.load(
-                                item.getDisplayCover(),
-                                item.name,
-                                item.author,
-                                false,
-                                item.origin
-                            )
-
-                            "refresh" -> upRefresh(this, item)
-                        }
-                    }
-                }
-            }
-        }
-
         fun registerListener(item: Any) {
             binding.root.setOnClickListener {
                 callBack.onItemClick(item)
@@ -95,22 +63,6 @@ class BooksAdapterList(context: Context, callBack: CallBack) :
                 callBack.onItemLongClick(item)
             }
         }
-
-        private fun upRefresh(binding: ItemBookshelfListBinding, item: Book) {
-            if (!item.isLocal && callBack.isUpdate(item.bookUrl)) {
-                binding.bvUnread.invisible()
-                binding.rlLoading.visible()
-            } else {
-                binding.rlLoading.gone()
-                if (AppConfig.showUnread) {
-                    binding.bvUnread.setHighlight(item.lastCheckCount > 0)
-                    binding.bvUnread.setBadgeCount(item.getUnreadChapterNum())
-                } else {
-                    binding.bvUnread.invisible()
-                }
-            }
-        }
-
     }
 
     inner class GroupViewHolder(val binding: ItemBookshelfListGroupBinding) :

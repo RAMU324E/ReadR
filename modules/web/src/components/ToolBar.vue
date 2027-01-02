@@ -72,6 +72,7 @@ import { getSourceName, isInvaildSource, normalizeSource } from '../utils/souce'
 
 const store = useSourceStore()
 const pull = () => {
+  const { isBookSourceMode } = store
   const loadingMsg = ElMessage({
     message: '加载中……',
     showClose: true,
@@ -79,6 +80,7 @@ const pull = () => {
   })
   API.getSources()
     .then(({ data }) => {
+      if (isBookSourceMode !== store.isBookSourceMode) return
       if (data.isSuccess) {
         store.changeTabName('editList')
         store.saveSources(data.data)
@@ -110,6 +112,7 @@ const push = () => {
     type: 'info',
   })
   API.saveSources(sources).then(({ data }) => {
+    if (sources !== store.sources) return
     if (data.isSuccess) {
       const okData = data.data
       if (Array.isArray(okData)) {
@@ -177,7 +180,7 @@ const saveSource = () => {
           type: 'success',
         })
         //save to store
-        store.saveCurrentSource()
+        if (source === store.currentSource) store.saveCurrentSource()
       } else {
         ElMessage({
           message: `源《${sourceName}》保存失败!\nErrorMsg: ${data.errorMsg}`,

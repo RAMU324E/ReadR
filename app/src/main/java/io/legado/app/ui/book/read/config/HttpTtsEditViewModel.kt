@@ -9,18 +9,13 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.HttpTTS
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
-import io.legado.app.help.http.newCallResponse
-import io.legado.app.help.http.okHttpClient
 import io.legado.app.model.ReadAloud
-import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.service.HttpTtsHelper
 import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.utils.getClipText
 import io.legado.app.utils.isJsonArray
 import io.legado.app.utils.isJsonObject
 import io.legado.app.utils.toastOnUi
-import kotlinx.coroutines.currentCoroutineContext
-import okhttp3.Response
 import java.io.File
 
 class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
@@ -97,72 +92,19 @@ class HttpTtsEditViewModel(app: Application) : BaseViewModel(app) {
         onStart()
         val startMs = System.currentTimeMillis()
         execute {
-            val analyzeUrl = AnalyzeUrl(
-                httpTTS.url,
-                speakText = sampleText,
-                speakSpeed = AppConfig.speechRatePlay + 5,
+            val audioBytes = HttpTtsHelper.execute(
+                httpTTS, sampleText, AppConfig.speechRatePlay + 5,
                 speakStyle = TtsEmotionTagger.defaultStyle(httpTTS),
-                source = httpTTS,
                 readTimeout = 30_000L,
-                coroutineContext = currentCoroutineContext()
-            )
-            var response = analyzeUrl.getResponseAwait()
-            val checkJs = httpTTS.loginCheckJs
-            if (checkJs?.isNotBlank() == true) {
-                response = try {
-                    analyzeUrl.evalJS(checkJs, response) as Response
-                } catch (e: Throwable) {
-                    runCatching { response.close() }
-                    throw e
-                }
+                maxRetries = 0
+            ) { body, headerMime ->
+                val bytes = HttpTtsHelper.readBoundedBytes(body)
+                HttpTtsHelper.audioMime(bytes, headerMime)
+                bytes
             }
-            response.use { res ->
-                if (!res.isSuccessful) {
-                    val errBody = HttpTtsHelper.summarizeErrorBody(
-                        runCatching { res.body.string() }.getOrDefault("")
-                    )
-                    val suffix = if (errBody.isNotEmpty()) "\n$errBody" else ""
-                    throw NoStackTraceException("HTTP ${res.code}$suffix")
-                }
-                val rawCt = res.headers["Content-Type"]
-                val ct = rawCt?.substringBefore(";")?.trim()?.lowercase().orEmpty()
-                val expectedCt = httpTTS.contentType
-                val audioBytes: ByteArray = if (ct == "application/json" || ct.startsWith("text/")) {
-                    val bodyStr = res.body.string()
-                    when (val payload = HttpTtsHelper.extractAudioPayload(bodyStr)) {
-                        is HttpTtsHelper.AudioPayload.Base64Bytes -> payload.bytes
-                        is HttpTtsHelper.AudioPayload.AudioUrl -> {
-                            val dl = okHttpClient.newCallResponse { url(payload.url) }
-                            dl.use { audioRes ->
-                                if (!audioRes.isSuccessful) {
-                                    throw NoStackTraceException("音频链接下载失败 (HTTP ${audioRes.code})")
-                                }
-                                audioRes.body.bytes()
-                            }
-                        }
-
-                        null -> {
-                            val snippet = HttpTtsHelper.summarizeErrorBody(bodyStr)
-                            throw NoStackTraceException("返回非音频内容 ($ct)\n$snippet")
-                        }
-                    }
-                } else {
-                    if (expectedCt?.isNotBlank() == true && ct.isNotEmpty() && !ct.matches(expectedCt.toRegex())) {
-                        val errSnippet = HttpTtsHelper.summarizeErrorBody(
-                            runCatching { res.body.string() }.getOrDefault("")
-                        )
-                        val suffix = if (errSnippet.isNotEmpty()) "\n$errSnippet" else ""
-                        throw NoStackTraceException("TTS服务器返回类型不匹配 ($ct)$suffix")
-                    }
-                    res.body.bytes()
-                }
-                if (audioBytes.isEmpty()) {
-                    throw NoStackTraceException("返回音频数据为空")
-                }
-                val tmpFile = File(context.cacheDir, "tts_test_preview.audio")
-                tmpFile.writeBytes(audioBytes)
-                tmpFile to audioBytes.size
-            }
+            val tmpFile = File(context.cacheDir, "tts_test_preview.audio")
+            tmpFile.writeBytes(audioBytes)
+            tmpFile to audioBytes.size
         }.onSuccess { (file, size) ->
             val elapsed = System.currentTimeMillis() - startMs
             var player: MediaPlayer? = null

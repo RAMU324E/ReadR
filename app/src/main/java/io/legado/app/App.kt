@@ -15,6 +15,7 @@ import com.jeremyliao.liveeventbus.logger.DefaultLogger
 import com.script.rhino.ReadOnlyJavaObject
 import com.script.rhino.RhinoScriptEngine
 import com.script.rhino.RhinoWrapFactory
+import io.legado.app.api.ShortCuts
 import io.legado.app.base.AppContextWrapper
 import io.legado.app.constant.AppConst.channelIdDownload
 import io.legado.app.constant.AppConst.channelIdReadAloud
@@ -102,6 +103,7 @@ class App : Application() {
             // Defer non-critical background tasks so first-frame and initial bookshelf/book DB reads stay contention-free.
             launch {
                 delay(3500L)
+                runCatching { ShortCuts.buildShortCuts(this@App) }
                 runCatching {
                     //初始化简繁转换引擎
                     when (AppConfig.chineseConverterType) {

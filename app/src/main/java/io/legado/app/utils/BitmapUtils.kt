@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Bitmap.Config
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import com.google.android.renderscript.Toolkit
 import java.io.*
 import kotlin.math.*
 
@@ -124,14 +123,20 @@ object BitmapUtils {
         width: Int,
         height: Int
     ): Bitmap? {
-        var inputStream = context.assets.open(fileNameInAssets)
+        val inputStream = try {
+            context.assets.open(fileNameInAssets)
+        } catch (e: FileNotFoundException) {
+            if (!fileNameInAssets.startsWith("bg/") || !fileNameInAssets.endsWith(".jpg")) throw e
+            context.assets.open(fileNameInAssets.removeSuffix(".jpg") + ".webp")
+        }
         return inputStream.use {
             val op = BitmapFactory.Options()
             // inJustDecodeBounds如果设置为true,仅仅返回图片实际的宽和高,宽和高是赋值给opts.outWidth,opts.outHeight;
             op.inJustDecodeBounds = true
+            inputStream.mark(Int.MAX_VALUE)
             BitmapFactory.decodeStream(inputStream, null, op) //获取尺寸信息
             op.inSampleSize = calculateInSampleSize(op, width, height)
-            inputStream = context.assets.open(fileNameInAssets)
+            inputStream.reset()
             op.inJustDecodeBounds = false
             BitmapFactory.decodeStream(inputStream, null, op)
         }
@@ -225,16 +230,63 @@ object BitmapUtils {
  */
 fun Bitmap.resizeAndRecycle(newWidth: Int, newHeight: Int): Bitmap {
     //获取新的bitmap
-    val bitmap = Toolkit.resize(this, newWidth, newHeight)
-    recycle()
+    val bitmap = Bitmap.createScaledBitmap(this, newWidth, newHeight, true)
+    if (bitmap !== this) recycle()
     return bitmap
 }
 
 /**
- * 高斯模糊
+ * StackBlur：横向、纵向各做一次三角加权，保留原图的透明度。
  */
 fun Bitmap.stackBlur(radius: Int = 8): Bitmap {
-    return Toolkit.blur(this, radius)
+    if (radius <= 0 || width <= 0 || height <= 0) return this
+    val r = radius.coerceAtMost(25)
+    val result = copy(Config.ARGB_8888, true) ?: return this
+    val line = IntArray(max(width, height))
+    val row = IntArray(width)
+    for (y in 0 until height) {
+        result.getPixels(row, 0, width, 0, y, width, 1)
+        blurLine(row, line, 0, 1, width, r)
+        result.setPixels(row, 0, width, 0, y, width, 1)
+    }
+    val stripWidth = min(64, width)
+    val strip = IntArray(stripWidth * height)
+    for (x0 in 0 until width step stripWidth) {
+        val sw = min(stripWidth, width - x0)
+        result.getPixels(strip, 0, stripWidth, x0, 0, sw, height)
+        for (x in 0 until sw) {
+            blurLine(strip, line, x, stripWidth, height, r)
+        }
+        result.setPixels(strip, 0, stripWidth, x0, 0, sw, height)
+    }
+    return result
+}
+
+private fun blurLine(
+    pixels: IntArray, line: IntArray, start: Int, stride: Int, size: Int, radius: Int
+) {
+    val divisor = (radius + 1) * (radius + 1)
+    for (shift in 0..16 step 8) {
+        for (i in 0 until size) {
+            line[i] = (pixels[start + i * stride] ushr shift) and 0xff
+        }
+        // 边界重复首尾像素，先计算首个加权和及其相对于前一位置的增量。
+        var sum = line[0] * divisor
+        var delta = 0
+        for (i in 1..radius) {
+            val diff = line[min(i, size - 1)] - line[0]
+            sum += diff * (radius + 1 - i)
+            delta += diff
+        }
+        val mask = (0xff shl shift).inv()
+        for (i in 0 until size) {
+            val index = start + i * stride
+            pixels[index] = (pixels[index] and mask) or ((sum / divisor) shl shift)
+            // 三角权重的二阶差分只涉及左右边界和中心，每次移动为 O(1)。
+            delta += line[max(0, i - radius - 1)] + line[min(size - 1, i + radius + 1)] - 2 * line[i]
+            sum += delta
+        }
+    }
 }
 
 /**

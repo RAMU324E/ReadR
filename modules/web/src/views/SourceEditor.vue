@@ -14,15 +14,29 @@ import type { SourceConfig } from '@/config/sourceConfig'
 
 useDark()
 
-let config: SourceConfig
+const route = useRoute()
+const store = useSourceStore()
+const isBookSource = computed(() => !/rssSource/i.test(route.path))
+const config = computed<SourceConfig>(
+  () => (isBookSource.value ? bookSourceConfig : rssSourceConfig) as SourceConfig,
+)
 
-if (/bookSource/i.test(location.href)) {
-  config = bookSourceConfig as SourceConfig
-  document.title = '书源管理'
-} else {
-  config = rssSourceConfig as SourceConfig
-  document.title = '订阅源管理'
-}
+watchEffect(() => {
+  document.title = isBookSource.value ? '书源管理' : '订阅源管理'
+})
+
+watch(
+  isBookSource,
+  (val, old) => {
+    const modeChanged = store.isBookSourceMode !== val
+    store.setBookSourceMode(val)
+    if (old !== undefined || modeChanged) {
+      store.clearEdit()
+      store.setPushReturnSources([])
+    }
+  },
+  { immediate: true },
+)
 </script>
 <style lang="scss" scoped>
 .editor {

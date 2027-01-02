@@ -1,15 +1,59 @@
 package io.legado.app.service
 
+import io.legado.app.exception.NoStackTraceException
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
 
 class HttpTtsHelperTest {
+
+    @Test
+    fun boundedReadChecksDeclaredAndChunkedLengths() {
+        val bytes = "OggS".toByteArray()
+        assertArrayEquals(bytes, HttpTtsHelper.readBoundedBytes(bytes.toResponseBody(), 4))
+        assertThrows(NoStackTraceException::class.java) {
+            HttpTtsHelper.readBoundedBytes(bytes.toResponseBody(), 3)
+        }
+        assertThrows(NoStackTraceException::class.java) {
+            HttpTtsHelper.readBoundedBytes(Buffer().write(bytes).asResponseBody(), 3)
+        }
+    }
+
+    @Test
+    fun audioSignatureTakesPrecedenceOverMime() {
+        assertEquals("audio/ogg", HttpTtsHelper.audioMime("OggS".toByteArray(), "audio/mpeg"))
+        assertEquals("audio/aac", HttpTtsHelper.audioMime(byteArrayOf(-1, -15), null))
+        assertEquals("audio/amr", HttpTtsHelper.audioMime("#!AMR\n".toByteArray(), null))
+        assertEquals("audio/amr-wb", HttpTtsHelper.audioMime("#!AMR-WB\n".toByteArray(), "audio/mpeg"))
+    }
+
+    @Test
+    fun unknownBinaryAudioUsesHeaderOrMpegFallback() {
+        val bytes = byteArrayOf(1, 2, 0, -1)
+        assertEquals("audio/pcm", HttpTtsHelper.audioMime(bytes, "audio/pcm"))
+        assertEquals("audio/mpeg", HttpTtsHelper.audioMime(bytes, "application/octet-stream"))
+    }
+
+    @Test
+    fun rejectsEmptyAudioAndTextErrors() {
+        assertThrows(NoStackTraceException::class.java) {
+            HttpTtsHelper.audioMime(byteArrayOf(), "audio/mpeg")
+        }
+        for (text in listOf("<html>", "  {\"error\":1}", "<?xml version=\"1.0\"?>", "请求失败".repeat(50))) {
+            assertThrows(NoStackTraceException::class.java) {
+                HttpTtsHelper.audioMime(text.toByteArray(), "application/octet-stream")
+            }
+        }
+    }
 
     @Test
     fun retryPolicyClassifiesStatusAndBackoff() {
@@ -61,7 +105,9 @@ class HttpTtsHelperTest {
         val mimoJson = """{"choices":[{"message":{"audio":{"data":"$b64"}}}]}"""
         val mimoPayload = HttpTtsHelper.extractAudioPayload(mimoJson)
         assertTrue(mimoPayload is HttpTtsHelper.AudioPayload.Base64Bytes)
-        assertArrayEquals(fakeAudio, (mimoPayload as HttpTtsHelper.AudioPayload.Base64Bytes).bytes)
+        val decoded = (mimoPayload as HttpTtsHelper.AudioPayload.Base64Bytes).bytes
+        assertArrayEquals(fakeAudio, decoded)
+        assertEquals("audio/mpeg", HttpTtsHelper.audioMime(decoded, null))
 
         val googleJson = """{"audioContent":"data:audio/mp3;base64,$b64"}"""
         val googlePayload = HttpTtsHelper.extractAudioPayload(googleJson)

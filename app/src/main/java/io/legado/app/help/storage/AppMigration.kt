@@ -10,6 +10,7 @@ import cn.hutool.crypto.symmetric.AES
 import com.google.gson.Gson
 import io.legado.app.BuildConfig
 import io.legado.app.constant.PreferKey
+import io.legado.app.data.AppDatabase
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.*
 import io.legado.app.constant.AppConst.androidId
@@ -974,6 +975,7 @@ object AppMigration {
         appDb.keyboardAssistsDao.insert(*backup.rows<KeyboardAssist>("keyboardAssists.json").toTypedArray())
         appDb.dictRuleDao.insert(*backup.rows<DictRule>("dictRule.json").toTypedArray())
         appDb.httpTTSDao.insert(*data.engines.toTypedArray())
+        AppDatabase.runLegacyCleanup(appDb.openHelper.writableDatabase)
         appDb.serverDao.insert(*data.servers.toTypedArray())
         for (record in backup.rows<ReadRecord>("readRecord.json")) {
             if (record.deviceId == androidId) {

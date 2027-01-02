@@ -53,6 +53,8 @@ import io.legado.app.data.entities.SearchKeyword
 import io.legado.app.data.entities.Server
 import io.legado.app.data.entities.TxtTocRule
 import io.legado.app.help.DefaultData
+import io.legado.app.utils.getPrefBoolean
+import io.legado.app.utils.putPrefBoolean
 import org.intellij.lang.annotations.Language
 import splitties.init.appCtx
 import java.util.Locale
@@ -137,11 +139,19 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
 
+        private const val PREF_LEGACY_CLEANUP = "dbLegacyCleanupV1"
         const val DATABASE_NAME = "legado.db"
 
         const val BOOK_TABLE_NAME = "books"
         const val BOOK_SOURCE_TABLE_NAME = "book_sources"
         const val RSS_SOURCE_TABLE_NAME = "rssSources"
+
+        internal fun runLegacyCleanup(db: SupportSQLiteDatabase) {
+            db.execSQL("update book_sources set loginUi = null where loginUi = 'null'")
+            db.execSQL("update rssSources set loginUi = null where loginUi = 'null'")
+            db.execSQL("update httpTTS set loginUi = null where loginUi = 'null'")
+            db.execSQL("update httpTTS set concurrentRate = '0' where concurrentRate is null")
+        }
 
         val dbCallback = object : Callback() {
 
@@ -204,24 +214,12 @@ abstract class AppDatabase : RoomDatabase() {
                     where not exists (select * from book_groups where groupId = ${BookGroup.IdError})
                 """.trimIndent()
                 db.execSQL(insertBookGroupErrorSql)
-                @Language("sql")
-                val upBookSourceLoginUiSql =
-                    "update book_sources set loginUi = null where loginUi = 'null'"
-                db.execSQL(upBookSourceLoginUiSql)
-                @Language("sql")
-                val upRssSourceLoginUiSql =
-                    "update rssSources set loginUi = null where loginUi = 'null'"
-                db.execSQL(upRssSourceLoginUiSql)
-                @Language("sql")
-                val upHttpTtsLoginUiSql =
-                    "update httpTTS set loginUi = null where loginUi = 'null'"
-                db.execSQL(upHttpTtsLoginUiSql)
-                @Language("sql")
-                val upHttpTtsConcurrentRateSql =
-                    "update httpTTS set concurrentRate = '0' where concurrentRate is null"
-                db.execSQL(upHttpTtsConcurrentRateSql)
-                db.query("select * from keyboardAssists order by serialNo").use {
-                    if (it.count == 0) {
+                if (!appCtx.getPrefBoolean(PREF_LEGACY_CLEANUP)) {
+                    runLegacyCleanup(db)
+                    appCtx.putPrefBoolean(PREF_LEGACY_CLEANUP, true)
+                }
+                db.query("SELECT 1 FROM keyboardAssists LIMIT 1").use {
+                    if (!it.moveToFirst()) {
                         DefaultData.keyboardAssists.forEach { keyboardAssist ->
                             val contentValues = ContentValues().apply {
                                 put("type", keyboardAssist.type)

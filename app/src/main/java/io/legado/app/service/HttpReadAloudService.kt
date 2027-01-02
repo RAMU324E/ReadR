@@ -41,7 +41,6 @@ import io.legado.app.help.exoplayer.InputStreamDataSource
 import io.legado.app.help.http.okHttpClient
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
-import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.MD5Utils
@@ -69,26 +68,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Callback
-import okhttp3.Request
-import okhttp3.Response
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import org.mozilla.javascript.WrappedException
 import splitties.init.appCtx
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.net.ConnectException
-import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -733,174 +722,47 @@ class HttpReadAloudService : BaseReadAloudService(),
         speakText: String,
         speakStyle: String = ""
     ): InputStream? {
-        for (attempt in 0..HttpTtsHelper.MAX_RETRIES_PER_REQUEST) {
-            currentCoroutineContext().ensureActive()
-            var response: Response? = null
-            try {
-                val analyzeUrl = AnalyzeUrl(
-                    httpTts.url,
-                    speakText = speakText,
-                    speakSpeed = speechRate,
-                    speakStyle = speakStyle,
-                    source = httpTts,
-                    readTimeout = HttpTtsHelper.DEFAULT_READ_TIMEOUT_MS,
-                    coroutineContext = currentCoroutineContext()
-                )
-                response = analyzeUrl.getResponseAwait()
-                currentCoroutineContext().ensureActive()
-                val checkJs = httpTts.loginCheckJs
-                if (checkJs?.isNotBlank() == true) {
-                    response = analyzeUrl.evalJS(checkJs, response) as Response
-                }
-                if (!response.isSuccessful) {
-                    val statusCode = response.code
-                    val retryAfter = response.header("Retry-After")
-                    val errSnippet = HttpTtsHelper.summarizeErrorBody(
-                        kotlin.runCatching { response.body.string() }.getOrDefault("")
-                    )
-                    response.close()
-                    response = null
-                    if (HttpTtsHelper.isRetryableStatus(statusCode)
-                        && attempt < HttpTtsHelper.MAX_RETRIES_PER_REQUEST
-                    ) {
-                        val waitMs = HttpTtsHelper.computeRetryDelayMs(attempt, retryAfter)
-                        AppLog.put(
-                            "TTS请求返回 HTTP $statusCode，${waitMs}ms 后重试" +
-                                "(${attempt + 1}/${HttpTtsHelper.MAX_RETRIES_PER_REQUEST})" +
-                                if (errSnippet.isNotEmpty()) "\n$errSnippet" else ""
-                        )
-                        delay(waitMs)
-                        continue
-                    }
-                    val detail = if (errSnippet.isNotEmpty()) "：$errSnippet" else ""
-                    throw NoStackTraceException("TTS请求失败 (HTTP $statusCode)$detail")
+        try {
+            val stream = HttpTtsHelper.execute(
+                httpTts, speakText, speechRate, speakStyle,
+                onRetry = { AppLog.put(it) }
+            ) { body, _ -> body.byteStream() }
+            downloadErrorNo.set(0)
+            return stream
+        } catch (e: Exception) {
+            when (e) {
+                is CancellationException -> throw e
+                is ScriptException, is WrappedException -> {
+                    AppLog.put("js错误\n${e.localizedMessage}", e, true)
+                    e.printOnDebug()
+                    throw e
                 }
 
-                val rawContentType = response.headers["Content-Type"]
-                val contentType = rawContentType?.substringBefore(";")?.trim()?.lowercase().orEmpty()
-                val ct = httpTts.contentType
-                if (contentType == "application/json" || contentType.startsWith("text/")) {
-                    val bodyString = response.body.string()
-                    response.close()
-                    response = null
-                    when (val payload = HttpTtsHelper.extractAudioPayload(bodyString)) {
-                        is HttpTtsHelper.AudioPayload.Base64Bytes -> {
-                            downloadErrorNo.set(0)
-                            return ByteArrayInputStream(payload.bytes)
-                        }
-
-                        is HttpTtsHelper.AudioPayload.AudioUrl -> {
-                            val urlStream = fetchAudioFromUrl(payload.url)
-                            downloadErrorNo.set(0)
-                            return urlStream
-                        }
-
-                        null -> {
-                            val snippet = HttpTtsHelper.summarizeErrorBody(bodyString)
-                            throw NoStackTraceException("TTS返回非音频内容 ($contentType)：$snippet")
-                        }
-                    }
-                } else if (ct?.isNotBlank() == true && contentType.isNotEmpty()) {
-                    if (!contentType.matches(ct.toRegex())) {
-                        val errSnippet = HttpTtsHelper.summarizeErrorBody(
-                            kotlin.runCatching { response.body.string() }.getOrDefault("")
-                        )
-                        response.close()
-                        response = null
-                        throw NoStackTraceException(
-                            "TTS服务器返回类型不匹配 ($contentType)：$errSnippet"
-                        )
-                    }
-                }
-                currentCoroutineContext().ensureActive()
-                val stream = response.body.byteStream()
-                downloadErrorNo.set(0)
-                return stream
-            } catch (e: Exception) {
-                kotlin.runCatching { response?.close() }
-                when (e) {
-                    is CancellationException -> throw e
-                    is ScriptException, is WrappedException -> {
-                        AppLog.put("js错误\n${e.localizedMessage}", e, true)
-                        e.printOnDebug()
+                is IOException -> {
+                    val errCount = downloadErrorNo.incrementAndGet()
+                    if (errCount > 5) {
+                        AppLog.put("TTS超时或连接错误超过5次\n${e.localizedMessage}", e, true)
                         throw e
                     }
-
-                    is SocketTimeoutException, is ConnectException, is IOException -> {
-                        if (attempt < HttpTtsHelper.MAX_RETRIES_PER_REQUEST) {
-                            val waitMs = HttpTtsHelper.computeRetryDelayMs(attempt)
-                            AppLog.put(
-                                "TTS网络异常(${e.javaClass.simpleName})，${waitMs}ms 后重试" +
-                                    "(${attempt + 1}/${HttpTtsHelper.MAX_RETRIES_PER_REQUEST})\n${e.localizedMessage}"
-                            )
-                            delay(waitMs)
-                            continue
-                        }
-                        val errCount = downloadErrorNo.incrementAndGet()
-                        if (errCount > 5) {
-                            val msg = "TTS超时或连接错误超过5次\n${e.localizedMessage}"
-                            AppLog.put(msg, e, true)
-                            throw e
-                        } else {
-                            if (errCount == 1) {
-                                AppLog.put("TTS首次超时或连接错误，使用无声音频代替。\n${e.localizedMessage}", e, true)
-                            }
-                            AppLog.put("TTS重试后仍失败，使用无声音频代替。\n${e.localizedMessage}\n朗读文本：$speakText")
-                            return null
-                        }
+                    if (errCount == 1) {
+                        AppLog.put("TTS首次超时或连接错误，使用无声音频代替。\n${e.localizedMessage}", e, true)
                     }
+                    AppLog.put("TTS重试后仍失败，使用无声音频代替。\n${e.localizedMessage}\n朗读文本：$speakText")
+                }
 
-                    else -> {
-                        val errCount = downloadErrorNo.incrementAndGet()
-                        val msg = "TTS下载错误\n${e.localizedMessage}"
-                        AppLog.put(msg, e, errCount == 1)
-                        e.printOnDebug()
-                        if (errCount > 5) {
-                            val msg1 = "TTS服务器连续5次错误，已暂停阅读。\n${e.localizedMessage}"
-                            AppLog.put(msg1, e, true)
-                            throw e
-                        } else {
-                            AppLog.put("TTS下载音频出错，使用无声音频代替。\n${e.localizedMessage}\n朗读文本：$speakText")
-                            return null
-                        }
+                else -> {
+                    val errCount = downloadErrorNo.incrementAndGet()
+                    AppLog.put("TTS下载错误\n${e.localizedMessage}", e, errCount == 1)
+                    e.printOnDebug()
+                    if (errCount > 5) {
+                        AppLog.put("TTS服务器连续5次错误，已暂停阅读。\n${e.localizedMessage}", e, true)
+                        throw e
                     }
+                    AppLog.put("TTS下载音频出错，使用无声音频代替。\n${e.localizedMessage}\n朗读文本：$speakText")
                 }
             }
+            return null
         }
-        return null
-    }
-
-    private suspend fun fetchAudioFromUrl(audioUrl: String): InputStream {
-        currentCoroutineContext().ensureActive()
-        val request = Request.Builder().url(audioUrl).get().build()
-        val resp = suspendCancellableCoroutine { cont ->
-            val call = okHttpClient.newCall(request)
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) {
-                        cont.resumeWithException(e)
-                    }
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (cont.isActive) {
-                        cont.resume(response)
-                    } else {
-                        response.close()
-                    }
-                }
-            })
-        }
-        if (!resp.isSuccessful) {
-            val code = resp.code
-            val snippet = HttpTtsHelper.summarizeErrorBody(
-                kotlin.runCatching { resp.body.string() }.getOrDefault("")
-            )
-            resp.close()
-            throw NoStackTraceException("TTS音频链接下载失败 (HTTP $code)：$snippet")
-        }
-        return resp.body.byteStream()
     }
 
     private fun md5SpeakFileName(

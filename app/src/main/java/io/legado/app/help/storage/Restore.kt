@@ -9,6 +9,7 @@ import io.legado.app.R
 import io.legado.app.constant.AppConst.androidId
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
+import io.legado.app.data.AppDatabase
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
@@ -178,6 +179,7 @@ object Restore {
         }?.onFailure {
             AppLog.put("恢复在线朗读引擎出错\n${it.localizedMessage}", it)
         }
+        AppDatabase.runLegacyCleanup(appDb.openHelper.writableDatabase)
         fileToListT<DictRule>(path, "dictRule.json")?.let {
             appDb.dictRuleDao.insert(*it.toTypedArray())
         }

@@ -14,8 +14,8 @@ plugins {
 apply from: 'download.gradle'
 
 def name = "ReadR"
-def version = "1.0.17"
-def fixedVersionCode = 10027
+def version = "1.0.18"
+def fixedVersionCode = 10028
 
 android {
     compileSdk = compile_sdk_version
@@ -48,6 +48,10 @@ android {
         versionName version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         project.ext.set("archivesBaseName", name + "_" + version)
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
 
         buildConfigField "String", "Cronet_Version", "\"$CronetVersion\""
         buildConfigField "String", "Cronet_Main_Version", "\"$CronetMainVersion\""
@@ -122,8 +126,14 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    androidResources {
+        localeFilters += ["zh", "zh-rCN", "zh-rHK", "zh-rTW", "en", "ja-rJP", "es-rES", "pt-rBR", "vi"]
+    }
     packaging {
-        resources.excludes.add('META-INF/*')
+        resources.excludes.addAll([
+                'DebugProbesKt.bin', 'log4j.properties', '**/*.proto',
+                'META-INF/*', 'META-INF/androidx/**'
+        ])
     }
 
     sourceSets {
@@ -159,18 +169,12 @@ dependencies {
     //kotlin
     //noinspection GradleDependency,DifferentStdlibGradleVersion
     implementation(libs.kotlin.stdlib)
-    //Kotlin反射
-    //noinspection GradleDependency,DifferentStdlibGradleVersion
-    //implementation(libs.kotlin.reflect)
 
 
     //协程
     //def coroutines_version = '1.7.3'
     implementation(libs.bundles.coroutines)
 
-
-    //图像处理库Toolkit
-    implementation(libs.renderscript.intrinsics.replacement.toolkit)
 
     //androidX
     implementation(libs.core.ktx)
