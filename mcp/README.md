@@ -102,8 +102,8 @@ codex mcp add readr @readrEnv -- node $readr.args[0]
 
 ## 使用 / Usage
 
-- 发布包和 Wi-Fi 模式均需填写 `READR_TOKEN`。`READR_URL` 默认 `http://127.0.0.1:1122`；`READR_TIMEOUT_MS` 默认 `30000`（外部 MCP 校验 `45000`，书源调试 `55000`，语音合成测试 `100000`，情感打标测试 `125000`，翻译导出至少 `300000`）。
-  Release builds and all Wi-Fi connections require `READR_TOKEN`. `READR_URL` defaults to `http://127.0.0.1:1122`. `READR_TIMEOUT_MS` defaults to `30000`. Overrides: `readr_translate_mcp_save` 45 s, `readr_debug_source` 55 s, `readr_test_tts_engine` 100 s, `readr_test_tts_emotion` 125 s, `readr_translate_export` ≥ 300 s.
+- 发布包和 Wi-Fi 模式均需填写 `READR_TOKEN`。`READR_URL` 默认 `http://127.0.0.1:1122`；`READR_TIMEOUT_MS` 默认 `30000`（外部 MCP 校验 `75000`，书源调试 `55000`，语音合成测试 `100000`，情感打标测试 `125000`，翻译导出与工程包导入 `importArchive` 至少 `300000`）。
+  Release builds and all Wi-Fi connections require `READR_TOKEN`. `READR_URL` defaults to `http://127.0.0.1:1122`. `READR_TIMEOUT_MS` defaults to `30000`. Overrides: `readr_translate_mcp_save` 75 s, `readr_debug_source` 55 s, `readr_test_tts_engine` 100 s, `readr_test_tts_emotion` 125 s, `readr_translate_export` (export & `importArchive`) ≥ 300 s.
 - `readr_status` 返回应用版本、当前 `packageName`（如 `io.readr.app`）、书库统计与最近阅读书籍。  
   `readr_status` returns app version, `packageName` (e.g. `io.readr.app`), library counts, and the last read book.
 - 多设备时指定 `READR_ADB_SERIAL`（见 `adb devices`）。仅在回环地址自动转发，连接被拒后重试一次。  
@@ -113,6 +113,7 @@ codex mcp add readr @readrEnv -- node $readr.args[0]
 - `readr_manage_book`（`action: "set_overrides"`）：除净化、注音朗读与原文 TTS 引擎外，支持单书设置 `translateMode`（`off` / `replace` / `bilingual`）、`translateTtsMode`（`translated` / `original` / `bilingual`）及 `translatedTtsEngine`（译文独立音色）。
 - `readr_upload_book`：`{"filePath":"C:/Books/example.epub"}`，路径指电脑上的文件。  
   Use an absolute path on the computer running the MCP server. Source debugging and TTS testing can contact external services.
+- `readr_list_settings` / `readr_update_settings`（`typography`）：支持 `quoteColorPreset`（含 `custom`），以及浅/深色自定义对话色 `quoteCustomColorLight`、`quoteCustomColorDark`（`#RRGGBB` 十六进制颜色）。
 - `readr_list_settings` / `readr_update_settings`（`tts`）：`ttsEmotionEnabled`, `ttsEmotionLlmUrl`, `ttsEmotionLlmModel`, `ttsEmotionLlmApiKey`, `ttsEmotionLlmReasoningEffort`, `ttsEmotionLlmMaxTokens`, `ttsEmotionLlmTemperature`, `ttsEmotionLlmTimeoutSec`.
   URL 和模型名必填。无需认证的服务可将密钥设为 `""`。同源时 `***` 保留密钥，更换来源时自动清除旧密钥。温度可填 `0.3` 或 `"0.3"`。
   Set a valid HTTP(S) URL and model. For a keyless endpoint, set `ttsEmotionLlmApiKey` to `""` to omit Authorization. `***` preserves a stored key on the same origin. Changing scheme, host or port clears it unless you supply a new key. Temperature accepts a number or numeric string from 0 to 2, or `""` to omit it.
@@ -125,6 +126,7 @@ codex mcp add readr @readrEnv -- node $readr.args[0]
 
 - `readr_translate_enabled`：**默认 `false`**，必须先启用为 `true` 才能调用 `readr_translate_start` 启动翻译或定向重译。
 - `readr_translate_split_long_bilingual`：**默认 `true`**，控制双语对照阅读时是否按句群自动拆分超长段落（修改后即时刷新活跃阅读页，不影响底层落盘译文）。
+- `readr_translate_style_presets` 与 `readr_translate_active_preset_name`：管理自定义翻译风格预设 JSON 数组（最多 50 项，`{"name","prompt"}`，不可与内置预设重名）与当前启用预设名；选中预设时会同步更新 `readr_translate_custom_prompt`，可在单次 `readr_update_settings` 中原子同时更新。
 - 默认共用 AI 情感接口（`readr_translate_use_shared_endpoint: true`）；如需开启总开关并配置独立接口，示例：
 
 ```json
@@ -162,4 +164,4 @@ codex mcp add readr @readrEnv -- node $readr.args[0]
 - **外部 MCP 管理（`readr_translate_mcp_save`）**：支持新增、更新、校验与删除手机端挂载的远程 HTTP/SSE MCP 服务。传入 `verify: true` 会在保存前实测连接并返回 `verifiedTools`；通过 `enabledTools` 白名单仅暴露轻量搜索/抓取工具（省略或留空表示启用全部）；更新同源服务时在 `headers` 中传 `"***"` 可保留原密钥，更换协议/主机/端口时须提供完整新值；删除时传入 `deleteId` 或 `deleteName`（不可与 `server` 同时传入）。
 - **批量翻译与词条定向重译（`readr_translate_start`）**：`chapterCount`、`approxPages` 与 `termSrc` 三选一。批量翻译默认跳过已译章节（除非 `forceRetranslate: true`），并自动保留手工精修段落（除非 `overwriteManual: true`）；`termSrc` 模式会仅对包含该词条的已译段落执行精准局部重译（自动跳过手工锁定段落）。批量翻译会向配置的模型及启用的外部 MCP 发送原文。
 - **跨书名词表共享**：实时共用调用 `{"bookUrl":"A","shareLiveWithBookUrl":"B"}`（后续可用返回的 `sharedId` 编辑共享表）；一次性拷贝调用 `{"bookUrl":"B","copyFromBookUrl":"A"}`。也可传 `importRaw`（TSV/JSON）或设置单书 `styleDirective`。手工录入词条默认锁定。
-- **导出与工程包**：导出路径接受 Android 路径，支持 `epub`（默认，保留原书彩插）、`txt` 与 `archive`（`.readr-trans.zip` 无损工程包，含全部已译章节与词表）；默认未译章节保留原文，超时至少 5 分钟。
+- **导出与工程包**：导出路径接受 Android 路径，支持 `epub`（默认，保留原书彩插）、`txt` 与 `archive`（`.readr-trans.zip` 无损工程包，含全部已译章节与词表），以及 `action: "importArchive"` 导入工程包；默认未译章节保留原文，导出与 `importArchive` 导入超时均至少 5 分钟（300 s）。

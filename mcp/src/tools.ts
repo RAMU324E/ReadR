@@ -107,7 +107,9 @@ export function registerTools(server: McpServer, client: ReadrClient) {
       server: z.strictObject({
         id: nonblank.optional(),
         name: nonblank,
-        url: z.string().regex(/^https?:\/\/\S+$/i),
+        url: z.string().regex(/^https?:\/\/\S+$/i).refine(u => {
+          try { const p = new URL(u); return !p.username && !p.password; } catch { return false; }
+        }, "Do not embed credentials in MCP URL; use headers instead."),
         headers: z.record(nonblank, z.string()).optional(),
         enabled: z.boolean().optional(),
         enabledTools: z.array(nonblank).optional(),
@@ -116,7 +118,7 @@ export function registerTools(server: McpServer, client: ReadrClient) {
       deleteId: nonblank.optional(),
       deleteName: nonblank.optional(),
     }).refine(v => Boolean(v.server) !== Boolean(v.deleteId || v.deleteName),
-      "Supply either server or deleteId/deleteName."), "POST", "translate/mcp/save", 45_000);
+      "Supply either server or deleteId/deleteName."), "POST", "translate/mcp/save", 75_000);
   tool("translate_start", "Translate from a zero-based chapter by count or approximate page budget, or retranslate translated segments affected by an edited glossary termSrc.",
     execute, z.strictObject({
       bookUrl, startChapterIndex: index.optional(), chapterCount: positive.optional(), approxPages: positive.optional(),
@@ -125,9 +127,12 @@ export function registerTools(server: McpServer, client: ReadrClient) {
     }).refine(v => {
       const modes = [v.chapterCount !== undefined, v.approxPages !== undefined, v.termSrc !== undefined].filter(Boolean).length;
       if (modes !== 1) return false;
-      if (v.termSrc !== undefined) return v.charsPerPage === undefined;
+      if (v.termSrc !== undefined) {
+        return v.startChapterIndex === undefined && v.charsPerPage === undefined &&
+          v.forceRetranslate === undefined && v.overwriteManual === undefined;
+      }
       return v.startChapterIndex !== undefined && (v.approxPages !== undefined || v.charsPerPage === undefined);
-    }, "Supply exactly one of chapterCount (with startChapterIndex), approxPages (with startChapterIndex), or termSrc."),
+    }, "Supply exactly one of chapterCount (with startChapterIndex), approxPages (with startChapterIndex), or termSrc. termSrc cannot be combined with startChapterIndex, charsPerPage, forceRetranslate, or overwriteManual."),
     "POST", "translate/start");
   tool("translate_cancel", "Stop this book's translation batch; retain committed chapters.",
     update, z.strictObject({ bookUrl }), "POST", "translate/cancel");

@@ -7,6 +7,8 @@ import io.legado.app.api.agent.AgentAuth.AuthResult
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.storage.BackupConfig
 import io.legado.app.service.TtsEmotionTagger
+import io.readr.app.llm.StylePreset
+import io.readr.app.llm.TranslateLlmConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -102,7 +104,7 @@ class AgentAuthAndSettingsTest {
     @Test
     fun onlyPublicSettingsAreSearchableAndDefaultsValidate() {
         val allowed = """
-            quoteHighlightEnable quoteColorPreset quoteBoldEnable quoteInnerDistinct panguSpacingEnable
+            quoteHighlightEnable quoteColorPreset quoteCustomColorLight quoteCustomColorDark quoteBoldEnable quoteInnerDistinct panguSpacingEnable
             titleDecorStyle sceneDividerStyle rubyFontScale rubySoftColor textFullJustify textBottomJustify
             themeMode bookshelfLayout bookshelfSort showUnread showDiscovery showRss hideStatusBar
             hideNavigationBar keepLight screenOrientation textSelectAble volumeKeyPage volumeKeyPageOnPlay doublePageHorizontal
@@ -116,10 +118,10 @@ class AgentAuthAndSettingsTest {
             readr_translate_enable_native_web_search readr_translate_auto_continue_buffer
             readr_translate_auto_continue_threshold readr_translate_auto_continue_count
             readr_translate_split_long_bilingual readr_translate_target_lang
-            readr_translate_custom_prompt
+            readr_translate_custom_prompt readr_translate_style_presets readr_translate_active_preset_name
             pauseReadAloudWhilePhoneCalls readAloudByMediaButton preDownloadNum threadCount autoRefresh
             autoChangeSource replaceEnableDefault precisionSearch syncBookProgress enableReadRecord
-            recordLog webServiceWakeLock optimizeRender
+            recordLog webServiceWakeLock Cronet optimizeRender
         """.trim().split(Regex("\\s+")).toSet()
         val registry = AgentSettingsRegistry.settings
         assertEquals(allowed, registry.keys)
@@ -309,5 +311,89 @@ class AgentAuthAndSettingsTest {
         assertFalse(valid("shareLayout", "1"))
         assertTrue(valid("bgStr", "\"#ffEFab\""))
         assertFalse(valid("bgStr", "\"/tmp/file\""))
+    }
+
+    @Test
+    fun customQuoteColorsValidateAndNormalizeHex() {
+        val light = AgentSettingsRegistry.settings.getValue(PreferKey.quoteCustomColorLight)
+        val dark = AgentSettingsRegistry.settings.getValue(PreferKey.quoteCustomColorDark)
+        assertEquals("typography", light.category)
+        assertEquals("typography", dark.category)
+        assertEquals("#8C472E", light.defaultValue)
+        assertEquals("#DFA67E", dark.defaultValue)
+        assertEquals("#A1B2C3", light.validate(JsonPrimitive(" #a1b2c3 ")))
+        assertEquals("#00FF09", dark.validate(JsonPrimitive("#00ff09")))
+        for (bad in listOf("", "#12345", "#1234567", "8C472E", "#GGGGGG", "red")) {
+            assertNull(bad, light.validate(JsonPrimitive(bad)))
+            assertNull(bad, dark.validate(JsonPrimitive(bad)))
+        }
+        assertNull(light.validate(JsonPrimitive(0x8C472E)))
+    }
+
+    @Test
+    fun translationStylePresetsAndActivePresetValidateStrictly() {
+        val presetsSetting = AgentSettingsRegistry.settings.getValue("readr_translate_style_presets")
+        val activeSetting = AgentSettingsRegistry.settings.getValue("readr_translate_active_preset_name")
+        assertEquals("[]", presetsSetting.defaultValue)
+        assertEquals(TranslateLlmConfig.BUILT_IN_STYLE_PRESETS.first().name, activeSetting.defaultValue)
+
+        val validJson = """[{"name":" 古风 ","prompt":" 半文言雅致 "}]"""
+        assertEquals(
+            """[{"name":"古风","prompt":"半文言雅致"}]""",
+            presetsSetting.validate(JsonPrimitive(validJson))
+        )
+        assertEquals("[]", presetsSetting.validate(JsonPrimitive(" [ ] ")))
+
+        val tooMany = (1..51).joinToString(",", "[", "]") { """{"name":"p$it","prompt":"x"}""" }
+        val longName = "a".repeat(65)
+        val longPrompt = "b".repeat(2001)
+        val builtInName = TranslateLlmConfig.BUILT_IN_STYLE_PRESETS[1].name
+        for (bad in listOf(
+            "not-json",
+            "{}",
+            """[{"name":"","prompt":"x"}]""",
+            """[{"name":"   ","prompt":"x"}]""",
+            """[{"name":"$longName","prompt":"x"}]""",
+            """[{"name":"ok","prompt":"$longPrompt"}]""",
+            """[{"name":"Foo","prompt":"1"},{"name":"foo","prompt":"2"}]""",
+            """[{"name":"$builtInName","prompt":"x"}]""",
+            """[{"name":"onlyName"}]""",
+            """[{"name":"extra","prompt":"x","id":1}]""",
+            """[{"name":123,"prompt":"x"}]""",
+            tooMany
+        )) {
+            assertNull(bad, presetsSetting.validate(JsonPrimitive(bad)))
+        }
+        assertNull(presetsSetting.validate(JsonPrimitive(123)))
+
+        assertEquals("", activeSetting.validate(JsonPrimitive("")))
+        assertEquals(builtInName, activeSetting.validate(JsonPrimitive(" $builtInName ")))
+        assertNull(activeSetting.validate(JsonPrimitive("未知预设")))
+        assertNull(activeSetting.validate(JsonPrimitive(1)))
+
+        val batchNewPreset = JsonParser.parseString(
+            """{"readr_translate_style_presets":"[{\"name\":\"古风\",\"prompt\":\"半文言\"}]","readr_translate_active_preset_name":"古风"}"""
+        ).asJsonObject
+        val (validNew, errorsNew) = AgentSettingsRegistry.validateUpdates(batchNewPreset) { emptyList() }
+        assertTrue(errorsNew.isEmpty())
+        assertEquals("古风", validNew["readr_translate_active_preset_name"])
+
+        val batchConflict = JsonParser.parseString(
+            """{"readr_translate_custom_prompt":"完全不同","readr_translate_active_preset_name":"$builtInName"}"""
+        ).asJsonObject
+        val (validConflict, errorsConflict) = AgentSettingsRegistry.validateUpdates(batchConflict) { emptyList() }
+        assertEquals("完全不同", validConflict["readr_translate_custom_prompt"])
+        assertFalse("readr_translate_active_preset_name" in validConflict)
+        assertEquals("readr_translate_active_preset_name", errorsConflict.single()["key"])
+
+        val batchDeleteActive = JsonParser.parseString(
+            """{"readr_translate_style_presets":"[]","readr_translate_active_preset_name":"古风"}"""
+        ).asJsonObject
+        val (validDel, errorsDel) = AgentSettingsRegistry.validateUpdates(batchDeleteActive) {
+            listOf(StylePreset("古风", "半文言"))
+        }
+        assertEquals("[]", validDel["readr_translate_style_presets"])
+        assertFalse("readr_translate_active_preset_name" in validDel)
+        assertEquals("readr_translate_active_preset_name", errorsDel.single()["key"])
     }
 }

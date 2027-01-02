@@ -64,8 +64,17 @@ class McpToolAdapter(
 /** Keep open while using the returned tools; classic SSE delivers replies on one GET stream. */
 class McpHttpClient(
     private val server: McpServerConfig,
-    private val http: OkHttpClient = defaultHttp
+    http: OkHttpClient = defaultHttp,
+    private val timeoutMs: Long = 120_000L
 ) : Closeable {
+    private val http: OkHttpClient = if (timeoutMs != 120_000L) {
+        http.newBuilder()
+            .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .build()
+    } else {
+        http
+    }
     private val base = server.url.toHttpUrl()
     private var postUrl = base
     private var sessionId: String? = null
@@ -201,7 +210,7 @@ class McpHttpClient(
     }
 
     private suspend fun <T : Any> nextEvent(match: (String, String) -> T?): T =
-        withTimeoutOrNull(120_000) {
+        withTimeoutOrNull(timeoutMs) {
             var value: T?
             do {
                 val (event, data) = events.receive()

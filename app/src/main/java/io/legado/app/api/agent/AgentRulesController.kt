@@ -22,6 +22,7 @@ import io.legado.app.model.localBook.TextFile
 import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.service.WebService
 import io.legado.app.utils.GSON
+import io.readr.app.translate.api.AgentTranslateController
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -478,8 +479,21 @@ object AgentRulesController {
         val name = appDb.httpTTSDao.getName(id)
         if (body.field("text").isNullOrBlank()) body.addProperty("text", "你好，这是朗读测试。")
         val start = System.nanoTime()
-        val response = TtsController.synthesize(body.toString())
+        val response = withAgentDeadline(85_000L) {
+            TtsController.synthesize(body.toString())
+        }
         val latencyMs = (System.nanoTime() - start) / 1_000_000L
+        if (response == null) {
+            return@agentResult mapOf(
+                "ok" to false,
+                "id" to id.toString(),
+                "name" to name,
+                "latencyMs" to latencyMs,
+                "contentType" to null,
+                "bytes" to 0,
+                "error" to "朗读合成测试超时（85s）"
+            )
+        }
         val audio = response.data as? WebAudioData
         buildMap<String, Any?> {
             put("ok", audio != null)
@@ -502,10 +516,13 @@ object AgentRulesController {
     }
 
     fun getDiagnostics(): ReturnData = agentResult {
-        val emotionKey = AppConfig.ttsEmotionLlmApiKey
+        val secrets = (listOf(AppConfig.ttsEmotionLlmApiKey) + AgentTranslateController.collectTranslateSecrets())
+            .filter { it.isNotBlank() }
+            .distinct()
+            .toTypedArray()
         val recentLogs = synchronized(AppLog) { AppLog.logs }.asSequence()
             .flatMap { it.second.lineSequence() }.take(100)
-            .map { AgentAuth.redactSecrets(it, emotionKey).safePrefix(2_000) }.toList()
+            .map { AgentAuth.redactSecrets(it, *secrets).safePrefix(2_000) }.toList()
         // CookieDao.getOkHttpCookies only covers legacy pipe-delimited keys.
         // Project just the primary key, never the cookie column.
         val domains = appDb.openHelper.readableDatabase.query("SELECT url FROM cookies").use { cursor ->

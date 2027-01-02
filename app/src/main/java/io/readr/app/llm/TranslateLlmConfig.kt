@@ -128,17 +128,19 @@ data class TranslateLlmConfig(
             }
             if (trimmed.isEmpty()) return BUILT_IN_STYLE_PRESETS.first().name
             if (explicit.isEmpty()) {
-                BUILT_IN_STYLE_PRESETS.firstOrNull { it.prompt.trim() == trimmed }?.let { return it.name }
+                (BUILT_IN_STYLE_PRESETS + custom).firstOrNull { it.prompt.trim() == trimmed }?.let { return it.name }
             }
             return ""
         }
 
         fun saveCustomPrompt(prompt: String, presetName: String? = null) {
             val trimmed = prompt.trim()
+            val current = load()
             val resolvedName = if (presetName != null) {
-                resolveActivePresetName(trimmed, presetName)
+                resolveActivePresetName(trimmed, presetName, current.customStylePresets)
             } else {
-                resolveActivePresetName(trimmed, "", emptyList())
+                resolveActivePresetName(trimmed, current.activePresetName, current.customStylePresets)
+                    .ifEmpty { resolveActivePresetName(trimmed, "", current.customStylePresets) }
             }
             appCtx.defaultSharedPreferences.edit()
                 .putString(PREFIX + "custom_prompt", trimmed)

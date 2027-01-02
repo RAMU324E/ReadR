@@ -28,18 +28,22 @@ import kotlinx.coroutines.CancellationException
 object AgentTranslateController {
     private val engine = TranslationBatchManager
 
-    private fun redactAll(message: String): String {
-        val secrets = buildList {
-            add(TranslateLlmConfig.load().apiKey)
-            McpServerConfig.load().forEach { srv ->
-                addAll(srv.headers.values)
-                srv.url.toHttpUrlOrNull()?.let { u ->
-                    for (i in 0 until u.querySize) add(u.queryParameterValue(i).orEmpty())
+    internal fun collectTranslateSecrets(): List<String> = buildList {
+        runCatching { TranslateLlmConfig.load().apiKey }.getOrNull()?.takeIf { it.isNotBlank() }?.let(::add)
+        runCatching { McpServerConfig.load() }.getOrDefault(emptyList()).forEach { srv ->
+            srv.headers.values.filter { it.isNotBlank() }.forEach(::add)
+            srv.url.toHttpUrlOrNull()?.let { u ->
+                if (u.username.isNotBlank()) add(u.username)
+                if (u.password.isNotBlank()) add(u.password)
+                for (i in 0 until u.querySize) {
+                    u.queryParameterValue(i)?.takeIf { it.isNotBlank() }?.let(::add)
                 }
             }
         }
-        return secrets.fold(message) { acc, secret -> AgentAuth.redactSecrets(acc, secret) }
     }
+
+    private fun redactAll(message: String): String =
+        AgentAuth.redactSecrets(message, *collectTranslateSecrets().toTypedArray())
 
     private inline fun respond(block: () -> Any): ReturnData = try {
         ReturnData().setData(block())
@@ -81,6 +85,11 @@ object AgentTranslateController {
                 "mainModel" to config.resolveMain()?.model, "subModel" to config.resolveSub()?.model,
                 "targetLang" to config.targetLang, "splitLongBilingual" to config.splitLongBilingual,
                 "customPrompt" to config.customPrompt,
+                "activePresetName" to TranslateLlmConfig.resolveActivePresetName(
+                    config.customPrompt, config.activePresetName, config.customStylePresets
+                ),
+                "builtInStylePresets" to TranslateLlmConfig.BUILT_IN_STYLE_PRESETS,
+                "customStylePresets" to config.customStylePresets,
                 "enableNativeWebSearch" to config.enableNativeWebSearch,
                 "autoContinueBuffer" to config.autoContinueBuffer, "autoContinueThreshold" to config.autoContinueThreshold,
                 "autoContinueCount" to config.autoContinueCount),
@@ -93,7 +102,8 @@ object AgentTranslateController {
 
     private fun mcpSummary(server: McpServerConfig): Map<String, Any> {
         val safeUrl = server.url.toHttpUrlOrNull()?.let { u ->
-            if (u.query == null) server.url else u.newBuilder().query(null).build().toString() + "?***"
+            val clean = u.newBuilder().username("").password("").query(null).build().toString()
+            if (u.query == null) clean else "$clean?***"
         } ?: server.url
         return mapOf(
             "id" to server.id,
@@ -121,6 +131,9 @@ object AgentTranslateController {
         val url = srvObj.text("url").trim()
         val parsed = requireNotNull(url.toHttpUrlOrNull()?.takeIf { it.scheme in listOf("http", "https") }) {
             "Invalid HTTP(S) MCP URL"
+        }
+        require(parsed.username.isEmpty() && parsed.password.isEmpty()) {
+            "Do not embed credentials in MCP URL; use headers instead"
         }
         val idArg = srvObj["id"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim()?.takeIf { it.isNotEmpty() }
         val idx = if (idArg != null) {
@@ -164,7 +177,7 @@ object AgentTranslateController {
             enabledTools = enabledTools
         )
         val verifiedTools = if (args.flag("verify")) {
-            McpHttpClient(updated.copy(enabled = true)).use { client ->
+            McpHttpClient(updated.copy(enabled = true), timeoutMs = 30_000L).use { client ->
                 client.listTools().map { it.remoteName }
             }
         } else null
@@ -184,6 +197,10 @@ object AgentTranslateController {
         val modeCount = listOf("chapterCount", "approxPages", "termSrc").count { args.has(it) }
         require(modeCount == 1) { "Supply chapterCount, approxPages or termSrc" }
         if (args.has("termSrc")) {
+            require(
+                !args.has("startChapterIndex") && !args.has("charsPerPage") &&
+                    !args.has("forceRetranslate") && !args.has("overwriteManual")
+            ) { "termSrc cannot be combined with batch range or overwrite flags" }
             engine.retranslateAffectedSegments(url, args.text("termSrc"))
             return@respond engine.progressFlow.value.getValue(url)
         }

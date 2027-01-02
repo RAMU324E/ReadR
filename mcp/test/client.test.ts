@@ -62,6 +62,22 @@ test("enforces default and per-request timeouts even when the body stalls", asyn
   await assert.rejects(client.post("source/debug", {}, 100), /timed out after 100 ms/);
 });
 
+test("uses at least 300s timeout for translate export and importArchive", async t => {
+  const env = await mockReadr(t, (_req, res) => {
+    res.end(JSON.stringify({ isSuccess: true, data: { ok: true } }));
+  });
+  const timeouts: number[] = [];
+  const origTimeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    timeouts.push(ms);
+    return origTimeout(ms);
+  });
+  const client = new ReadrClient({ ...env, READR_TIMEOUT_MS: "15000" });
+  await client.post("translate/chapter", { bookUrl: "book://1", action: "export", exportDirPath: "/sdcard/Download" });
+  await client.post("translate/chapter", { bookUrl: "book://1", action: "importArchive", archivePath: "/sdcard/a.readr-trans.zip" });
+  assert.deepEqual(timeouts, [300_000, 300_000]);
+});
+
 test("ADB forwards only loopback and retries exactly once on connection refusal", async t => {
   const forwards: string[][] = [];
   const adb = async (args: string[]) => { forwards.push(args); };
@@ -212,6 +228,11 @@ test("MCP registers annotated tools and routes validated requests to ReadR", asy
     ["readr_manage_book", { action: "delete", bookUrl }],
     ["readr_test_replace_rule", { text: "abc", rule: { pattern: "abc", replacement: "@js:1" } }],
     ["readr_translate_start", { bookUrl, startChapterIndex: 0, approxPages: 1, chapterCount: 1 }],
+    ["readr_translate_start", { bookUrl, termSrc: "Alice", overwriteManual: true }],
+    ["readr_translate_start", { bookUrl, termSrc: "Alice", startChapterIndex: 0 }],
+    ["readr_translate_start", { bookUrl, termSrc: "Alice", forceRetranslate: true }],
+    ["readr_translate_mcp_save", { server: { name: "Bad", url: "https://user:pass@mcp.example.com/mcp" } }],
+    ["readr_translate_mcp_save", { server: { name: "BadUser", url: "https://token@mcp.example.com/mcp" } }],
     ["readr_translate_glossary_save", { bookUrl, sharedId: "a", importRaw: "x" }],
     ["readr_translate_chapter_edit", { bookUrl, chapterIndex: 0, action: "editParagraph" }],
   ] as const) {
@@ -221,6 +242,8 @@ test("MCP registers annotated tools and routes validated requests to ReadR", asy
   assert.match(JSON.stringify((await call("readr_delete_book", { bookUrl })).content), /403/);
   await call("readr_test_tts_emotion", { mode: "mimo", paragraphs: ["你好。"] });
   assert.equal(post.mock.calls.at(-1)?.arguments[2], 125_000);
+  await call("readr_translate_mcp_save", { server: { name: "Exa", url: "https://mcp.exa.ai/mcp" }, verify: true });
+  assert.equal(post.mock.calls.at(-1)?.arguments[2], 75_000);
   await call("readr_translate_status", { bookUrl });
   assert.equal(requests.at(-1)?.path, "/api/agent/translate/status?" + new URLSearchParams({ bookUrl }));
   await call("readr_translate_glossary", { sharedId: "shared" });

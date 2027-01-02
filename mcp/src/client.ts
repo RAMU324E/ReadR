@@ -8,7 +8,7 @@ type Args = Record<string, unknown>;
 type AdbRunner = (args: string[], signal: AbortSignal) => Promise<string | void>;
 const run = promisify(execFile);
 const debugPackage = "io.legado.app.debug";
-const tokenHelp = "For release io.readr.app, set READR_TOKEN manually from ReadR → 我的 → 其他设置 → Agent / MCP 接口. " +
+const tokenHelp = "For release io.readr.app, set READR_TOKEN manually from ReadR → 我的 → 其他设置 → 对外 Agent / MCP 控制接口. " +
   "READR_ADB_AUTO=1 or READR_ADB_SERIAL enables port forwarding. Automatic token lookup via run-as is Debug-only (" + debugPackage + ").";
 
 async function runAdb(args: string[], signal: AbortSignal): Promise<string> {
@@ -98,7 +98,8 @@ export class ReadrClient {
 
   post(path: string, data: Args | FormData, timeoutMs?: number) {
     const url = new URL("/api/agent/" + path, this.base);
-    if (path === "translate/chapter" && !(data instanceof FormData) && data.action === "export") {
+    if (path === "translate/chapter" && !(data instanceof FormData) &&
+      (data.action === "export" || data.action === "importArchive")) {
       timeoutMs ??= Math.max(this.timeout, 300_000);
     }
     return this.request(url, {
@@ -195,7 +196,7 @@ export class ReadrClient {
           await response.body?.cancel();
           throw new Error(status === 401
             ? "ReadR 401: check READR_TOKEN against the Agent API Token."
-            : "ReadR 403: enable Agent API in ReadR → 我的 → 其他设置 → Agent / MCP 接口. For Wi-Fi, disable 仅限本机 USB / ADB 访问.");
+            : "ReadR 403: enable Agent API in ReadR → 我的 → 其他设置 → 对外 Agent / MCP 控制接口. For Wi-Fi, disable 仅限本机 USB / ADB 访问.");
         }
         const result = await response.json().catch(() => null);
         if (!response.ok || result?.isSuccess !== true) {

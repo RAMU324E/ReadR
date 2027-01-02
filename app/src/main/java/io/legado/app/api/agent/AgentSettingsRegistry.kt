@@ -13,12 +13,14 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
+import io.legado.app.help.http.Cronet
 import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
+import io.legado.app.ui.book.read.page.provider.TypographyStyleHelper
 import io.legado.app.ui.config.notifyTypographyChanged
 import io.legado.app.utils.ChineseUtils
 import io.legado.app.utils.LogUtils
@@ -29,12 +31,14 @@ import io.legado.app.utils.getPrefString
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.putPrefString
+import io.readr.app.llm.StylePreset
 import io.readr.app.llm.TranslateLlmConfig
 import io.readr.app.translate.applyTranslateEnabledState
 import io.readr.app.translate.reloadTranslatedReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import splitties.init.appCtx
+import java.util.Locale
 
 internal fun <T> onAgentMain(block: () -> T): T =
     if (Looper.myLooper() == Looper.getMainLooper()) block()
@@ -177,6 +181,55 @@ object AgentSettingsRegistry {
 
     private const val translationUrl = "readr_translate_api_url"
     private const val translationKey = "readr_translate_api_key"
+    private const val translationStylePresets = "readr_translate_style_presets"
+    private const val translationCustomPrompt = "readr_translate_custom_prompt"
+    private const val translationActivePreset = "readr_translate_active_preset_name"
+
+    private val hexColorRegex = Regex("^#[0-9a-fA-F]{6}$")
+
+    private fun formatHexColor(color: Int): String =
+        String.format(Locale.ROOT, "#%06X", 0xFFFFFF and color)
+
+    private fun parseHexColor(hex: String): Int =
+        0xFF000000.toInt() or hex.substring(1).toInt(16)
+
+    internal fun parseStrictStylePresets(raw: JsonElement): List<StylePreset>? {
+        if (!raw.isJsonPrimitive || !raw.asJsonPrimitive.isString) return null
+        val parsed = runCatching { JsonParser.parseString(raw.asString) }.getOrNull() ?: return null
+        if (!parsed.isJsonArray) return null
+        val arr = parsed.asJsonArray
+        if (arr.size() > 50) return null
+        val seen = TranslateLlmConfig.BUILT_IN_STYLE_PRESETS
+            .map { it.name.lowercase(Locale.ROOT) }
+            .toMutableSet()
+        val result = ArrayList<StylePreset>(arr.size())
+        for (item in arr) {
+            if (!item.isJsonObject) return null
+            val obj = item.asJsonObject
+            if (obj.size() != 2 || !obj.has("name") || !obj.has("prompt")) return null
+            val nameEl = obj["name"]
+            val promptEl = obj["prompt"]
+            if (!nameEl.isJsonPrimitive || !nameEl.asJsonPrimitive.isString) return null
+            if (!promptEl.isJsonPrimitive || !promptEl.asJsonPrimitive.isString) return null
+            val name = nameEl.asString.trim()
+            val prompt = promptEl.asString.trim()
+            if (name.isEmpty() || name.length > 64 || prompt.length > 2000) return null
+            if (!seen.add(name.lowercase(Locale.ROOT))) return null
+            result += StylePreset(name, prompt)
+        }
+        return result
+    }
+
+    internal fun validateActivePresetName(
+        raw: JsonElement,
+        customPresets: List<StylePreset>
+    ): String? {
+        if (!raw.isJsonPrimitive || !raw.asJsonPrimitive.isString) return null
+        val name = raw.asString.trim()
+        if (name.isEmpty()) return ""
+        return (TranslateLlmConfig.BUILT_IN_STYLE_PRESETS + customPresets)
+            .firstOrNull { it.name == name }?.name
+    }
 
     private fun translationSettings(): List<Setting> {
         val defaults = TranslateLlmConfig()
@@ -228,24 +281,63 @@ object AgentSettingsRegistry {
             },
             string("readr_translate_target_lang", "目标语言", defaults.targetLang) { it.isNotBlank() },
             Setting(
-                "readr_translate_custom_prompt", "translation",
+                translationCustomPrompt, "translation",
                 "全局翻译风格要求（最多2000字）", "全局翻译风格要求（最多2000字）",
                 "string", defaults.customPrompt,
-                getter = { appCtx.getPrefString("readr_translate_custom_prompt", defaults.customPrompt) },
-                setter = {
-                    val value = it as String
-                    appCtx.defaultSharedPreferences.edit {
-                        putString("readr_translate_custom_prompt", value)
-                        putString(
-                            "readr_translate_active_preset_name",
-                            TranslateLlmConfig.resolveActivePresetName(value, "", emptyList())
-                        )
-                    }
-                },
+                getter = { appCtx.getPrefString(translationCustomPrompt, defaults.customPrompt) },
+                setter = { TranslateLlmConfig.saveCustomPrompt(it as String) },
                 apply = {},
                 validator = { raw ->
                     raw.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                         ?.asString?.trim()?.takeIf { it.length <= 2000 }
+                }
+            ),
+            Setting(
+                translationStylePresets, "translation",
+                "自定义翻译风格预设列表", "JSON 数组（最多50项），每项含 name（1-64字，不与内置预设重名）与 prompt（最多2000字）",
+                "string", "[]",
+                getter = { TranslateLlmConfig.serializeStylePresets(TranslateLlmConfig.load().customStylePresets) },
+                setter = {
+                    val parsed = TranslateLlmConfig.parseStylePresets(it as String)
+                    TranslateLlmConfig.saveCustomStylePresets(parsed)
+                    val current = TranslateLlmConfig.load()
+                    val resolved = TranslateLlmConfig.resolveActivePresetName(
+                        current.customPrompt, current.activePresetName, parsed
+                    )
+                    appCtx.putPrefString(translationActivePreset, resolved)
+                },
+                apply = {},
+                validator = { raw -> parseStrictStylePresets(raw)?.let(TranslateLlmConfig::serializeStylePresets) }
+            ),
+            Setting(
+                translationActivePreset, "translation",
+                "当前启用的翻译风格预设名", "内置或自定义预设名称，留空表示取消指定预设；选中预设后会同步更新全局风格要求",
+                "string", TranslateLlmConfig.BUILT_IN_STYLE_PRESETS.first().name,
+                getter = {
+                    TranslateLlmConfig.load().let {
+                        TranslateLlmConfig.resolveActivePresetName(
+                            it.customPrompt, it.activePresetName, it.customStylePresets
+                        )
+                    }
+                },
+                setter = {
+                    val name = (it as String).trim()
+                    if (name.isEmpty()) {
+                        appCtx.putPrefString(translationActivePreset, "")
+                    } else {
+                        val all = TranslateLlmConfig.BUILT_IN_STYLE_PRESETS +
+                            TranslateLlmConfig.load().customStylePresets
+                        val matched = requireNotNull(all.firstOrNull { preset -> preset.name == name }) {
+                            "未找到风格预设：$name"
+                        }
+                        TranslateLlmConfig.saveCustomPrompt(matched.prompt, matched.name)
+                    }
+                },
+                apply = {},
+                validator = { raw ->
+                    val custom = runCatching { TranslateLlmConfig.load().customStylePresets }
+                        .getOrDefault(emptyList())
+                    validateActivePresetName(raw, custom)
                 }
             )
         )
@@ -260,6 +352,28 @@ object AgentSettingsRegistry {
             listOf("auto", "terracotta", "pine", "slate", "custom"),
             get = { AppConfig.quoteColorPreset }, set = { AppConfig.quoteColorPreset = it },
             apply = ::notifyTypographyChanged),
+        Setting(
+            PreferKey.quoteCustomColorLight, "typography", "浅色模式自定义对话色", "#RRGGBB 十六进制颜色",
+            "string", formatHexColor(TypographyStyleHelper.DEFAULT_CUSTOM_LIGHT),
+            getter = { formatHexColor(AppConfig.quoteCustomColorLight) },
+            setter = { AppConfig.quoteCustomColorLight = parseHexColor(it as String) },
+            apply = ::notifyTypographyChanged,
+            validator = { raw ->
+                raw.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString?.trim()?.takeIf { hexColorRegex.matches(it) }?.uppercase(Locale.ROOT)
+            }
+        ),
+        Setting(
+            PreferKey.quoteCustomColorDark, "typography", "深色模式自定义对话色", "#RRGGBB 十六进制颜色",
+            "string", formatHexColor(TypographyStyleHelper.DEFAULT_CUSTOM_DARK),
+            getter = { formatHexColor(AppConfig.quoteCustomColorDark) },
+            setter = { AppConfig.quoteCustomColorDark = parseHexColor(it as String) },
+            apply = ::notifyTypographyChanged,
+            validator = { raw ->
+                raw.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString?.trim()?.takeIf { hexColorRegex.matches(it) }?.uppercase(Locale.ROOT)
+            }
+        ),
         flag(PreferKey.quoteBoldEnable, "typography", "对话加粗", "加粗引号内的文字", false,
             get = { AppConfig.quoteBoldEnable }, set = { AppConfig.quoteBoldEnable = it },
             apply = ::notifyTypographyChanged),
@@ -425,6 +539,9 @@ object AgentSettingsRegistry {
         },
         flag(PreferKey.webServiceWakeLock, "behavior", "Web 服务唤醒锁", "重启 Web 服务后保持后台运行", false,
             effect = "requires_restart"),
+        flag(PreferKey.cronet, "behavior", "Cronet 网络引擎", "启用 Chromium Cronet 网络栈（按需下载组件）", false) {
+            if (AppConfig.isCronet) Cronet.preDownload()
+        },
         flag(PreferKey.optimizeRender, "behavior", "优化渲染", "使用设备支持的加速绘制方式", false,
             get = { AppConfig.optimizeRender }, set = {
                 require(!it || CanvasRecorderFactory.isSupport) { "设备不支持优化渲染" }
@@ -453,15 +570,24 @@ object AgentSettingsRegistry {
         settings.values.asSequence().filter { it.matches(query.trim()) }
             .take(limit.coerceAtLeast(0)).map { it.schema() }.toList()
 
-    fun updateSettings(postData: String?): ReturnData {
-        val updates = parseAgentObject(postData)?.get("updates")?.takeIf { it.isJsonObject }
-            ?.asJsonObject ?: return ReturnData().setErrorMsg("缺少 updates 对象")
+    internal fun validateUpdates(
+        updates: JsonObject,
+        savedCustomPresets: () -> List<StylePreset> = {
+            runCatching { TranslateLlmConfig.load().customStylePresets }.getOrDefault(emptyList())
+        }
+    ): Pair<Map<String, Any>, MutableList<Map<String, String>>> {
         fun requestedKey(key: String) = updates.get(key)
             ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim().orEmpty()
         val errors = mutableListOf<Map<String, String>>()
+        val pendingCustomPresets = updates.get(translationStylePresets)?.let(::parseStrictStylePresets)
+        val effectiveCustomPresets by lazy { pendingCustomPresets ?: savedCustomPresets() }
         val valid = updates.entrySet().mapNotNull { (key, raw) ->
             val setting = settings[key]
-            val value = setting?.validate(raw)
+            val value = when {
+                setting == null -> null
+                key == translationActivePreset -> validateActivePresetName(raw, effectiveCustomPresets)
+                else -> setting.validate(raw)
+            }
             if (setting == null || value == null) {
                 val reason = when {
                     setting == null -> "不支持的设置"
@@ -479,7 +605,27 @@ object AgentSettingsRegistry {
             } else {
                 if (setting.secret && (value == "***" || value == "****")) null else key to value
             }
-        }.toMap()
+        }.toMap().toMutableMap()
+        val activePreset = valid[translationActivePreset] as? String
+        val customPrompt = valid[translationCustomPrompt] as? String
+        if (!activePreset.isNullOrEmpty() && customPrompt != null) {
+            val matched = (TranslateLlmConfig.BUILT_IN_STYLE_PRESETS + effectiveCustomPresets)
+                .firstOrNull { it.name == activePreset }
+            if (matched == null || matched.prompt.trim() != customPrompt) {
+                valid.remove(translationActivePreset)
+                errors += mapOf(
+                    "key" to translationActivePreset,
+                    "reason" to "预设「$activePreset」内容与同时提交的 $translationCustomPrompt 不一致"
+                )
+            }
+        }
+        return valid to errors
+    }
+
+    fun updateSettings(postData: String?): ReturnData {
+        val updates = parseAgentObject(postData)?.get("updates")?.takeIf { it.isJsonObject }
+            ?.asJsonObject ?: return ReturnData().setErrorMsg("缺少 updates 对象")
+        val (valid, errors) = validateUpdates(updates)
         val applied = if (valid.isEmpty()) emptyList() else onAgentMain {
             valid.entries.groupBy { settings.getValue(it.key).category == "translation" }.flatMap { (translation, entries) ->
                 val urlPref = if (translation) translationUrl else PreferKey.ttsEmotionLlmUrl
@@ -535,7 +681,13 @@ object AgentSettingsRegistry {
                 }
             }
         }
-        for ((key, value) in valid) {
+        fun applyOrder(key: String) = when (key) {
+            translationStylePresets -> 0
+            translationCustomPrompt -> 1
+            translationActivePreset -> 2
+            else -> 3
+        }
+        for ((key, value) in valid.entries.sortedBy { applyOrder(it.key) }) {
             if (key == urlPref || key == keyPref) continue
             val setting = settings.getValue(key)
             try {
