@@ -68,14 +68,14 @@ class WebService : BaseService() {
 
     private val useWakeLock = appCtx.getPrefBoolean(PreferKey.webServiceWakeLock, false)
     private val wakeLock: PowerManager.WakeLock by lazy {
-        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "legado:WebService")
+        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "readr:WebService")
             .apply {
                 setReferenceCounted(false)
             }
     }
     private val wifiLock by lazy {
         @Suppress("DEPRECATION")
-        wifiManager?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "legado:WebService")
+        wifiManager?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "readr:WebService")
             ?.apply {
                 setReferenceCounted(false)
             }
@@ -134,7 +134,6 @@ class WebService : BaseService() {
         when (intent?.action) {
             IntentAction.stop -> stopSelf()
             "copyHostAddress" -> sendToClip(hostAddress)
-            "serve" -> refreshLocks()
 
             else -> upWebServer()
         }

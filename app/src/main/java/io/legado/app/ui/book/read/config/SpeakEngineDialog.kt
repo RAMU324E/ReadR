@@ -55,6 +55,7 @@ import io.legado.app.utils.startActivity
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import io.legado.app.utils.visible
+import io.readr.app.translate.model.TranslationModes
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -160,8 +161,13 @@ class SpeakEngineDialog() : BaseDialogFragment(R.layout.dialog_recycler_view),
         } else if (isGlobalOnly || targetBookUrl == null) {
             AppConfig.ttsEngine
         } else {
-            ReadBook.book?.takeIf { it.bookUrl == targetBookUrl }?.getTtsEngine()
-                ?: AppConfig.ttsEngine
+            val activeBook = ReadBook.book?.takeIf { it.bookUrl == targetBookUrl }
+            val bookEngine = if (activeBook?.usesTranslatedTtsEngine() == true) {
+                activeBook.getTranslatedTtsEngine()
+            } else {
+                activeBook?.getTtsEngine()
+            }
+            bookEngine ?: AppConfig.ttsEngine
         }
         initView()
         initMenu()
@@ -181,6 +187,13 @@ class SpeakEngineDialog() : BaseDialogFragment(R.layout.dialog_recycler_view),
         adapter = null
         sysTtsViews.clear()
         super.onDestroyView()
+    }
+
+    private fun Book.usesTranslatedTtsEngine(): Boolean {
+        val mode = getEffectiveTranslateMode()
+        return mode == TranslationModes.MODE_REPLACE ||
+            (mode == TranslationModes.MODE_BILINGUAL &&
+                getTranslateTtsMode() != TranslationModes.TTS_ORIGINAL_ONLY)
     }
 
     private fun updateConfirmButtonsEnabled() {
@@ -336,6 +349,7 @@ class SpeakEngineDialog() : BaseDialogFragment(R.layout.dialog_recycler_view),
                 Coroutine.async {
                     var valid = false
                     var updated = false
+                    var useTranslated = false
                     var committedSpec: String? = null
                     appDb.runInTransaction {
                         val check = validateSelectionOnIo(rawSelection, forBookOnly = true)
@@ -343,20 +357,32 @@ class SpeakEngineDialog() : BaseDialogFragment(R.layout.dialog_recycler_view),
                         valid = true
                         committedSpec = check.spec
                         val dbBook = appDb.bookDao.getBook(boundUrl) ?: return@runInTransaction
+                        useTranslated = dbBook.usesTranslatedTtsEngine()
+                        val value = check.spec?.takeIf { it.isNotBlank() }
                         val nextConfig = (dbBook.readConfig?.copy() ?: Book.ReadConfig()).apply {
-                            ttsEngine = check.spec?.takeIf { it.isNotBlank() }
+                            if (useTranslated) {
+                                translatedTtsEngine = value
+                            } else {
+                                ttsEngine = value
+                            }
                         }
                         appDb.bookDao.upReadConfig(boundUrl, GSON.toJson(nextConfig))
                         updated = true
                     }
-                    Pair(valid, if (updated) committedSpec else null)
-                }.onSuccess { (valid, committedSpec) ->
+                    Triple(valid, if (updated) committedSpec else null, useTranslated)
+                }.onSuccess { (valid, committedSpec, useTranslated) ->
                     if (!valid) {
                         appCtx.toastOnUi(R.string.tts_engine_unavailable)
                         return@onSuccess
                     }
                     if (committedSpec != null) {
-                        ReadBook.book?.takeIf { it.bookUrl == boundUrl }?.setTtsEngine(committedSpec)
+                        ReadBook.book?.takeIf { it.bookUrl == boundUrl }?.let { activeBook ->
+                            if (useTranslated) {
+                                activeBook.setTranslatedTtsEngine(committedSpec)
+                            } else {
+                                activeBook.setTtsEngine(committedSpec)
+                            }
+                        }
                         if (ReadBook.book?.bookUrl == boundUrl) {
                             ReadAloud.upReadAloudClass()
                         }
@@ -387,28 +413,47 @@ class SpeakEngineDialog() : BaseDialogFragment(R.layout.dialog_recycler_view),
                 Coroutine.async {
                     var valid = false
                     var clearedBook = false
+                    var useTranslated = false
                     appDb.runInTransaction {
                         val check = validateSelectionOnIo(rawSelection, forBookOnly = false)
                         if (check !is SelectionCheck.Valid) return@runInTransaction
                         valid = true
                         val dbBook = appDb.bookDao.getBook(boundUrl)
-                        if (dbBook != null && !dbBook.readConfig?.ttsEngine.isNullOrBlank()) {
-                            val nextConfig = (dbBook.readConfig?.copy() ?: Book.ReadConfig()).apply {
-                                ttsEngine = null
+                        useTranslated = dbBook?.usesTranslatedTtsEngine() == true
+                        if (dbBook != null) {
+                            val needsClear = if (useTranslated) {
+                                !dbBook.readConfig?.translatedTtsEngine.isNullOrBlank()
+                            } else {
+                                !dbBook.readConfig?.ttsEngine.isNullOrBlank()
                             }
-                            appDb.bookDao.upReadConfig(boundUrl, GSON.toJson(nextConfig))
-                            clearedBook = true
+                            if (needsClear) {
+                                val nextConfig = (dbBook.readConfig?.copy() ?: Book.ReadConfig()).apply {
+                                    if (useTranslated) {
+                                        translatedTtsEngine = null
+                                    } else {
+                                        ttsEngine = null
+                                    }
+                                }
+                                appDb.bookDao.upReadConfig(boundUrl, GSON.toJson(nextConfig))
+                                clearedBook = true
+                            }
                         }
                         AppConfig.ttsEngine = check.spec
                     }
-                    Pair(valid, clearedBook)
-                }.onSuccess { (valid, clearedBook) ->
+                    Triple(valid, clearedBook, useTranslated)
+                }.onSuccess { (valid, clearedBook, useTranslated) ->
                     if (!valid) {
                         appCtx.toastOnUi(R.string.tts_engine_unavailable)
                         return@onSuccess
                     }
                     if (clearedBook) {
-                        ReadBook.book?.takeIf { it.bookUrl == boundUrl }?.setTtsEngine(null)
+                        ReadBook.book?.takeIf { it.bookUrl == boundUrl }?.let { activeBook ->
+                            if (useTranslated) {
+                                activeBook.setTranslatedTtsEngine(null)
+                            } else {
+                                activeBook.setTtsEngine(null)
+                            }
+                        }
                     }
                     ReadAloud.upReadAloudClass()
                     if (isAdded && view != null) {
@@ -601,25 +646,35 @@ class SpeakEngineDialog() : BaseDialogFragment(R.layout.dialog_recycler_view),
                     val allowBookTouch = !isGlobalOnly && !targetBookUrl.isNullOrBlank()
                     val targetUrl = targetBookUrl
                     Coroutine.async {
-                        var clearedBook = false
+                        var clearedOriginal = false
+                        var clearedTranslated = false
                         appDb.runInTransaction {
                             appDb.httpTTSDao.delete(httpTTS)
                             if (allowBookTouch && targetUrl != null) {
                                 val dbBook = appDb.bookDao.getBook(targetUrl)
-                                if (dbBook != null && dbBook.readConfig?.ttsEngine == deletedId) {
-                                    val nextConfig =
-                                        (dbBook.readConfig?.copy() ?: Book.ReadConfig()).apply {
-                                            ttsEngine = null
-                                        }
-                                    appDb.bookDao.upReadConfig(targetUrl, GSON.toJson(nextConfig))
-                                    clearedBook = true
+                                if (dbBook != null) {
+                                    val clearOriginal = dbBook.readConfig?.ttsEngine == deletedId
+                                    val clearTranslated = dbBook.readConfig?.translatedTtsEngine == deletedId
+                                    if (clearOriginal || clearTranslated) {
+                                        val nextConfig =
+                                            (dbBook.readConfig?.copy() ?: Book.ReadConfig()).apply {
+                                                if (clearOriginal) ttsEngine = null
+                                                if (clearTranslated) translatedTtsEngine = null
+                                            }
+                                        appDb.bookDao.upReadConfig(targetUrl, GSON.toJson(nextConfig))
+                                        clearedOriginal = clearOriginal
+                                        clearedTranslated = clearTranslated
+                                    }
                                 }
                             }
                         }
-                        clearedBook
-                    }.onSuccess { clearedBook ->
-                        if (clearedBook && targetUrl != null) {
-                            ReadBook.book?.takeIf { it.bookUrl == targetUrl }?.setTtsEngine(null)
+                        Pair(clearedOriginal, clearedTranslated)
+                    }.onSuccess { (clearedOriginal, clearedTranslated) ->
+                        if ((clearedOriginal || clearedTranslated) && targetUrl != null) {
+                            ReadBook.book?.takeIf { it.bookUrl == targetUrl }?.let { activeBook ->
+                                if (clearedOriginal) activeBook.setTtsEngine(null)
+                                if (clearedTranslated) activeBook.setTranslatedTtsEngine(null)
+                            }
                         }
                         if (AppConfig.ttsEngine == deletedId) {
                             AppConfig.ttsEngine = null

@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.os.Debug
 import android.os.Looper
 import android.webkit.WebSettings
 import io.legado.app.constant.AppConst
@@ -16,8 +15,6 @@ import io.legado.app.model.ReadAloud
 import io.legado.app.utils.FileDoc
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.createFileIfNotExist
-import io.legado.app.utils.createFolderReplace
-import io.legado.app.utils.externalCache
 import io.legado.app.utils.getFile
 import io.legado.app.utils.longToastOnUiLegacy
 import io.legado.app.utils.stackTraceStr
@@ -78,9 +75,6 @@ class CrashHandler(val context: Context) : Thread.UncaughtExceptionHandler {
         LocalConfig.appCrash = true
         //保存日志文件
         saveCrashInfo2File(ex)
-        if ((ex is OutOfMemoryError || ex.cause is OutOfMemoryError) && AppConfig.recordHeapDump) {
-            doHeapDump()
-        }
         context.longToastOnUiLegacy(ex.stackTraceStr)
         Thread.sleep(3000)
     }
@@ -165,24 +159,6 @@ class CrashHandler(val context: Context) : Thread.UncaughtExceptionHandler {
                         .writeText(crashLog)
                 }
             }
-        }
-
-        /**
-         * 进行堆转储
-         */
-        fun doHeapDump(manually: Boolean = false) {
-            val heapDir = appCtx
-                .externalCache
-                .getFile("heapDump")
-            heapDir.createFolderReplace()
-            val fileName = if (manually) {
-                "heap-dump-manually-${System.currentTimeMillis()}.hprof"
-            } else {
-                "heap-dump-${System.currentTimeMillis()}.hprof"
-            }
-            val heapFile = heapDir.getFile(fileName)
-            val heapDumpName = heapFile.absolutePath
-            Debug.dumpHprofData(heapDumpName)
         }
 
     }

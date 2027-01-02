@@ -20,7 +20,6 @@ import java.io.IOException
 object HttpTtsHelper {
 
     const val MAX_SPEAK_TEXT_LENGTH = 260
-    const val DEFAULT_MAX_CHUNK_CHARS = MAX_SPEAK_TEXT_LENGTH
     const val MAX_RETRIES_PER_REQUEST = 3
     const val DEFAULT_READ_TIMEOUT_MS = 90_000L
 

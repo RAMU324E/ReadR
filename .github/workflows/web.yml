@@ -13,11 +13,9 @@ jobs:
     if: github.repository == 'RAMU324E/ReadR'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: ${{ github.event_name != 'pull_request' }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -29,9 +27,3 @@ jobs:
         run: |
           pnpm install
           pnpm build
-      - name: Sync bundled web assets
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: Update ReadR web assets
-          file_pattern: app/src/main/assets/web/vue/

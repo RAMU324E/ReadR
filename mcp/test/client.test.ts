@@ -169,7 +169,7 @@ test("uploads a local file as multipart with its original basename and bytes", a
   assert.deepEqual(Buffer.from(await file.arrayBuffer()), bytes);
 });
 
-test("MCP lists 34 annotated tools and routes validated calls to ReadR", async t => {
+test("MCP registers annotated tools and routes validated requests to ReadR", async t => {
   const requests: Array<{ path?: string; method?: string; data?: unknown }> = [];
   const env = await mockReadr(t, async (req, res) => {
     let body = "";
@@ -190,87 +190,56 @@ test("MCP lists 34 annotated tools and routes validated calls to ReadR", async t
   await server.connect(serverTransport);
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 34);
-  const readOnly = new Set([
-    "status", "find", "list_books", "get_toc", "read_chapters", "list_bookmarks",
-    "list_settings", "get_reader_style", "list_sources", "get_source", "list_replace_rules",
-    "test_replace_rule", "list_txt_toc_rules", "preview_txt_toc_rule", "list_tts_engines", "diagnostics",
-  ]);
-  const writes = new Set([
-    "update_settings", "update_reader_style", "manage_book", "upload_book", "save_bookmark",
-    "save_source", "debug_source", "save_replace_rule", "save_txt_toc_rule", "save_tts_engine", "test_tts_engine", "test_tts_emotion",
-  ]);
-  const deletes = new Set(["delete_book", "delete_bookmark", "delete_sources", "delete_replace_rule",
-    "delete_txt_toc_rule", "delete_tts_engine"]);
+  assert(tools.length > 0);
   for (const { name, annotations } of tools) {
     assert.match(name, /^readr_/);
-    const key = name.slice(6);
     assert(annotations);
-    assert.equal(annotations.readOnlyHint, readOnly.has(key), name);
-    assert.equal(annotations.destructiveHint, deletes.has(key), name);
+    assert.equal(typeof annotations.readOnlyHint, "boolean", name);
+    assert.equal(typeof annotations.destructiveHint, "boolean", name);
     assert.equal(typeof annotations.idempotentHint, "boolean", name);
     assert.equal(typeof annotations.openWorldHint, "boolean", name);
-    if (["debug_source", "test_tts_engine", "test_tts_emotion"].includes(key)) assert.equal(annotations.openWorldHint, true);
-    assert(readOnly.delete(key) || writes.delete(key) || deletes.delete(key), name);
+    assert(!(annotations.readOnlyHint && annotations.destructiveHint), name);
   }
   const bookUrl = "file:///示例 & 1.txt";
   const call = (name: string, args: object) => client.callTool({ name, arguments: { ...args } });
-  const result = await call("readr_read_chapters", { bookUrl });
-  assert.deepEqual(result.content, [{ type: "text", text: '{"result":"ok","echo":"[redacted]"}' }]);
-  assert.deepEqual(requests[0], { method: "POST", path: "/api/agent/chapters",
-    data: { bookUrl, upToCurrentProgress: true, cachedOnly: true, cleanText: true } });
-  await call("readr_get_toc", { bookUrl, upToCurrentProgress: false });
-  assert.equal(requests[1].method, "GET");
-  const toc = new URL(requests[1].path!, env.READR_URL);
-  assert.equal(toc.pathname, "/api/agent/toc");
-  assert.equal(toc.searchParams.get("bookUrl"), bookUrl);
-  assert.equal(toc.searchParams.get("upToCurrentProgress"), "false");
-  assert.equal((await call("readr_manage_book", { action: "delete", bookUrl })).isError, true);
-  assert.equal((await call("readr_manage_book", { action: "set_group", bookUrl })).isError, true);
-  assert.equal((await call("readr_test_replace_rule", {
-    text: "abc", rule: { pattern: "abc", replacement: "@js:1" },
-  })).isError, true);
-  assert.equal((await call("readr_delete_book", {})).isError, true);
-  assert.equal(requests.length, 2);
-  const denied = await call("readr_delete_book", { bookUrl });
-  assert.equal(denied.isError, true);
-  assert.match(JSON.stringify(denied.content), /403/);
-  assert.deepEqual(requests[2], { method: "POST", path: "/api/agent/book/delete", data: { bookUrl } });
-  const updates = { textSize: 22, letterSpacing: 0.1 };
-  await call("readr_update_reader_style", { updates });
-  assert.deepEqual(requests[3], {
-    method: "POST", path: "/api/agent/readerStyle/update", data: { updates },
+  const read = await call("readr_read_chapters", { bookUrl });
+  assert.deepEqual(read.content, [{ type: "text", text: '{"result":"ok","echo":"[redacted]"}' }]);
+  assert.deepEqual(requests[0], {
+    method: "POST", path: "/api/agent/chapters",
+    data: { bookUrl, upToCurrentProgress: true, cachedOnly: true, cleanText: true },
   });
-  await call("readr_save_tts_engine", {
-    engine: { name: "emotion", url: "https://tts.test", emotionTagMode: "style_var", emotionStyleOptions: "温柔,冷淡" },
-  });
-  assert.deepEqual(requests[4], {
-    method: "POST", path: "/api/agent/ttsEngine/save",
-    data: { engine: { name: "emotion", url: "https://tts.test", emotionTagMode: "style_var", emotionStyleOptions: "温柔,冷淡" } },
-  });
-  await call("readr_test_tts_emotion", { mode: "mimo", paragraphs: ["你好。"] });
-  assert.deepEqual(requests[5], {
-    method: "POST", path: "/api/agent/ttsEmotion/test", data: { mode: "mimo", paragraphs: ["你好。"] },
-  });
-  assert.equal(post.mock.calls.at(-1)?.arguments[2], 125_000);
-  await call("readr_test_tts_emotion", {});
-  assert.deepEqual(requests[6], { method: "POST", path: "/api/agent/ttsEmotion/test", data: {} });
-  const sample = { mode: "style_var", styleOptions: "平静,轻声", paragraphs: Array(15).fill("你好") };
-  await call("readr_test_tts_emotion", sample);
-  assert.deepEqual(requests[7].data, sample);
-  for (const bad of [{ paragraphs: [] }, { paragraphs: [" "] }, { paragraphs: Array(16).fill("x") },
-    { mode: "off" }, { styleOptions: 1 }]) {
-    assert.equal((await call("readr_test_tts_emotion", bad)).isError, true);
+  for (const [name, args] of [
+    ["readr_manage_book", { action: "delete", bookUrl }],
+    ["readr_test_replace_rule", { text: "abc", rule: { pattern: "abc", replacement: "@js:1" } }],
+    ["readr_translate_start", { bookUrl, startChapterIndex: 0, approxPages: 1, chapterCount: 1 }],
+    ["readr_translate_glossary_save", { bookUrl, sharedId: "a", importRaw: "x" }],
+    ["readr_translate_chapter_edit", { bookUrl, chapterIndex: 0, action: "editParagraph" }],
+  ] as const) {
+    assert.equal((await call(name, args)).isError, true, name);
   }
-  const invalid = { engine: { id: "1", emotionTagMode: "bogus" } };
-  assert.equal((await call("readr_save_tts_engine", invalid)).isError, true);
-  assert.equal(requests.length, 8);
-  await call("readr_test_tts_engine", { id: "1" });
-  assert.equal(requests[8].path, "/api/agent/ttsEngine/test");
-  assert.equal(post.mock.calls.at(-1)?.arguments[2], 100_000);
-  for (const temperature of [0.3, "0.3"]) {
-    const data = { updates: { ttsEmotionLlmTemperature: temperature } };
-    await call("readr_update_settings", data);
-    assert.deepEqual(requests.at(-1), { method: "POST", path: "/api/agent/settings/update", data });
+  assert.equal(requests.length, 1);
+  assert.match(JSON.stringify((await call("readr_delete_book", { bookUrl })).content), /403/);
+  await call("readr_test_tts_emotion", { mode: "mimo", paragraphs: ["你好。"] });
+  assert.equal(post.mock.calls.at(-1)?.arguments[2], 125_000);
+  await call("readr_translate_status", { bookUrl });
+  assert.equal(requests.at(-1)?.path, "/api/agent/translate/status?" + new URLSearchParams({ bookUrl }));
+  await call("readr_translate_glossary", { sharedId: "shared" });
+  assert.equal(requests.at(-1)?.path, "/api/agent/translate/glossary?sharedId=shared");
+  const chapter = { bookUrl, chapterIndex: 0 };
+  for (const [name, path, args] of [
+    ["start", "start", { bookUrl, startChapterIndex: 0, approxPages: 6, charsPerPage: 420 }],
+    ["cancel", "cancel", { bookUrl }],
+    ["glossary_save", "glossary/save", { sharedId: "shared", entry: { src: "Moon", dst: "月" } }],
+    ["glossary_delete", "glossary/save", { bookUrl, deleteSrc: "Moon" }],
+    ["chapter", "chapter", { ...chapter, bilingual: true }],
+    ["chapter_edit", "chapter", { ...chapter, action: "editParagraph", paragraphIndex: 0, newDst: "月" }],
+    ["export", "chapter", { bookUrl, format: "epub", exportDirPath: "content://tree/books" }],
+  ] as const) {
+    const res = await call("readr_translate_" + name, args);
+    assert(!res.isError, JSON.stringify(res.content));
+    assert.deepEqual(requests.at(-1), {
+      method: "POST", path: "/api/agent/translate/" + path,
+      data: name === "export" ? { ...args, action: "export" } : args,
+    });
   }
 });

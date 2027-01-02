@@ -35,7 +35,7 @@ import io.legado.app.ui.dict.rule.DictRuleActivity
 import io.legado.app.ui.file.FileManageActivity
 import io.legado.app.ui.main.MainFragmentInterface
 import io.legado.app.ui.replace.ReplaceRuleActivity
-import io.legado.app.utils.LogUtils
+import io.readr.app.translate.ui.TranslateLlmSettingsDialog
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.observeEventSticky
 import io.legado.app.utils.openUrl
@@ -195,8 +195,6 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config), MainFragmentInte
                         WebService.stop(requireContext())
                     }
                 }
-
-                "recordLog" -> LogUtils.upLevel()
             }
         }
 
@@ -219,6 +217,10 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config), MainFragmentInte
                     putExtra("configTag", ConfigTag.THEME_CONFIG)
                 }
 
+                "read_setting" -> startActivity<ConfigActivity> {
+                    putExtra("configTag", ConfigTag.READ_CONFIG)
+                }
+
                 "typography_setting" -> startActivity<ConfigActivity> {
                     putExtra("configTag", ConfigTag.TYPOGRAPHY_CONFIG)
                 }
@@ -227,10 +229,14 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config), MainFragmentInte
                     putExtra("configTag", ConfigTag.TTS_CONFIG)
                 }
 
+                "ai_translate_setting" -> {
+                    if (childFragmentManager.findFragmentByTag("translateLlmSettings") == null) {
+                        TranslateLlmSettingsDialog().show(childFragmentManager, "translateLlmSettings")
+                    }
+                }
+
                 "fileManage" -> startActivity<FileManageActivity>()
-                "readRecord" -> startActivity<ReadRecordActivity>()
                 "about" -> startActivity<AboutActivity>()
-                "exit" -> activity?.finish()
             }
             return super.onPreferenceTreeClick(preference)
         }

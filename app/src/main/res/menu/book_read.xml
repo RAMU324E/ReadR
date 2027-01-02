@@ -28,21 +28,21 @@
     <group android:id="@+id/menu_group_text">
         <item
             android:id="@+id/menu_toc_regex"
-            android:icon="@drawable/ic_exchange"
             android:title="@string/txt_toc_rule"
             android:visible="false"
-            app:showAsAction="always" />
-    </group>
-
-    <group android:id="@+id/menu_group_local">
+            app:showAsAction="never" />
 
         <item
             android:id="@+id/menu_set_charset"
-            android:icon="@drawable/ic_translate"
             android:title="@string/set_charset"
-            app:showAsAction="always" />
-
+            app:showAsAction="never" />
     </group>
+
+    <item
+        android:id="@+id/menu_translate_ai"
+        android:icon="@drawable/ic_translate"
+        android:title="@string/translate_ai"
+        app:showAsAction="always" />
 
     <item
         android:id="@+id/menu_add_bookmark"
@@ -77,11 +77,6 @@
         app:showAsAction="never" />
 
     <item
-        android:id="@+id/menu_simulated_reading"
-        android:title="@string/simulated_reading"
-        app:showAsAction="never" />
-
-    <item
         android:id="@+id/menu_enable_replace"
         android:checkable="true"
         android:checked="true"
@@ -99,14 +94,6 @@
         android:checkable="true"
         android:checked="false"
         android:title="@string/re_segment"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/menu_enable_review"
-        android:checkable="true"
-        android:checked="false"
-        android:title="@string/review"
-        android:visible="false"
         app:showAsAction="never" />
 
     <group android:id="@+id/menu_group_epub">
@@ -140,16 +127,6 @@
     <item
         android:id="@+id/menu_effective_replaces"
         android:title="@string/effective_replaces"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/menu_log"
-        android:title="@string/log"
-        app:showAsAction="never" />
-
-    <item
-        android:id="@+id/menu_help"
-        android:title="@string/help"
         app:showAsAction="never" />
 
 </menu>

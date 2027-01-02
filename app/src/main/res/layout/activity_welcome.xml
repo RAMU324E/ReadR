@@ -59,16 +59,6 @@
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <ImageView
-        android:id="@+id/iv_book"
-        android:layout_width="1dp"
-        android:layout_height="1dp"
-        android:contentDescription="@string/welcome"
-        android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent" />
-
     <TextView
         android:id="@+id/tv_gzh"
         android:layout_width="wrap_content"

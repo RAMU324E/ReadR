@@ -236,7 +236,7 @@ class AudioPlayActivity :
                 withContext(IO) {
                     AudioPlay.book?.migrateTo(book, toc)
                     book.removeType(BookType.updateError)
-                    AudioPlay.book?.delete()
+                    AudioPlay.book?.delete(deleteTranslations = false)
                     appDb.bookDao.insert(book)
                 }
                 startActivityForBook(book)
@@ -296,7 +296,7 @@ class AudioPlayActivity :
             binding.tvSubTitle.text = it
             binding.ivSkipPrevious.isEnabled = AudioPlay.durChapterIndex > 0
             binding.ivSkipNext.isEnabled =
-                AudioPlay.durChapterIndex < AudioPlay.simulatedChapterSize - 1
+                AudioPlay.durChapterIndex < AudioPlay.chapterSize - 1
         }
         observeEventSticky<Int>(EventBus.AUDIO_SIZE) {
             binding.playerProgress.max = it

@@ -13,7 +13,6 @@ import android.view.View
 import androidx.fragment.app.DialogFragment
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
-import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
@@ -22,7 +21,6 @@ import androidx.recyclerview.widget.RecyclerView
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.prefs.EditTextPreferenceDialog
 import io.legado.app.lib.prefs.ListPreferenceDialog
-import io.legado.app.lib.prefs.MultiSelectListPreferenceDialog
 import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.utils.applyNavigationBarPadding
@@ -213,9 +211,6 @@ abstract class PreferenceFragment : PreferenceFragmentCompat() {
             }
             is ListPreference -> {
                 ListPreferenceDialog.newInstance(preference.getKey())
-            }
-            is MultiSelectListPreference -> {
-                MultiSelectListPreferenceDialog.newInstance(preference.getKey())
             }
             else -> {
                 throw IllegalArgumentException(

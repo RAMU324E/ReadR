@@ -1,37 +1,12 @@
-
 package me.ag2s.umdlib.tool;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.util.Random;
-import java.util.zip.Inflater;
 import java.nio.charset.StandardCharsets;
-
+import java.util.zip.Inflater;
 
 public class UmdUtils {
 
-    private static final int EOF = -1;
     private static final int BUFFER_SIZE = 8 * 1024;
-
-
-    /**
-     * 将字符串编码成Unicode形式的byte[]
-     *
-     * @param s 要编码的字符串
-     * @return 编码好的byte[]
-     */
-    public static byte[] stringToUnicodeBytes(String s) {
-        if (s == null) {
-            throw new NullPointerException();
-        }
-
-        return s.getBytes(StandardCharsets.UTF_16LE);
-    }
 
     /**
      * 将编码成Unicode形式的byte[]解码成原始字符串
@@ -41,7 +16,7 @@ public class UmdUtils {
      */
     public static String unicodeBytesToString(byte[] bytes) {
         //修复一些文件属性空值的问题
-        if (bytes==null){
+        if (bytes == null) {
             return "";
         }
         return new String(bytes, StandardCharsets.UTF_16LE);
@@ -89,41 +64,6 @@ public class UmdUtils {
         }
         inflater.end();
         return baos.toByteArray();
-    }
-
-
-    public static void saveFile(File f, byte[] content) throws IOException {
-        try (FileOutputStream fos = new FileOutputStream(f)) {
-            BufferedOutputStream bos = new BufferedOutputStream(fos);
-            bos.write(content);
-            bos.flush();
-        }
-    }
-
-    public static byte[] readFile(File f) throws IOException {
-        try (FileInputStream fis = new FileInputStream(f)) {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            BufferedInputStream bis = new BufferedInputStream(fis);
-            int ch;
-            while ((ch = bis.read()) >= 0) {
-                baos.write(ch);
-            }
-            baos.flush();
-            return baos.toByteArray();
-        }
-    }
-
-    private static final Random random = new Random();
-
-    public static byte[] genRandomBytes(int len) {
-        if (len <= 0) {
-            throw new IllegalArgumentException("Length must > 0: " + len);
-        }
-        byte[] ret = new byte[len];
-        for (int i = 0; i < ret.length; i++) {
-            ret[i] = (byte) random.nextInt(256);
-        }
-        return ret;
     }
 
 }

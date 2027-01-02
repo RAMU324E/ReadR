@@ -43,11 +43,6 @@ class TTS {
         this.speakStateListener = speakStateListener
     }
 
-    @Suppress("unused")
-    fun removeSpeakStateListener() {
-        speakStateListener = null
-    }
-
     @Synchronized
     fun speak(text: String) {
         handler.removeCallbacks(clearTtsRunnable)

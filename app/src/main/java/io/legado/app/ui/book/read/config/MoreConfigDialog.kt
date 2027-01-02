@@ -9,7 +9,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.LinearLayout
 import androidx.preference.Preference
 import io.legado.app.R
@@ -18,16 +17,15 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
-import io.legado.app.lib.prefs.SwitchPreference
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.backgroundColor
-import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
-import io.legado.app.ui.config.notifyTypographyChanged
+import io.legado.app.ui.config.ConfigActivity
+import io.legado.app.ui.config.ConfigTag
 import io.legado.app.ui.widget.number.NumberPickerDialog
 import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
@@ -36,6 +34,7 @@ import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.removePref
 import io.legado.app.utils.setEdgeEffectColor
+import io.legado.app.utils.startActivity
 
 class MoreConfigDialog : BasePrefDialogFragment() {
     private val readPreferTag = "readPreferenceFragment"
@@ -124,7 +123,8 @@ class MoreConfigDialog : BasePrefDialogFragment() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             addPreferencesFromResource(R.xml.pref_config_read)
             upPreferenceSummary(PreferKey.pageTouchSlop, slopSquare.toString())
-            upPreferenceSummary(PreferKey.rubyFontScale, AppConfig.rubyFontScale.toString())
+            findPreference<Preference>(PreferKey.autoChangeSource)?.isVisible =
+                !ReadBook.isLocalBook
             if (!CanvasRecorderFactory.isSupport) {
                 removePref(PreferKey.optimizeRender)
                 preferenceScreen.removePreferenceRecursively(PreferKey.optimizeRender)
@@ -138,19 +138,9 @@ class MoreConfigDialog : BasePrefDialogFragment() {
 
         override fun onResume() {
             super.onResume()
-            syncTypography()
             preferenceManager
                 .sharedPreferences
                 ?.registerOnSharedPreferenceChangeListener(this)
-        }
-
-        private fun syncTypography() {
-            upPreferenceSummary(PreferKey.rubyFontScale, AppConfig.rubyFontScale.toString())
-            for (key in listOf(PreferKey.rubySoftColor, PreferKey.useZhLayout,
-                PreferKey.textFullJustify, PreferKey.textBottomJustify)) {
-                findPreference<SwitchPreference>(key)?.isChecked =
-                    getPrefBoolean(key, key != PreferKey.useZhLayout)
-            }
         }
 
         override fun onPause() {
@@ -181,25 +171,6 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                 PreferKey.screenOrientation -> {
                     (activity as? ReadBookActivity)?.setOrientation()
                 }
-
-                PreferKey.textFullJustify,
-                PreferKey.textBottomJustify,
-                PreferKey.useZhLayout,
-                PreferKey.rubyFontScale,
-                PreferKey.rubySoftColor -> {
-                    syncTypography()
-                    notifyTypographyChanged()
-                }
-
-                PreferKey.quoteHighlightEnable,
-                PreferKey.quoteColorPreset,
-                PreferKey.quoteCustomColorLight,
-                PreferKey.quoteCustomColorDark,
-                PreferKey.quoteBoldEnable,
-                PreferKey.quoteInnerDistinct,
-                PreferKey.panguSpacingEnable,
-                PreferKey.titleDecorStyle,
-                PreferKey.sceneDividerStyle -> notifyTypographyChanged()
 
                 PreferKey.showBrightnessView -> {
                     postEvent(PreferKey.showBrightnessView, "")
@@ -241,6 +212,13 @@ class MoreConfigDialog : BasePrefDialogFragment() {
 
         override fun onPreferenceTreeClick(preference: Preference): Boolean {
             when (preference.key) {
+                "typography_setting_jump" -> {
+                    startActivity<ConfigActivity> {
+                        putExtra("configTag", ConfigTag.TYPOGRAPHY_CONFIG)
+                    }
+                    return true
+                }
+
                 "customPageKey" -> PageKeyDialog(requireContext()).show()
                 "clickRegionalConfig" -> {
                     (activity as? ReadBookActivity)?.showClickRegionalConfig()
@@ -257,15 +235,6 @@ class MoreConfigDialog : BasePrefDialogFragment() {
                             postEvent(EventBus.UP_CONFIG, arrayListOf(4))
                         }
                 }
-
-                PreferKey.rubyFontScale -> {
-                    NumberPickerDialog(requireContext())
-                        .setTitle(getString(R.string.ruby_font_scale_dialog_title))
-                        .setMaxValue(70)
-                        .setMinValue(30)
-                        .setValue(AppConfig.rubyFontScale)
-                        .show { AppConfig.rubyFontScale = it }
-                }
             }
             return super.onPreferenceTreeClick(preference)
         }
@@ -276,9 +245,6 @@ class MoreConfigDialog : BasePrefDialogFragment() {
             when (preferenceKey) {
                 PreferKey.pageTouchSlop -> preference.summary =
                     getString(R.string.page_touch_slop_summary, value)
-
-                PreferKey.rubyFontScale -> preference.summary =
-                    getString(R.string.ruby_font_scale_summary, value)
             }
         }
 

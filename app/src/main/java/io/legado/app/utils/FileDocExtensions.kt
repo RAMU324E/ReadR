@@ -304,10 +304,6 @@ fun FileDoc.openReadPfd(): Result<ParcelFileDescriptor> {
     return uri.toReadPfd(appCtx)
 }
 
-fun FileDoc.openWritePfd(): Result<ParcelFileDescriptor> {
-    return uri.toWritePfd(appCtx)
-}
-
 fun FileDoc.exists(
     fileName: String,
     vararg subDirs: String

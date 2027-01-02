@@ -110,11 +110,11 @@ object SourceVerificationHelp {
         CacheManager.putMemory(getVerificationResultKey(sourceKey), result ?: "")
     }
 
-    fun getResult(sourceKey: String): String? {
+    private fun getResult(sourceKey: String): String? {
         return CacheManager.getFromMemory(getVerificationResultKey(sourceKey)) as? String
     }
 
-    fun clearResult(sourceKey: String) {
+    private fun clearResult(sourceKey: String) {
         CacheManager.delete(getVerificationResultKey(sourceKey))
     }
 }

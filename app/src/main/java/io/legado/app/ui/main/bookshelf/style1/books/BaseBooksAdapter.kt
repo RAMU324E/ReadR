@@ -24,6 +24,7 @@ abstract class BaseBooksAdapter<VB : ViewBinding>(context: Context) :
             override fun areContentsTheSame(oldItem: Book, newItem: Book): Boolean {
                 return when {
                     oldItem.durChapterTime != newItem.durChapterTime -> false
+                    oldItem.latestChapterTime != newItem.latestChapterTime -> false
                     oldItem.name != newItem.name -> false
                     oldItem.author != newItem.author -> false
                     oldItem.durChapterTitle != newItem.durChapterTitle -> false
@@ -49,7 +50,9 @@ abstract class BaseBooksAdapter<VB : ViewBinding>(context: Context) :
                 if (oldItem.latestChapterTitle != newItem.latestChapterTitle) {
                     bundle.putString("last", newItem.latestChapterTitle)
                 }
-                if (oldItem.getDisplayCover() != newItem.getDisplayCover()) {
+                if (oldItem.getDisplayCover() != newItem.getDisplayCover()
+                    || oldItem.latestChapterTime != newItem.latestChapterTime
+                ) {
                     bundle.putString("cover", newItem.getDisplayCover())
                 }
                 if (oldItem.lastCheckCount != newItem.lastCheckCount

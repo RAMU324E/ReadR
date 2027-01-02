@@ -37,6 +37,7 @@ abstract class BaseBooksAdapter<VH : RecyclerView.ViewHolder>(
             return when {
                 oldItem is Book && newItem is Book -> {
                     oldItem.durChapterTime == newItem.durChapterTime &&
+                            oldItem.latestChapterTime == newItem.latestChapterTime &&
                             oldItem.name == newItem.name &&
                             oldItem.author == newItem.author &&
                             oldItem.durChapterTitle == newItem.durChapterTitle &&
@@ -71,7 +72,9 @@ abstract class BaseBooksAdapter<VH : RecyclerView.ViewHolder>(
                     if (oldItem.latestChapterTitle != newItem.latestChapterTitle) {
                         bundle.putString("last", newItem.latestChapterTitle)
                     }
-                    if (oldItem.getDisplayCover() != newItem.getDisplayCover()) {
+                    if (oldItem.getDisplayCover() != newItem.getDisplayCover()
+                        || oldItem.latestChapterTime != newItem.latestChapterTime
+                    ) {
                         bundle.putString("cover", newItem.getDisplayCover())
                     }
                     if (oldItem.lastCheckCount != newItem.lastCheckCount

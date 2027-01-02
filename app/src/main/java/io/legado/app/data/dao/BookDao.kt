@@ -77,9 +77,6 @@ interface BookDao {
     @Query("SELECT * FROM books where type & ${BookType.updateError} > 0 order by durChapterTime desc")
     fun flowUpdateError(): Flow<List<Book>>
 
-    @Query("SELECT * FROM books WHERE (`group` & :group) > 0")
-    fun getBooksByGroup(group: Long): List<Book>
-
     @Query("SELECT * FROM books WHERE `name` in (:names)")
     fun findByName(vararg names: String): List<Book>
 
@@ -100,12 +97,6 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE name = :name and origin = :origin")
     fun getBookByOrigin(name: String, origin: String): Book?
 
-    @get:Query("select count(bookUrl) from books where (SELECT sum(groupId) FROM book_groups)")
-    val noGroupSize: Int
-
-    @get:Query("SELECT * FROM books where type & ${BookType.local} = 0")
-    val webBooks: List<Book>
-
     @get:Query("SELECT * FROM books where type & ${BookType.local} = 0 and canUpdate = 1")
     val hasUpdateBooks: List<Book>
 
@@ -120,9 +111,6 @@ interface BookDao {
     )
     val localBooks: List<Book>
 
-    @Query("SELECT * FROM books where type & :type > 0 and type & ${BookType.local} = 0")
-    fun getByTypeOnLine(type: Int): List<Book>
-
     @get:Query("SELECT * FROM books where type & ${BookType.text} > 0 ORDER BY durChapterTime DESC limit 1")
     val lastReadBook: Book?
 
@@ -134,9 +122,6 @@ interface BookDao {
 
     @get:Query("select min(`order`) from books")
     val minOrder: Int
-
-    @get:Query("select max(`order`) from books")
-    val maxOrder: Int
 
     @Query("select exists(select 1 from books where bookUrl = :bookUrl)")
     fun has(bookUrl: String): Boolean
@@ -165,9 +150,6 @@ interface BookDao {
         insert(newBook)
     }
 
-    @Query("update books set durChapterPos = :pos where bookUrl = :bookUrl")
-    fun upProgress(bookUrl: String, pos: Int)
-
     @Query("update books set readConfig = :readConfig where bookUrl = :bookUrl")
     fun upReadConfig(bookUrl: String, readConfig: String?)
 
@@ -183,9 +165,6 @@ interface BookDao {
         durChapterTitle: String?,
         durChapterTime: Long
     )
-
-    @Query("update books set `group` = :newGroupId where `group` = :oldGroupId")
-    fun upGroup(oldGroupId: Long, newGroupId: Long)
 
     @Query("update books set `group` = `group` - :group where `group` & :group > 0")
     fun removeGroup(group: Long)

@@ -34,6 +34,10 @@ import io.legado.app.help.glide.ImageLoader
 import io.legado.app.help.glide.OkHttpModelLoader
 import io.legado.app.model.BookCover
 import io.legado.app.utils.dpToPx
+import io.legado.app.utils.isAbsUrl
+import io.legado.app.utils.isContentScheme
+import io.legado.app.utils.isDataUrl
+import java.io.File
 import kotlin.math.abs
 
 /**
@@ -51,6 +55,7 @@ class CoverImageView @JvmOverloads constructor(
     var bitmapPath: String? = null
         private set
     private var lastLoadedPath: String? = null
+    private var lastLoadedStamp: Long = -1L
     private var name: String? = null
     private var author: String? = null
     private var formatTag: String = "BOOK"
@@ -293,11 +298,6 @@ class CoverImageView @JvmOverloads constructor(
         )
     }
 
-    fun setHeight(height: Int) {
-        val width = height * 5 / 7
-        minimumWidth = width
-    }
-
     private val glideListener by lazy {
         object : RequestListener<Drawable> {
 
@@ -309,6 +309,7 @@ class CoverImageView @JvmOverloads constructor(
             ): Boolean {
                 defaultCover = true
                 lastLoadedPath = null
+                lastLoadedStamp = -1L
                 return false
             }
 
@@ -357,6 +358,7 @@ class CoverImageView @JvmOverloads constructor(
         }
         if (AppConfig.useDefaultCover || (path.isNullOrBlank() && BookCover.drawBookName && !cleanName.isNullOrBlank())) {
             lastLoadedPath = null
+            lastLoadedStamp = -1L
             defaultCover = true
             com.bumptech.glide.Glide.with(context).clear(this)
             setImageDrawable(if (BookCover.drawBookName && !cleanName.isNullOrBlank()) null else newDefaultDrawable())
@@ -364,11 +366,15 @@ class CoverImageView @JvmOverloads constructor(
             onLoadFinish?.invoke()
             return
         }
-        if (!path.isNullOrBlank() && path == lastLoadedPath && !defaultCover && drawable != null && onLoadFinish == null) {
+        val fileStamp = if (!path.isNullOrBlank() && !path.isAbsUrl() && !path.isDataUrl() && !path.isContentScheme()) {
+            runCatching { File(path).let { it.lastModified() xor it.length() } }.getOrDefault(0L)
+        } else 0L
+        if (!path.isNullOrBlank() && path == lastLoadedPath && fileStamp == lastLoadedStamp && !defaultCover && drawable != null && onLoadFinish == null) {
             return
         }
         defaultCover = true
         lastLoadedPath = path
+        lastLoadedStamp = fileStamp
         invalidate()
         var options = RequestOptions()
             .format(DecodeFormat.PREFER_RGB_565)

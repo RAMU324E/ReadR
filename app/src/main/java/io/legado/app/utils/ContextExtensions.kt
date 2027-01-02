@@ -15,17 +15,14 @@ import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.net.ConnectivityManager
 import android.net.Uri
-import android.os.BatteryManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
@@ -330,27 +327,6 @@ fun Context.getClipText(): String? {
     return null
 }
 
-fun Context.sendMail(mail: String) {
-    try {
-        val intent = Intent(Intent.ACTION_SENDTO)
-        intent.data = Uri.parse("mailto:$mail")
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startActivity(intent)
-    } catch (e: Exception) {
-        toastOnUi(e.localizedMessage ?: "Error")
-    }
-}
-
-/**
- * 获取电量
- */
-val Context.sysBattery: Int
-    get() {
-        val iFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        val batteryStatus = registerReceiver(null, iFilter)
-        return batteryStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-    }
-
 val Context.externalFiles: File
     get() = this.getExternalFilesDir(null) ?: this.filesDir
 
@@ -410,18 +386,6 @@ val Context.isPad: Boolean
 
 val Context.isTv: Boolean
     get() = uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
-
-val Context.channel: String
-    get() {
-        try {
-            val pm = packageManager
-            val appInfo = pm.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
-            return appInfo.metaData.getString("channel") ?: ""
-        } catch (e: Exception) {
-            e.printOnDebug()
-        }
-        return ""
-    }
 
 val Context.isDebuggable: Boolean
     get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0

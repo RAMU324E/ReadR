@@ -77,12 +77,6 @@ interface ReplaceRuleDao {
     @get:Query("select * from replace_rules where `group` is null or `group` = ''")
     val noGroup: List<ReplaceRule>
 
-    @get:Query("SELECT COUNT(*) - SUM(isEnabled) FROM replace_rules")
-    val summary: Int
-
-    @Query("UPDATE replace_rules SET isEnabled = :enable")
-    fun enableAll(enable: Boolean)
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg replaceRule: ReplaceRule): List<Long>
 

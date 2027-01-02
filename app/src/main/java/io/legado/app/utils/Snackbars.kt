@@ -31,18 +31,6 @@ fun View.longSnackbar(
     .apply { show() }
 
 /**
- * Display Snackbar with the [Snackbar.LENGTH_INDEFINITE] duration.
- *
- * @param message the message text resource.
- */
-@JvmName("indefiniteSnackbar2")
-fun View.indefiniteSnackbar(
-    @StringRes message: Int
-) = Snackbar
-    .make(this, message, Snackbar.LENGTH_INDEFINITE)
-    .apply { show() }
-
-/**
  * Display the Snackbar with the [Snackbar.LENGTH_SHORT] duration.
  *
  * @param message the message text.
@@ -64,18 +52,6 @@ fun View.longSnackbar(
     message: CharSequence
 ) = Snackbar
     .make(this, message, Snackbar.LENGTH_LONG)
-    .apply { show() }
-
-/**
- * Display Snackbar with the [Snackbar.LENGTH_INDEFINITE] duration.
- *
- * @param message the message text.
- */
-@JvmName("indefiniteSnackbar2")
-fun View.indefiniteSnackbar(
-    message: CharSequence
-) = Snackbar
-    .make(this, message, Snackbar.LENGTH_INDEFINITE)
     .apply { show() }
 
 /**
@@ -109,21 +85,6 @@ fun View.longSnackbar(
     .apply { show() }
 
 /**
- * Display Snackbar with the [Snackbar.LENGTH_INDEFINITE] duration.
- *
- * @param message the message text resource.
- */
-@JvmName("indefiniteSnackbar2")
-fun View.indefiniteSnackbar(
-    @StringRes message: Int,
-    @StringRes actionText: Int,
-    action: (View) -> Unit
-) = Snackbar
-    .make(this, message, Snackbar.LENGTH_INDEFINITE)
-    .setAction(actionText, action)
-    .apply { show() }
-
-/**
  * Display the Snackbar with the [Snackbar.LENGTH_SHORT] duration.
  *
  * @param message the message text.
@@ -150,20 +111,5 @@ fun View.longSnackbar(
     action: (View) -> Unit
 ) = Snackbar
     .make(this, message, Snackbar.LENGTH_LONG)
-    .setAction(actionText, action)
-    .apply { show() }
-
-/**
- * Display Snackbar with the [Snackbar.LENGTH_INDEFINITE] duration.
- *
- * @param message the message text.
- */
-@JvmName("indefiniteSnackbar2")
-fun View.indefiniteSnackbar(
-    message: CharSequence,
-    actionText: CharSequence,
-    action: (View) -> Unit
-) = Snackbar
-    .make(this, message, Snackbar.LENGTH_INDEFINITE)
     .setAction(actionText, action)
     .apply { show() }

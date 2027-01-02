@@ -38,7 +38,6 @@ import io.legado.app.help.book.isMobi
 import io.legado.app.help.book.isPdf
 import io.legado.app.help.book.isUmd
 import io.legado.app.help.book.removeLocalUriCache
-import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.storage.needsAllFilesAccess
 import io.legado.app.help.storage.resolveExternalDocumentFile
@@ -271,8 +270,7 @@ object LocalBook {
         book.durChapterTitle = list.getOrElse(book.durChapterIndex) { list.last() }
             .getDisplayTitle(replaceRules, book.getUseReplaceRule())
         book.latestChapterTitle =
-            list.getOrElse(book.simulatedTotalChapterNum() - 1) { list.last() }
-                .getDisplayTitle(replaceRules, book.getUseReplaceRule())
+            list.last().getDisplayTitle(replaceRules, book.getUseReplaceRule())
         book.totalChapterNum = list.size
         book.latestChapterTime = System.currentTimeMillis()
         return list
@@ -455,6 +453,7 @@ object LocalBook {
     fun importArchiveFile(
         archiveFileUri: Uri,
         saveFileName: String? = null,
+        fallbackToAppDir: Boolean = false,
         filter: ((String) -> Boolean)? = null
     ): List<Book> {
         val archiveFileDoc = FileDoc.fromUri(archiveFileUri, false)
@@ -463,7 +462,7 @@ object LocalBook {
             throw NoStackTraceException(appCtx.getString(R.string.unsupport_archivefile_entry))
         }
         return files.map {
-            saveBookFile(FileInputStream(it), saveFileName ?: it.name).let { uri ->
+            saveBookFile(FileInputStream(it), saveFileName ?: it.name, fallbackToAppDir).let { uri ->
                 importFile(uri).apply {
                     //附加压缩包名称 以便解压文件被删后再解压
                     origin = "${BookType.localTag}::${archiveFileDoc.name}"
@@ -475,12 +474,12 @@ object LocalBook {
     }
 
     /* 批量导入 支持自动导入压缩包的支持书籍 */
-    fun importFiles(uri: Uri): List<Book> {
+    fun importFiles(uri: Uri, fallbackToAppDir: Boolean = false): List<Book> {
         val books = mutableListOf<Book>()
         val fileDoc = FileDoc.fromUri(uri, false)
         if (ArchiveUtils.isArchive(fileDoc.name)) {
             books.addAll(
-                importArchiveFile(uri) {
+                importArchiveFile(uri, fallbackToAppDir = fallbackToAppDir) {
                     it.matches(AppPattern.bookFileRegex)
                 }
             )
@@ -626,12 +625,19 @@ object LocalBook {
     @Throws(SecurityException::class)
     fun saveBookFile(
         inputStream: InputStream,
-        fileName: String
+        fileName: String,
+        fallbackToAppDir: Boolean = false,
     ): Uri {
         inputStream.use {
             val safeFileName = sanitizeFileName(fileName)
             val defaultBookTreeUri = AppConfig.defaultBookTreeUri
-            if (defaultBookTreeUri.isNullOrBlank()) throw NoBooksDirException()
+            if (defaultBookTreeUri.isNullOrBlank()) {
+                if (!fallbackToAppDir) throw NoBooksDirException()
+                val dir = File(appCtx.getExternalFilesDir(null) ?: appCtx.filesDir, "books").apply { mkdirs() }
+                val file = File(dir, safeFileName)
+                FileOutputStream(file).use { oStream -> it.copyTo(oStream) }
+                return Uri.fromFile(file)
+            }
             val configuredUri = Uri.parse(defaultBookTreeUri)
             // Archive recovery also needs to save the extracted book back to this tree.
             val treeUri = if (configuredUri.isContentScheme() &&

@@ -31,6 +31,7 @@ import io.legado.app.service.TtsEmotionTagger
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.config.EMOTION_CONFIG
 import io.legado.app.ui.config.TtsEmotionLlmDialog
+import io.readr.app.translate.model.TranslationModes
 import io.legado.app.ui.widget.seekbar.SeekBarChangeListener
 import io.legado.app.utils.*
 import io.legado.app.utils.viewbindingdelegate.viewBinding
@@ -179,6 +180,23 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
         tvStopAfterChapter.setOnClickListener {
             UiStyleHelper.performLightHaptic(it)
             toggleStopAfterChapter()
+        }
+        tvStopAfterChapter.setOnLongClickListener {
+            val book = ReadBook.book
+            if (book?.getEffectiveTranslateMode() != TranslationModes.MODE_BILINGUAL) return@setOnLongClickListener false
+            val next = (book.getTranslateTtsMode() + 1) % 3
+            book.setTranslateTtsMode(next)
+            book.save()
+            ReadBook.loadContent(resetPageOffset = false, preserveReadAloud = true) {
+                if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
+            }
+            val label = when (next) {
+                TranslationModes.TTS_ORIGINAL_ONLY -> "双语朗读：仅读原文"
+                TranslationModes.TTS_BILINGUAL -> "双语朗读：双语连读"
+                else -> "双语朗读：仅读译文"
+            }
+            toastOnUi(label)
+            true
         }
         llMainMenu.setOnClickListener {
             callBack?.showMenuBar()

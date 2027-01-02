@@ -19,6 +19,7 @@ class ConfigActivity : VMBaseActivity<ActivityConfigBinding, ConfigViewModel>() 
         when (val configTag = intent.getStringExtra("configTag")) {
             ConfigTag.OTHER_CONFIG -> replaceFragment<OtherConfigFragment>(configTag)
             ConfigTag.THEME_CONFIG -> replaceFragment<ThemeConfigFragment>(configTag)
+            ConfigTag.READ_CONFIG -> replaceFragment<ReadConfigFragment>(configTag)
             ConfigTag.TYPOGRAPHY_CONFIG -> replaceFragment<TypographyConfigFragment>(configTag)
             ConfigTag.TTS_CONFIG -> replaceFragment<TtsConfigFragment>(configTag)
             ConfigTag.BACKUP_CONFIG -> replaceFragment<BackupConfigFragment>(configTag)
@@ -31,6 +32,11 @@ class ConfigActivity : VMBaseActivity<ActivityConfigBinding, ConfigViewModel>() 
     override fun setTitle(resId: Int) {
         super.setTitle(resId)
         binding.titleBar.setTitle(resId)
+    }
+
+    override fun setTitle(title: CharSequence?) {
+        super.setTitle(title)
+        binding.titleBar.title = title
     }
 
     inline fun <reified T : Fragment> replaceFragment(configTag: String) {

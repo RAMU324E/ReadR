@@ -165,12 +165,14 @@ class TtsEmotionTaggerTest {
         assertEquals(TaggedChunk("hello"), tag(MODE_ELEVENLABS, "sad[angry]"))
         assertEquals(TaggedChunk("hello"), tag(MODE_ELEVENLABS, "door slams"))
         assertEquals(TaggedChunk("hello"), tag(MODE_ELEVENLABS, "applause"))
-        assertEquals(TaggedChunk("<style>轻声</style>hello"), tag(MODE_MIMO, "[轻\n声]"))
-        assertEquals(TaggedChunk("<style>轻声、紧张旁白</style>hello"), tag(MODE_MIMO, "<style>轻声、紧张</style>[旁白]"))
-        assertEquals(TaggedChunk("<style>耳语、极轻声、紧张害怕</style>hello"), tag(MODE_MIMO, "耳语、极轻声、紧张害怕"))
-        assertEquals(TaggedChunk("hello"), tag(MODE_MIMO, "whispers"))
-        assertEquals(TaggedChunk("hello"), tag(MODE_MIMO, "whispers、轻声"))
-        assertEquals(TaggedChunk("hello"), tag(MODE_MIMO, "甲".repeat(25)))
+        fun mimo(value: String) = TtsEmotionTagger.assembleTaggedChunk("你好", MODE_MIMO, "", value)
+        assertEquals(TaggedChunk("hello"), tag(MODE_MIMO, "轻声"))
+        assertEquals(TaggedChunk("<style>轻声</style>你好"), mimo("[轻\n声]"))
+        assertEquals(TaggedChunk("<style>轻声、紧张旁白</style>你好"), mimo("<style>轻声、紧张</style>[旁白]"))
+        assertEquals(TaggedChunk("<style>耳语、极轻声、紧张害怕</style>你好"), mimo("耳语、极轻声、紧张害怕"))
+        assertEquals(TaggedChunk("你好"), mimo("whispers"))
+        assertEquals(TaggedChunk("你好"), mimo("whispers、轻声"))
+        assertEquals(TaggedChunk("你好"), mimo("甲".repeat(25)))
         val options = "开心, calm，Alice's voice;冷静\n小声"
         assertEquals(TaggedChunk("hello", "Alice's voice"), tag(MODE_STYLE_VAR, "Alice's voice", options))
         for (invalid in listOf("sad", "Calm", "\"calm\"", "ca\nlm")) {
@@ -498,6 +500,13 @@ class TtsEmotionTaggerTest {
         assertEquals(2, payloads.size)
         assertTrue(payloads[0].contains("\"reasoning_effort\":\"low\""))
         assertFalse(payloads[1].contains("reasoning_effort"))
+    }
+
+    @Test
+    fun detectsChineseDominantText() {
+        assertTrue(TtsEmotionTagger.isChineseDominant("她轻声说：你好。"))
+        assertFalse(TtsEmotionTagger.isChineseDominant("こんにちは、元気ですか"))
+        assertFalse(TtsEmotionTagger.isChineseDominant("This is an English sentence."))
     }
 
     @Test(expected = IOException::class)

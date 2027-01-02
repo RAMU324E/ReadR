@@ -34,6 +34,7 @@ import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
 import io.legado.app.data.entities.HttpTTS
+import io.legado.app.data.appDb
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
@@ -47,6 +48,7 @@ import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUi
+import io.readr.app.translate.model.TranslationModes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
@@ -200,6 +202,8 @@ class HttpReadAloudService : BaseReadAloudService(),
         if (contentList.isEmpty()) {
             AppLog.putDebug("朗读列表为空")
             ReadBook.readAloud()
+        } else if (nowSpeak >= contentList.size) {
+            nextChapter(autoAdvance = true)
         } else {
             super.play()
             Coroutine.async {
@@ -230,7 +234,9 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
     private fun updateNextPos() {
-        if (!advanceParagraphPos()) {
+        if (advanceParagraphPos()) {
+            syncParagraphPage(manual = false)
+        } else {
             nextChapter(autoAdvance = true)
         }
     }
@@ -268,37 +274,92 @@ class HttpReadAloudService : BaseReadAloudService(),
     /** Split exactly once, keeping empty paragraphs for the player's progress mapping. */
     private class ChapterAudio(
         val chapter: TextChapter?,
-        httpTts: HttpTTS,
         paragraphs: List<String>,
         taggerScope: CoroutineScope,
-        predownload: Boolean = false
+        roles: List<Byte>,
+        startSpeak: Int = 0,
+        predownload: Boolean = false,
+        engineFor: (Byte) -> HttpTTS,
     ) {
-        private val tagging = TtsEmotionTagger.shouldTag(httpTts)
         private val chunks = ArrayList<String>()
-        val ranges = paragraphs.map { paragraph ->
+        private val chunkEngines = ArrayList<HttpTTS>()
+        val ranges = paragraphs.mapIndexed { offset, paragraph ->
             val start = chunks.size
+            val engine = engineFor(roles.getOrNull(startSpeak + offset) ?: TranslationModes.SPEAK_TRANSLATED)
             val text = paragraph.replace(AppPattern.notReadAloudRegex, "").trim()
-            if (tagging) {
-                val mode = httpTts.emotionTagMode
+            val parts = if (TtsEmotionTagger.shouldTag(engine)) {
+                val mode = engine.emotionTagMode
                 val sanitized = TtsEmotionTagger.sanitizeChunk(text, mode)
                 // A split can also expose a leading parenthesis in the middle of a paragraph.
-                HttpTtsHelper.splitLongSpeakText(sanitized, maxChars = 230).mapTo(chunks) {
+                HttpTtsHelper.splitLongSpeakText(sanitized, maxChars = 230).map {
                     TtsEmotionTagger.sanitizeChunk(it, mode)
                 }
             } else {
-                chunks.addAll(HttpTtsHelper.splitLongSpeakText(text))
+                HttpTtsHelper.splitLongSpeakText(text)
             }
+            chunks.addAll(parts)
+            repeat(parts.size) { chunkEngines.add(engine) }
             start until chunks.size
         }
-        private val tagger = if (tagging) TtsEmotionTagger.SessionTagger(
-            chunks, chapter?.title.orEmpty(), httpTts.emotionTagMode, httpTts.emotionStyleOptions,
-            taggerScope, params = TtsEmotionTagger.currentLlmParams(), predownload = predownload
-        ) else null
-        private val defaultStyle = TtsEmotionTagger.defaultStyle(httpTts)
+        private val tagTargets = IntArray(chunks.size) { -1 }
+        private val taggerForChunk = arrayOfNulls<TtsEmotionTagger.SessionTagger>(chunks.size)
+        private val tagSourcesByEngine = HashMap<Long, ArrayList<Int>>()
 
-        suspend fun resolve(index: Int, firstParagraph: Boolean = false): TtsEmotionTagger.TaggedChunk =
-            tagger?.resolveChunk(index, firstParagraph)
-                ?: TtsEmotionTagger.TaggedChunk(chunks[index], defaultStyle)
+        init {
+            val book = ReadBook.book
+            val bilingualPairAllowed = book?.getEffectiveTranslateMode() == TranslationModes.MODE_BILINGUAL &&
+                book.getTranslateTtsMode() == TranslationModes.TTS_BILINGUAL
+            val activeEngines = LinkedHashMap<Long, HttpTTS>()
+            for ((offset, range) in ranges.withIndex()) {
+                if (range.isEmpty()) continue
+                val engine = chunkEngines[range.first]
+                if (!TtsEmotionTagger.shouldTag(engine)) continue
+                activeEngines.putIfAbsent(engine.id, engine)
+                val sources = tagSourcesByEngine.getOrPut(engine.id) { ArrayList() }
+                val mode = TtsEmotionTagger.normalizeMode(engine.emotionTagMode)
+                val p = startSpeak + offset
+                val nextRange = ranges.getOrNull(offset + 1)
+                val paired = bilingualPairAllowed && mode == TtsEmotionTagger.MODE_ELEVENLABS &&
+                    roles.getOrNull(p) == TranslationModes.SPEAK_ORIGINAL &&
+                    roles.getOrNull(p + 1) == TranslationModes.SPEAK_TRANSLATED &&
+                    nextRange != null && !nextRange.isEmpty() &&
+                    chunkEngines[nextRange.first].id == engine.id
+                for (index in range) {
+                    val chunk = chunks[index]
+                    if (mode == TtsEmotionTagger.MODE_MIMO && !TtsEmotionTagger.isChineseDominant(chunk)) continue
+                    // Paired originals point at the first chunk of the following translation.
+                    tagTargets[index] = sources.size
+                    if (!paired) sources.add(index)
+                }
+            }
+            val params = if (activeEngines.isNotEmpty()) TtsEmotionTagger.currentLlmParams() else null
+            for ((id, engine) in activeEngines) {
+                val sources = tagSourcesByEngine[id] ?: continue
+                if (sources.isEmpty()) continue
+                val mode = TtsEmotionTagger.normalizeMode(engine.emotionTagMode)
+                val session = TtsEmotionTagger.SessionTagger(
+                    sources.map(chunks::get), chapter?.title.orEmpty(), mode, engine.emotionStyleOptions,
+                    taggerScope, params = params!!, predownload = predownload,
+                    tagFirst = sources.first() != 0
+                )
+                for (i in chunks.indices) {
+                    if (chunkEngines[i].id == id && tagTargets[i] >= 0) taggerForChunk[i] = session
+                }
+            }
+        }
+
+        suspend fun resolve(index: Int, firstParagraph: Boolean = false): TtsEmotionTagger.TaggedChunk {
+            val engine = chunkEngines[index]
+            val target = tagTargets[index]
+            val tagger = taggerForChunk[index]
+            if (target < 0 || tagger == null) {
+                return TtsEmotionTagger.TaggedChunk(chunks[index], TtsEmotionTagger.defaultStyle(engine))
+            }
+            val source = tagSourcesByEngine.getValue(engine.id)[target]
+            val tagged = tagger.resolveChunk(target, firstParagraph && source == index)
+            if (source == index) return tagged
+            return tagged.copy(speakText = tagged.speakText.removeSuffix(chunks[source]) + chunks[index])
+        }
     }
 
     private fun downloadAndPlayAudios() {
@@ -319,7 +380,9 @@ class HttpReadAloudService : BaseReadAloudService(),
                 val taggerJob = SupervisorJob(currentCoroutineContext()[Job])
                 val taggerScope = CoroutineScope(taggerJob)
                 try {
-                    val audioPlan = ChapterAudio(textChapter, httpTts, paragraphSpeakTexts, taggerScope)
+                    val audioPlan = ChapterAudio(
+                        textChapter, paragraphSpeakTexts, taggerScope, contentSpeakRoles, startSpeak
+                    ) { role -> httpEngineFor(role, httpTts) }
                     coroutineScope {
                         val pending = ArrayDeque<Deferred<ParagraphAudio>>()
                         var nextOffset = 0
@@ -328,9 +391,14 @@ class HttpReadAloudService : BaseReadAloudService(),
                             while (nextOffset < paragraphSpeakTexts.size && pending.size < lookaheadWindow) {
                                 val offset = nextOffset++
                                 val paragraphIndex = startSpeak + offset
+                                if (!contentShouldSpeak.getOrElse(paragraphIndex) { true }) continue
+                                val paragraphTts = httpEngineFor(
+                                    contentSpeakRoles.getOrElse(paragraphIndex) { TranslationModes.SPEAK_TRANSLATED },
+                                    httpTts
+                                )
                                 val deferred = async(start = CoroutineStart.UNDISPATCHED) {
                                     synthesizeParagraphAudio(
-                                        httpTts, paragraphIndex, audioPlan, offset, semaphore
+                                        paragraphTts, paragraphIndex, audioPlan, offset, semaphore
                                     )
                                 }
                                 pending.addLast(deferred)
@@ -421,6 +489,16 @@ class HttpReadAloudService : BaseReadAloudService(),
         )
     }
 
+    private fun httpEngineFor(role: Byte, fallback: HttpTTS): HttpTTS {
+        val book = ReadBook.book ?: return fallback
+        if (book.getEffectiveTranslateMode() != TranslationModes.MODE_BILINGUAL ||
+            book.getTranslateTtsMode() != TranslationModes.TTS_BILINGUAL ||
+            role != TranslationModes.SPEAK_ORIGINAL
+        ) return fallback
+        val raw = book.getTtsEngine() ?: return fallback
+        return raw.toLongOrNull()?.let(appDb.httpTTSDao::get) ?: fallback
+    }
+
     private suspend fun enqueueParagraphAudio(audio: ParagraphAudio, gen: Long) {
         val chunkFiles = audio.files
         if (chunkFiles.isEmpty()) return
@@ -478,37 +556,43 @@ class HttpReadAloudService : BaseReadAloudService(),
         httpTts: HttpTTS,
         gen: Long,
         limit: Int,
-        consume: suspend (String, TtsEmotionTagger.TaggedChunk) -> Unit
+        consume: suspend (HttpTTS, String, TtsEmotionTagger.TaggedChunk) -> Unit
     ) {
         val next = ReadBook.nextTextChapter ?: return
         // Preserve the two-page audio budget, but use complete paragraphs and full batch context.
         val initial = next.getNeedReadAloudSegments(0, readAloudByPage, 0, 1)
         val count = initial.size.coerceAtMost(limit)
         if (count == 0) return
-        val segments = if (TtsEmotionTagger.shouldTag(httpTts)) {
+        val shouldTagAny = TtsEmotionTagger.shouldTag(httpTts) ||
+            initial.any { TtsEmotionTagger.shouldTag(httpEngineFor(it.speakRole, httpTts)) }
+        val segments = if (shouldTagAny) {
             next.getNeedReadAloudSegments(0, readAloudByPage, 0)
         } else initial.take(count)
         coroutineScope {
-            val plan = ChapterAudio(next, httpTts, segments.map { it.speakText }, this, predownload = true)
-            for (range in plan.ranges.take(count)) {
+            val plan = ChapterAudio(
+                next, segments.map { it.speakText }, this, segments.map { it.speakRole }, predownload = true
+            ) { role -> httpEngineFor(role, httpTts) }
+            for ((offset, range) in plan.ranges.take(count).withIndex()) {
+                if (!segments[offset].shouldSpeak) continue
+                val paragraphTts = httpEngineFor(segments[offset].speakRole, httpTts)
                 for (index in range) {
                     ensureActive()
                     if (gen != playGeneration.get()) return@coroutineScope
                     val resolved = plan.resolve(index)
                     ensureActive()
                     if (gen != playGeneration.get()) return@coroutineScope
-                    val key = md5SpeakFileName(resolved.speakText, next, httpTts, resolved.speakStyle)
-                    consume(key, resolved)
+                    val key = md5SpeakFileName(resolved.speakText, next, paragraphTts, resolved.speakStyle)
+                    consume(paragraphTts, key, resolved)
                 }
             }
         }
     }
 
     private suspend fun preDownloadAudios(httpTts: HttpTTS, gen: Long) {
-        forEachNextChunk(httpTts, gen, limit = 10) { key, resolved ->
+        forEachNextChunk(httpTts, gen, limit = 10) { paragraphTts, key, resolved ->
             if (!hasSpeakFile(key)) {
                 runCatching {
-                    getSpeakStream(httpTts, resolved.speakText, resolved.speakStyle)?.let {
+                    getSpeakStream(paragraphTts, resolved.speakText, resolved.speakStyle)?.let {
                         createSpeakFile(key, it)
                     }
                 }.onFailure { if (it is CancellationException) throw it }
@@ -530,8 +614,8 @@ class HttpReadAloudService : BaseReadAloudService(),
                 if (gen != playGeneration.get()) return@withLock
                 val httpTts = ReadAloud.httpTTS ?: throw NoStackTraceException("tts is null")
                 val plan = ChapterAudio(
-                    textChapter, httpTts, paragraphSpeakTexts, CoroutineScope(playbackJob)
-                )
+                    textChapter, paragraphSpeakTexts, CoroutineScope(playbackJob), contentSpeakRoles, startSpeak
+                ) { role -> httpEngineFor(role, httpTts) }
                 val downloaderChannel = Channel<Downloader>()
                 val activeDownloaders = Collections.newSetFromMap(ConcurrentHashMap<Downloader, Boolean>())
                 val cancelActiveDownloaders = {
@@ -564,17 +648,23 @@ class HttpReadAloudService : BaseReadAloudService(),
                     for ((offset, range) in plan.ranges.withIndex()) {
                         ensureActive()
                         if (gen != playGeneration.get()) break
+                        val paragraphIndex = startSpeak + offset
+                        if (!contentShouldSpeak.getOrElse(paragraphIndex) { true }) continue
+                        val paragraphTts = httpEngineFor(
+                            contentSpeakRoles.getOrElse(paragraphIndex) { TranslationModes.SPEAK_TRANSLATED },
+                            httpTts
+                        )
                         val mediaId = "stream_${gen}_${startSpeak + offset}"
                         fun source(index: Int, id: String): MediaSource {
                             val factory = createResolvingDataSourceFactory(
-                                httpTts, playbackJob, gen, plan, index, mediaId
+                                paragraphTts, playbackJob, gen, plan, index, mediaId
                             )
                             return createMediaSource(factory, id)
                         }
 
                         val mediaSource = when {
                             range.isEmpty() -> {
-                                val factory = createDataSourceFactory(httpTts, playbackJob, gen, allowCacheWrite = false) {
+                                val factory = createDataSourceFactory(paragraphTts, playbackJob, gen, allowCacheWrite = false) {
                                     TtsEmotionTagger.TaggedChunk("")
                                 }
                                 createMediaSource(factory, mediaId)
@@ -618,8 +708,8 @@ class HttpReadAloudService : BaseReadAloudService(),
         gen: Long
     ) {
         val flow = loadingState.debounce(3.seconds)
-        forEachNextChunk(httpTts, gen, limit = Int.MAX_VALUE) { key, resolved ->
-            val factory = createDataSourceFactory(httpTts, playbackJob, gen) { resolved }
+        forEachNextChunk(httpTts, gen, limit = Int.MAX_VALUE) { paragraphTts, key, resolved ->
+            val factory = createDataSourceFactory(paragraphTts, playbackJob, gen) { resolved }
             downloaderChannel.send(createDownloader(factory, key))
             flow.first { !it }
         }

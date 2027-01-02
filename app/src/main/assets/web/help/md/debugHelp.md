@@ -14,9 +14,9 @@ https://m.qidian.com/book/1015609210
 ```
 * 调试目录页>>输入目录页URL，如：
 ```
-++https://www.zhaishuyuan.com/read/30394
+++https://example.com/read/12345
 ```
 * 调试正文页>>输入正文页URL，如：
 ```
---https://www.zhaishuyuan.com/chapter/30394/20940996
+--https://example.com/chapter/12345/1
 ```

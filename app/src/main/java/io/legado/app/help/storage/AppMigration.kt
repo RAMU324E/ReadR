@@ -129,7 +129,9 @@ object AppMigration {
         val localBooks: List<LocalBookTransfer>,
         val skipped: Int,
         val backupDigest: String,
-        val ttsEmotionLlmUrl: String? = null
+        val ttsEmotionLlmUrl: String? = null,
+        val translateApiKey: String? = null,
+        val translateMcpServers: String? = null
     )
 
     fun isAllowedCallerPackage(callerPackage: String?, ownPackage: String): Boolean =
@@ -325,7 +327,7 @@ object AppMigration {
                 try {
                     val password = LocalConfig.password
                     val prefs = context.defaultSharedPreferences.all
-                    val llmApiKey = if (includeLlmApiKey) prefs[PreferKey.ttsEmotionLlmApiKey] as? String else null
+                    fun secret(key: String) = if (includeLlmApiKey) prefs[key] as? String else null
                     val books = appDb.bookDao.all
                     val expanded = TransferBudget(entries = MAX_ENTRIES - 1)
                     val privateLlmUrl = writeBackup(context, backup, books, expanded, prefs)
@@ -352,7 +354,9 @@ object AppMigration {
                             sourcePackage = BuildConfig.APPLICATION_ID,
                             sourceVersionName = BuildConfig.VERSION_NAME,
                             backupPassword = password,
-                            ttsEmotionLlmApiKey = llmApiKey,
+                            ttsEmotionLlmApiKey = secret(PreferKey.ttsEmotionLlmApiKey),
+                            translateApiKey = secret(BackupConfig.translateApiKey),
+                            translateMcpServers = secret(BackupConfig.translateMcpServers),
                             ttsEmotionLlmUrl = if (includeLlmApiKey) privateLlmUrl else null,
                             localBooks = entries,
                             skipped = skipped,
@@ -860,6 +864,8 @@ object AppMigration {
         editor.putString(PreferKey.ttsEmotionLlmUrl, llm.url)
             .putString(PreferKey.ttsEmotionLlmModel, llm.model)
             .putString(PreferKey.ttsEmotionLlmApiKey, llm.apiKey)
+        meta.translateApiKey?.let { editor.putString(BackupConfig.translateApiKey, it) }
+        meta.translateMcpServers?.let { editor.putString(BackupConfig.translateMcpServers, it) }
         val refreshWebDav = PreferKey.webDavUrl in prefs || PreferKey.webDavAccount in prefs ||
             PreferKey.webDavPassword in prefs
         return editor to refreshWebDav

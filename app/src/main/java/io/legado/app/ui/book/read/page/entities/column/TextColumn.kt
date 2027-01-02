@@ -49,15 +49,19 @@ data class TextColumn @JvmOverloads constructor(
     override fun draw(view: ContentTextView, canvas: Canvas) {
         val textPaint = if (textLine.isTitle) {
             ChapterProvider.titlePaint
+        } else if (textLine.translationRole == io.readr.app.translate.model.TranslationModes.ROLE_SECONDARY) {
+            ChapterProvider.subContentPaint
         } else {
             ChapterProvider.contentPaint
         }
         val colors = ChapterProvider.quoteColors
         val quoted = quoteKind != TypographyStyleHelper.QUOTE_NONE && !textLine.isTitle &&
+            textLine.translationRole != io.readr.app.translate.model.TranslationModes.ROLE_SECONDARY &&
             footnoteContent == null && colors.enabled
         val textColor = when {
             textLine.isReadAloud || isSearchResult -> colors.accent
             footnoteContent != null && !colors.isEInkMode -> colors.accent
+            textLine.translationRole == io.readr.app.translate.model.TranslationModes.ROLE_SECONDARY -> colors.softText
             quoted -> ChapterProvider.resolveQuoteColor(quoteKind)
             else -> colors.text
         }

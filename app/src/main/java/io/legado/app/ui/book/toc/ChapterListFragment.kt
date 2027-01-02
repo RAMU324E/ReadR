@@ -17,7 +17,6 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.databinding.FragmentChapterListBinding
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
-import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.bottomBackground
@@ -96,7 +95,7 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
             upChapterList(null)
             durChapterIndex = book.durChapterIndex
             binding.tvCurrentChapterInfo.text =
-                "${book.durChapterTitle}(${book.durChapterIndex + 1}/${book.simulatedTotalChapterNum()})"
+                "${book.durChapterTitle}(${book.durChapterIndex + 1}/${book.totalChapterNum})"
             initCacheFileNames(book)
         }
     }
@@ -132,12 +131,11 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
     override fun upChapterList(searchKey: String?) {
         lifecycleScope.launch {
             withContext(IO) {
-                val end = (book?.simulatedTotalChapterNum() ?: Int.MAX_VALUE) - 1
                 when {
                     searchKey.isNullOrBlank() ->
-                        appDb.bookChapterDao.getChapterList(viewModel.bookUrl, 0, end)
+                        appDb.bookChapterDao.getChapterList(viewModel.bookUrl)
 
-                    else -> appDb.bookChapterDao.search(viewModel.bookUrl, searchKey, 0, end)
+                    else -> appDb.bookChapterDao.search(viewModel.bookUrl, searchKey, 0, Int.MAX_VALUE)
                 }
             }.let {
                 adapter.setItems(it)

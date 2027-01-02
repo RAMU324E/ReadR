@@ -36,7 +36,6 @@ public class StreamReader {
 
     public StreamReader(InputStream inputStream) throws IOException {
         this.is = inputStream;
-        //this.size=inputStream.getChannel().size();
     }
 
     public short readUint8() throws IOException {
@@ -56,7 +55,6 @@ public class StreamReader {
 
     public byte[] readBytes(int len) throws IOException {
         if (len < 0) {
-            System.out.println(len);
             throw new IllegalArgumentException("Length must > 0: " + len);
         }
         if (len==0){
@@ -70,7 +68,6 @@ public class StreamReader {
 
     public String readHex(int len) throws IOException {
         if (len < 1) {
-            System.out.println(len);
             throw new IllegalArgumentException("Length must > 0: " + len);
         }
         byte[] b = new byte[len];

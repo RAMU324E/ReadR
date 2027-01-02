@@ -139,8 +139,6 @@ class EpubFile(var book: Book) {
      */
     private fun readEpub(): EpubBook? {
         return kotlin.runCatching {
-            //ContentScheme拷贝到私有文件夹采用懒加载防止OOM
-            //val zipFile = BookHelp.getEpubFile(book)
             BookHelp.getBookPFD(book)?.let { pfd ->
                 var zipFile: AndroidZipFile? = null
                 try {

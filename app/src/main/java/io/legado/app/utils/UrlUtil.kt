@@ -115,14 +115,6 @@ object UrlUtil {
                     names.add(URLDecoder.decode(data[1], data[0]))
                 } else {
                     names.add(fileName)
-                    /* 好像不用这样
-                    names.add(
-                            String(
-                            fileName.toByteArray(StandardCharsets.ISO_8859_1),
-                            StandardCharsets.UTF_8
-                        )
-                    )
-                    */
                 }
            }
            names.firstOrNull()

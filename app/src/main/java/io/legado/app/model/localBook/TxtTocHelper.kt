@@ -397,24 +397,6 @@ object TxtTocHelper {
         return false
     }
 
-    private fun isPrecededByBlankOrStart(content: String, matchStart: Int): Boolean {
-        // Walk backwards to start of current line
-        var lineStart = matchStart
-        while (lineStart > 0 && content[lineStart - 1] != '\n') {
-            lineStart--
-        }
-        if (lineStart == 0) return true
-        // Inspect the previous line
-        var prevEnd = lineStart - 1
-        if (prevEnd > 0 && content[prevEnd - 1] == '\r') prevEnd--
-        var prevStart = prevEnd
-        while (prevStart > 0 && content[prevStart - 1] != '\n') {
-            prevStart--
-        }
-        val prevLine = content.substring(prevStart, prevEnd).trim()
-        return prevLine.isEmpty() || separatorLineRegex.matches(prevLine)
-    }
-
     private fun isStandaloneLineMatch(content: String, start: Int, end: Int): Boolean {
         // Check characters between previous newline and match start are whitespace only
         var i = start - 1

@@ -12,6 +12,7 @@ class ReadAloudSegmentTest {
         override val isParagraphEnd: Boolean = false,
         override val readAloudDisplayToSpeakMap: IntArray = intArrayOf(0)
     ) : ReadAloudLine {
+        override val speakRole: Byte = 0
         override val paragraphNum = 1
         override val readAloudSpeakToDisplayMap = intArrayOf(0)
     }

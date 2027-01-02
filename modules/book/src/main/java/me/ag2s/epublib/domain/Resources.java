@@ -3,11 +3,8 @@ package me.ag2s.epublib.domain;
 import android.util.Base64;
 
 import java.io.Serializable;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -243,17 +240,6 @@ public class Resources implements Serializable {
     }
 
     /**
-     * Whether there exists a resource with the given href
-     *
-     * @param href href
-     * @return Whether there exists a resource with the given href
-     */
-    @SuppressWarnings("unused")
-    public boolean containsByHref(String href) {
-        return !notContainsByHref(href);
-    }
-
-    /**
      * Sets the collection of Resources to the given collection of resources
      *
      * @param resources resources
@@ -362,50 +348,6 @@ public class Resources implements Serializable {
         }
         return null;
     }
-
-    /**
-     * All resources that have the given MediaType.
-     *
-     * @param mediaType mediaType
-     * @return All resources that have the given MediaType.
-     */
-    public List<Resource> getResourcesByMediaType(MediaType mediaType) {
-        List<Resource> result = new ArrayList<>();
-        if (mediaType == null) {
-            return result;
-        }
-        for (Resource resource : getAll()) {
-            if (resource.getMediaType() == mediaType) {
-                result.add(resource);
-            }
-        }
-        return result;
-    }
-
-    /**
-     * All Resources that match any of the given list of MediaTypes
-     *
-     * @param mediaTypes mediaType
-     * @return All Resources that match any of the given list of MediaTypes
-     */
-    @SuppressWarnings("unused")
-    public List<Resource> getResourcesByMediaTypes(MediaType[] mediaTypes) {
-        List<Resource> result = new ArrayList<>();
-        if (mediaTypes == null) {
-            return result;
-        }
-
-        // this is the fastest way of doing this according to
-        // http://stackoverflow.com/questions/1128723/in-java-how-can-i-test-if-an-array-contains-a-certain-value
-        List<MediaType> mediaTypesList = Arrays.asList(mediaTypes);
-        for (Resource resource : getAll()) {
-            if (mediaTypesList.contains(resource.getMediaType())) {
-                result.add(resource);
-            }
-        }
-        return result;
-    }
-
 
     /**
      * All resource hrefs

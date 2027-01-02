@@ -58,10 +58,6 @@ abstract class AbstractScriptEngine(val bindings: Bindings? = null) : ScriptEngi
         return eval(reader, scope, null)
     }
 
-    override suspend fun evalSuspend(script: String, scope: Scriptable): Any? {
-        return this.evalSuspend(StringReader(script), scope)
-    }
-
     override fun eval(script: String, scope: Scriptable): Any? {
         return this.eval(StringReader(script), scope)
     }

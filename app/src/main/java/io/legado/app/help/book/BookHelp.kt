@@ -2,7 +2,6 @@ package io.legado.app.help.book
 
 import android.graphics.BitmapFactory
 import android.os.ParcelFileDescriptor
-import androidx.documentfile.provider.DocumentFile
 import com.script.rhino.runScriptWithContext
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
@@ -10,6 +9,7 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
+import io.readr.app.translate.TranslationHub
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.config.AppConfig
@@ -45,12 +45,10 @@ import splitties.init.appCtx
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
-import java.util.zip.ZipFile
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -92,6 +90,7 @@ object BookHelp {
             newFolderName
         )
         FileUtils.move(oldFolderPath, newFolderPath)
+        TranslationHub.translationStore.renameBookFolder(oldFolderName, newFolderName)
     }
 
     /**
@@ -205,7 +204,6 @@ object BookHelp {
     ) {
         try {
             saveText(book, bookChapter, content)
-            //saveImages(bookSource, book, bookChapter, content)
             postEvent(EventBus.SAVE_CONTENT, Pair(book, bookChapter))
         } catch (e: Exception) {
             e.printStackTrace()
@@ -284,9 +282,6 @@ object BookHelp {
                 )
             }?.let {
                 if (!checkImage(it)) {
-                    // 如果部分图片失效，每次进入正文都会花很长时间再次获取图片数据
-                    // 所以无论如何都要将数据写入到文件里
-                    // throw NoStackTraceException("数据异常")
                     AppLog.put("${book.name} ${chapter?.title} 图片 $src 下载错误 数据异常")
                 }
                 writeImage(book, src, it)
@@ -324,27 +319,6 @@ object BookHelp {
 
     fun getImageSuffix(src: String): String {
         return UrlUtil.getSuffix(src, "jpg")
-    }
-
-    @Throws(IOException::class, FileNotFoundException::class)
-    fun getEpubFile(book: Book): ZipFile {
-        val uri = book.getLocalUri()
-        if (uri.isContentScheme()) {
-            FileUtils.createFolderIfNotExist(downloadDir, cacheEpubFolderName)
-            val path = FileUtils.getPath(downloadDir, cacheEpubFolderName, book.originName)
-            val file = File(path)
-            val doc = DocumentFile.fromSingleUri(appCtx, uri)
-                ?: throw IOException("文件不存在")
-            if (!file.exists() || doc.lastModified() > book.latestChapterTime) {
-                LocalBook.getBookInputStream(book).use { inputStream ->
-                    FileOutputStream(file).use { outputStream ->
-                        inputStream.copyTo(outputStream)
-                    }
-                }
-            }
-            return ZipFile(file)
-        }
-        return ZipFile(uri.path)
     }
 
     /**
@@ -439,19 +413,17 @@ object BookHelp {
     /**
      * 读取章节内容
      */
-    fun getContent(book: Book, bookChapter: BookChapter): String? {
+    fun getCachedContent(book: Book, bookChapter: BookChapter): String? {
         val file = downloadDir.getFile(
             cacheFolderName,
             book.getFolderName(),
             bookChapter.getFileName()
         )
-        if (file.exists()) {
-            val string = file.readText()
-            if (string.isEmpty()) {
-                return null
-            }
-            return string
-        }
+        return if (file.isFile) file.readText().takeIf { it.isNotEmpty() } else null
+    }
+
+    fun getContent(book: Book, bookChapter: BookChapter): String? {
+        getCachedContent(book, bookChapter)?.let { return it }
         if (book.isLocal) {
             val string = LocalBook.getContent(book, bookChapter)
             if (string != null && book.isEpub) {
@@ -498,19 +470,6 @@ object BookHelp {
             )
             contentProcessor.removeSameTitleCache.add(fileName)
         }
-    }
-
-    /**
-     * 获取是否去除重复标题
-     */
-    fun removeSameTitle(book: Book, bookChapter: BookChapter): Boolean {
-        val path = FileUtils.getPath(
-            downloadDir,
-            cacheFolderName,
-            book.getFolderName(),
-            bookChapter.getFileName("nr")
-        )
-        return !File(path).exists()
     }
 
     /**

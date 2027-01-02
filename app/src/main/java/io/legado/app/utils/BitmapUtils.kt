@@ -61,53 +61,6 @@ object BitmapUtils {
         }
     }
 
-    /** 从path中获取Bitmap图片
-     * @param path 图片路径
-     * @return
-     */
-    @Throws(IOException::class)
-    fun decodeBitmap(path: String): Bitmap? {
-        val fis = FileInputStream(path)
-        return fis.use {
-            val opts = BitmapFactory.Options()
-            opts.inJustDecodeBounds = true
-
-            BitmapFactory.decodeFileDescriptor(fis.fd, null, opts)
-            opts.inSampleSize = computeSampleSize(opts, -1, 128 * 128)
-            opts.inJustDecodeBounds = false
-            BitmapFactory.decodeFileDescriptor(fis.fd, null, opts)
-        }
-    }
-
-    /**
-     * 以最省内存的方式读取本地资源的图片
-     * @param context 设备上下文
-     * @param resId 资源ID
-     * @return
-     */
-    fun decodeBitmap(context: Context, resId: Int): Bitmap? {
-        val opt = BitmapFactory.Options()
-        opt.inPreferredConfig = Config.RGB_565
-        return BitmapFactory.decodeResource(context.resources, resId, opt)
-    }
-
-    /**
-     * @param context 设备上下文
-     * @param resId 资源ID
-     * @param width
-     * @param height
-     * @return
-     */
-    fun decodeBitmap(context: Context, resId: Int, width: Int, height: Int): Bitmap? {
-        val op = BitmapFactory.Options()
-        // inJustDecodeBounds如果设置为true,仅仅返回图片实际的宽和高,宽和高是赋值给opts.outWidth,opts.outHeight;
-        op.inJustDecodeBounds = true
-        BitmapFactory.decodeResource(context.resources, resId, op) //获取尺寸信息
-        op.inSampleSize = calculateInSampleSize(op, width, height)
-        op.inJustDecodeBounds = false
-        return BitmapFactory.decodeResource(context.resources, resId, op)
-    }
-
     /**
      * @param context 设备上下文
      * @param fileNameInAssets Assets里面文件的名称
@@ -139,75 +92,6 @@ object BitmapUtils {
             inputStream.reset()
             op.inJustDecodeBounds = false
             BitmapFactory.decodeStream(inputStream, null, op)
-        }
-    }
-
-    /**
-     * @param options
-     * @param minSideLength
-     * @param maxNumOfPixels
-     * @return
-     * 设置恰当的inSampleSize是解决该问题的关键之一。BitmapFactory.Options提供了另一个成员inJustDecodeBounds。
-     * 设置inJustDecodeBounds为true后，decodeFile并不分配空间，但可计算出原始图片的长度和宽度，即opts.width和opts.height。
-     * 有了这两个参数，再通过一定的算法，即可得到一个恰当的inSampleSize。
-     * 查看Android源码，Android提供了下面这种动态计算的方法。
-     */
-    fun computeSampleSize(
-        options: BitmapFactory.Options,
-        minSideLength: Int,
-        maxNumOfPixels: Int
-    ): Int {
-        val initialSize = computeInitialSampleSize(options, minSideLength, maxNumOfPixels)
-        var roundedSize: Int
-        if (initialSize <= 8) {
-            roundedSize = 1
-            while (roundedSize < initialSize) {
-                roundedSize = roundedSize shl 1
-            }
-        } else {
-            roundedSize = (initialSize + 7) / 8 * 8
-        }
-        return roundedSize
-    }
-
-
-    private fun computeInitialSampleSize(
-        options: BitmapFactory.Options,
-        minSideLength: Int,
-        maxNumOfPixels: Int
-    ): Int {
-
-        val w = options.outWidth.toDouble()
-        val h = options.outHeight.toDouble()
-
-        val lowerBound = when (maxNumOfPixels) {
-            -1 -> 1
-            else -> ceil(sqrt(w * h / maxNumOfPixels)).toInt()
-        }
-
-        val upperBound = when (minSideLength) {
-            -1 -> 128
-            else -> min(
-                floor(w / minSideLength),
-                floor(h / minSideLength)
-            ).toInt()
-        }
-
-        if (upperBound < lowerBound) {
-            // return the larger one when there is no overlapping zone.
-            return lowerBound
-        }
-
-        return when {
-            maxNumOfPixels == -1 && minSideLength == -1 -> {
-                1
-            }
-            minSideLength == -1 -> {
-                lowerBound
-            }
-            else -> {
-                upperBound
-            }
         }
     }
 

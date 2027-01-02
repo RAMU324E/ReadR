@@ -1,10 +1,4 @@
 plugins {
-//    id "com.android.application"
-//    id 'org.jetbrains.kotlin.android'
-//    id 'kotlin-parcelize'
-//    //id 'kotlin-kapt'
-//    id 'com.google.devtools.ksp'
-
     alias libs.plugins.android.application
     alias libs.plugins.kotlin.android
     alias libs.plugins.kotlin.parcelize
@@ -14,8 +8,8 @@ plugins {
 apply from: 'download.gradle'
 
 def name = "ReadR"
-def version = "1.0.18"
-def fixedVersionCode = 10028
+def version = "1.0.19"
+def fixedVersionCode = 10029
 
 android {
     compileSdk = compile_sdk_version
@@ -56,15 +50,6 @@ android {
         buildConfigField "String", "Cronet_Version", "\"$CronetVersion\""
         buildConfigField "String", "Cronet_Main_Version", "\"$CronetMainVersion\""
 
-        javaCompileOptions {
-            annotationProcessorOptions {
-                arguments += [
-                        "room.incremental"     : "true",
-                        "room.expandProjection": "true",
-                        "room.schemaLocation"  : "$projectDir/schemas".toString()
-                ]
-            }
-        }
     }
     buildFeatures {
         buildConfig = true
@@ -131,7 +116,7 @@ android {
     }
     packaging {
         resources.excludes.addAll([
-                'DebugProbesKt.bin', 'log4j.properties', '**/*.proto',
+                'DebugProbesKt.bin', '**/*.proto',
                 'META-INF/*', 'META-INF/androidx/**'
         ])
     }
@@ -146,11 +131,6 @@ android {
     testOptions {
         unitTests.returnDefaultValues = true
     }
-    tasks.withType(JavaCompile).tap {
-        configureEach {
-            //options.compilerArgs << "-Xlint:unchecked"
-        }
-    }
 }
 
 androidComponents {
@@ -160,19 +140,15 @@ androidComponents {
 }
 
 dependencies {
-    //compileOnly "com.android.tools.build:gradle:$agp_version"
-    //noinspection GradleDependency,GradlePackageUpdate
-    //coreLibraryDesugaring('com.android.tools:desugar_jdk_libs_nio:2.0.4')
     coreLibraryDesugaring(libs.desugar)
     testImplementation(libs.junit)
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
     androidTestImplementation(libs.bundles.androidTest)
     //kotlin
-    //noinspection GradleDependency,DifferentStdlibGradleVersion
     implementation(libs.kotlin.stdlib)
 
 
     //协程
-    //def coroutines_version = '1.7.3'
     implementation(libs.bundles.coroutines)
 
 
@@ -200,12 +176,8 @@ dependencies {
 
     //media
     implementation(libs.media.media)
-    // For media playback using ExoPlayer
     implementation(libs.media3.exoplayer)
-    // For loading data using the OkHttp network stack
     implementation(libs.media3.datasource.okhttp)
-    // For exposing and controlling media sessions
-    //implementation "androidx.media3:media3-session:$media3_version"
 
     //Splitties
     implementation(libs.splitties.appctx)
@@ -215,7 +187,6 @@ dependencies {
     //room sql语句不高亮解决方法https://issuetracker.google.com/issues/234612964#comment6
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
-    //kapt("androidx.room:room-compiler:$room_version")
     ksp(libs.room.compiler)
     androidTestImplementation(libs.room.testing)
 
@@ -251,7 +222,6 @@ dependencies {
     implementation(libs.nanohttpd.websocket)
 
     //二维码
-    //noinspection GradleDependency
     implementation(libs.zxing.lite)
 
     //颜色选择
@@ -273,14 +243,9 @@ dependencies {
     implementation(libs.quick.chinese.transfer.core)
 
     //加解密类库,有些书源使用
-    //noinspection GradleDependency,GradlePackageUpdate
     implementation(libs.hutool.crypto)
 
     implementation libs.glide.recyclerview
 
     //LeakCanary, 内存泄露检测
-    //debugImplementation('com.squareup.leakcanary:leakcanary-android:2.7')
-
-    //com.github.AmrDeveloper:CodeView代码编辑已集成到应用内
-    //epubLib集成到应用内
 }

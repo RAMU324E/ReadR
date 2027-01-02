@@ -138,7 +138,6 @@ object RssParserDefault {
     private const val RSS_ITEM = "item"
     private const val RSS_ITEM_TITLE = "title"
     private const val RSS_ITEM_LINK = "link"
-    private const val RSS_ITEM_CATEGORY = "category"
     private const val RSS_ITEM_THUMBNAIL = "media:thumbnail"
     private const val RSS_ITEM_ENCLOSURE = "enclosure"
     private const val RSS_ITEM_DESCRIPTION = "description"

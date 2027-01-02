@@ -39,7 +39,7 @@ const responseCheckInterceptor = (resp: AxiosResponse) => {
 
 const axiosErrorInterceptor = (err: unknown) => {
   notification.error({
-    message: '后端连接失败，请检查阅读WEB服务或者设置其它可用链接',
+    message: '后端连接失败，请检查ReadR Web 服务或者设置其它可用链接',
     grouping: true,
   })
   throw err

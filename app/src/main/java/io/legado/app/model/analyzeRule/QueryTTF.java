@@ -531,10 +531,6 @@ public class QueryTTF {
             return byteBuffer.getInt();
         }
 
-        public int ReadInt32() {
-            return byteBuffer.getInt();
-        }
-
         public int ReadUInt16() {
             return byteBuffer.getShort() & 0xFFFF;
         }

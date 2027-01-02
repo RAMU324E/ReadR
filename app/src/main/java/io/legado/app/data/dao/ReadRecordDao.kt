@@ -41,9 +41,6 @@ interface ReadRecordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg readRecord: ReadRecord)
 
-    @Update
-    fun update(vararg record: ReadRecord)
-
     @Delete
     fun delete(vararg record: ReadRecord)
 

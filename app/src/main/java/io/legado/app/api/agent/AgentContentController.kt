@@ -27,7 +27,9 @@ import io.legado.app.help.book.isUmd
 import io.legado.app.help.book.isUpError
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.storage.resolveExternalDocumentFile
+import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
+import io.legado.app.service.BaseReadAloudService
 import io.legado.app.model.localBook.EpubFile
 import io.legado.app.model.localBook.MobiFile
 import io.legado.app.model.localBook.PdfFile
@@ -273,6 +275,7 @@ object AgentContentController {
         val sources = appDb.bookSourceDao.allPart
         val shelf = shelfBooks()
         mapOf(
+            "packageName" to appCtx.packageName,
             "appVersion" to BuildConfig.VERSION_NAME,
             "versionCode" to BuildConfig.VERSION_CODE,
             "webPort" to AppConfig.webPort,
@@ -517,6 +520,23 @@ object AgentContentController {
                     })
                 }
                 if (body.has("ttsEngine")) book.setTtsEngine(body.field("ttsEngine"))
+                if (body.has("translatedTtsEngine")) book.setTranslatedTtsEngine(body.field("translatedTtsEngine"))
+                if (body.has("translateMode")) {
+                    book.setTranslateMode(when (body.field("translateMode")?.lowercase()) {
+                        "off", "original", "0", null -> io.readr.app.translate.model.TranslationModes.MODE_OFF
+                        "replace", "translated", "1" -> io.readr.app.translate.model.TranslationModes.MODE_REPLACE
+                        "bilingual", "2" -> io.readr.app.translate.model.TranslationModes.MODE_BILINGUAL
+                        else -> error("无效的 translateMode")
+                    })
+                }
+                if (body.has("translateTtsMode")) {
+                    book.setTranslateTtsMode(when (body.field("translateTtsMode")?.lowercase()) {
+                        "translated", "chinese", "0", null -> io.readr.app.translate.model.TranslationModes.TTS_TRANSLATED_ONLY
+                        "original", "1" -> io.readr.app.translate.model.TranslationModes.TTS_ORIGINAL_ONLY
+                        "bilingual", "2" -> io.readr.app.translate.model.TranslationModes.TTS_BILINGUAL
+                        else -> error("无效的 translateTtsMode")
+                    })
+                }
             }
             else -> error("无效的 action")
         }
@@ -531,7 +551,18 @@ object AgentContentController {
                 false -> "original"
                 null -> "inherit"
             },
-            "ttsEngine" to book.getTtsEngine()
+            "ttsEngine" to book.getTtsEngine(),
+            "translatedTtsEngine" to book.getTranslatedTtsEngine(),
+            "translateMode" to when (book.getTranslateMode()) {
+                io.readr.app.translate.model.TranslationModes.MODE_REPLACE -> "replace"
+                io.readr.app.translate.model.TranslationModes.MODE_BILINGUAL -> "bilingual"
+                else -> "off"
+            },
+            "translateTtsMode" to when (book.getTranslateTtsMode()) {
+                io.readr.app.translate.model.TranslationModes.TTS_ORIGINAL_ONLY -> "original"
+                io.readr.app.translate.model.TranslationModes.TTS_BILINGUAL -> "bilingual"
+                else -> "translated"
+            },
         )
     }
 
@@ -542,14 +573,48 @@ object AgentContentController {
             when (action) {
                 "set_group" -> active.group = book.group
                 "set_overrides" -> {
-                    if (body.has("ttsEngine")) active.setTtsEngine(book.getTtsEngine())
+                    var reload = false
+                    var refreshTts = false
+                    if (body.has("ttsEngine")) {
+                        active.setTtsEngine(book.getTtsEngine())
+                        refreshTts = true
+                    }
+                    if (body.has("translatedTtsEngine")) {
+                        active.setTranslatedTtsEngine(book.getTranslatedTtsEngine())
+                        refreshTts = true
+                    }
+                    if (body.has("translateTtsMode")) {
+                        active.setTranslateTtsMode(book.getTranslateTtsMode())
+                        reload = true
+                        refreshTts = true
+                    }
                     if (body.has("readAloudRubyMode")) {
                         active.setReadAloudUseRuby(book.getReadAloudUseRubyOverride())
+                        reload = true
+                        refreshTts = true
+                    }
+                    if (body.has("translateMode")) {
+                        active.setTranslateMode(book.getTranslateMode())
+                        reload = true
+                        refreshTts = true
                     }
                     if (body.has("useReplaceRule")) {
                         active.config.useReplaceRule = book.readConfig?.useReplaceRule
-                        ReadBook.clearTextChapter()
-                        if (ReadBook.callBack != null) ReadBook.loadContent(resetPageOffset = true)
+                        reload = true
+                        refreshTts = true
+                    }
+                    if (reload) {
+                        if (ReadBook.callBack != null || BaseReadAloudService.isRun) {
+                            ReadBook.loadContent(resetPageOffset = false, preserveReadAloud = true) {
+                                if (refreshTts && BaseReadAloudService.isRun) {
+                                    ReadAloud.upReadAloudClass(true)
+                                }
+                            }
+                        } else {
+                            ReadBook.clearTextChapter()
+                        }
+                    } else if (refreshTts && BaseReadAloudService.isRun) {
+                        ReadAloud.upReadAloudClass(true)
                     }
                 }
                 "update_progress" -> {

@@ -409,7 +409,8 @@ object CacheBook {
             semaphore: Semaphore?,
             preserveReadAloud: Boolean,
             expectedNavGen: Long,
-            resetPageOffset: Boolean = false
+            resetPageOffset: Boolean = false,
+            success: (() -> Unit)? = null
         ) {
             if (onDownloadSet.contains(chapter.index)) {
                 return
@@ -428,14 +429,14 @@ object CacheBook {
                 onSuccess(chapter)
                 ReadBook.downloadedChapters.add(chapter.index)
                 ReadBook.downloadFailChapters.remove(chapter.index)
-                downloadFinish(chapter, content, resetPageOffset, preserveReadAloud, expectedNavGen)
+                downloadFinish(chapter, content, resetPageOffset, preserveReadAloud, expectedNavGen, success = success)
             }.onError {
                 onError(chapter, it)
                 ReadBook.downloadFailChapters[chapter.index] =
                     (ReadBook.downloadFailChapters[chapter.index] ?: 0) + 1
                 downloadFinish(
                     chapter, "获取正文失败\n${it.localizedMessage}", resetPageOffset,
-                    preserveReadAloud, expectedNavGen
+                    preserveReadAloud, expectedNavGen, success = success
                 )
             }.onCancel {
                 onCancel(chapter.index)
@@ -451,12 +452,14 @@ object CacheBook {
             resetPageOffset: Boolean = false,
             preserveReadAloud: Boolean = false,
             expectedNavGen: Long = 0L,
-            canceled: Boolean = false
+            canceled: Boolean = false,
+            success: (() -> Unit)? = null
         ) {
             if (ReadBook.book?.bookUrl == book.bookUrl) {
                 ReadBook.contentLoadFinish(
                     book, chapter, content,
                     resetPageOffset = resetPageOffset,
+                    success = success,
                     canceled = canceled,
                     preserveReadAloud = preserveReadAloud,
                     expectedNavGen = expectedNavGen

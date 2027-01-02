@@ -20,6 +20,7 @@ import io.legado.app.ui.book.read.page.entities.column.RubyColumn
 import io.legado.app.ui.book.read.page.entities.column.TextColumn
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.book.read.page.provider.TypographyStyleHelper
+import io.readr.app.translate.model.TranslationModes
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
 import io.legado.app.utils.canvasrecorder.recordIfNeededThenDraw
@@ -62,6 +63,8 @@ data class TextLine(
     var isTitleFirstLine: Boolean = false,
     var isTitleLastLine: Boolean = false,
     var isTitleCentered: Boolean = false,
+    var translationRole: Byte = TranslationModes.ROLE_NORMAL,
+    override var speakRole: Byte = TranslationModes.SPEAK_ORIGINAL,
 ) : ReadAloudLine {
 
     val columns: List<BaseColumn> get() = textColumns
@@ -108,10 +111,6 @@ data class TextLine(
 
     fun getColumnReverseAt(index: Int, offset: Int = 0): BaseColumn {
         return textColumns[textColumns.lastIndex - offset - index]
-    }
-
-    fun getColumnsCount(): Int {
-        return textColumns.size
     }
 
     fun upTopBottom(durY: Float, textHeight: Float, fontMetrics: FontMetrics) {
@@ -221,6 +220,8 @@ data class TextLine(
     private fun fastDrawTextLine(view: ContentTextView, canvas: Canvas) {
         val textPaint = if (isTitle) {
             ChapterProvider.titlePaint
+        } else if (translationRole == TranslationModes.ROLE_SECONDARY) {
+            ChapterProvider.subContentPaint
         } else {
             ChapterProvider.contentPaint
         }
@@ -232,6 +233,7 @@ data class TextLine(
                 ChapterProvider.quoteColors.enabled
             paint.color = when {
                 isReadAloud -> ThemeStore.accentColor
+                translationRole == TranslationModes.ROLE_SECONDARY -> ChapterProvider.quoteColors.softText
                 quoted -> ChapterProvider.resolveQuoteColor(quoteLineKind)
                 else -> ReadBookConfig.textColor
             }

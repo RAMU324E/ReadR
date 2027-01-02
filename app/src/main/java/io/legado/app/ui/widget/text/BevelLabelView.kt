@@ -9,7 +9,6 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
 import androidx.annotation.ColorInt
-import androidx.annotation.IntDef
 import io.legado.app.R
 import io.legado.app.lib.theme.accentColor
 
@@ -79,11 +78,6 @@ class BevelLabelView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         mPaint.color = mBgColor
         drawBackgroundText(canvas)
-    }
-
-    fun setMode(@BevelLabelMode mode: Int) {
-        mMode = mode
-        invalidate()
     }
 
     fun setTextColor(@ColorInt color: Int) {
@@ -340,13 +334,5 @@ class BevelLabelView @JvmOverloads constructor(
         )
             .toInt()
     }
-
-    @Target(AnnotationTarget.VALUE_PARAMETER)
-    @Retention(AnnotationRetention.SOURCE)
-    @IntDef(
-        MODE_LEFT_BOTTOM, MODE_LEFT_BOTTOM_FILL, MODE_LEFT_TOP, MODE_LEFT_TOP_FILL,
-        MODE_RIGHT_BOTTOM, MODE_RIGHT_BOTTOM_FILL, MODE_RIGHT_TOP, MODE_RIGHT_TOP_FILL
-    )
-    annotation class BevelLabelMode
 
 }

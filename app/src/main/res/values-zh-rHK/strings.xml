@@ -649,6 +649,8 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="chinese_converter">中文簡繁體轉換</string>
     <string name="change_icon_error">圖標為矢量圖標，Android8.0 以前不支持</string>
     <string name="aloud_config">朗讀設置</string>
+    <string name="ai_translate_and_mcp">AI 翻譯與 MCP</string>
+    <string name="ai_translate_setting_s">章節精譯、提示詞預設、雙語對照與外部 MCP</string>
     <string name="main_activity">主界面</string>
     <string name="selectText">長按選擇文本</string>
     <string name="header">頁眉</string>

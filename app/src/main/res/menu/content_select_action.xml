@@ -3,12 +3,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
-        android:id="@+id/menu_replace"
-        android:title="@string/replace" />
-
-    <item
         android:id="@+id/menu_copy"
         android:title="@android:string/copy" />
+
+    <item
+        android:id="@+id/menu_translate_ai"
+        android:title="@string/translate_ai" />
 
     <item
         android:id="@+id/menu_bookmark"
@@ -19,21 +19,26 @@
         android:title="@string/read_aloud" />
 
     <item
-        android:id="@+id/menu_dict"
-        android:title="@string/dict" />
+        android:id="@+id/menu_search_content"
+        android:title="@string/search_content" />
 
     <item
-        android:id="@+id/menu_search_content"
-        android:title="@string/search_content"
+        android:id="@+id/menu_dict"
+        android:title="@string/dict"
         app:showAsAction="never" />
 
     <item
-        android:id="@+id/menu_browser"
-        android:title="@string/browser"
+        android:id="@+id/menu_replace"
+        android:title="@string/replace"
         app:showAsAction="never" />
 
     <item
         android:id="@+id/menu_share_str"
         android:title="@string/share"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_browser"
+        android:title="@string/browser"
         app:showAsAction="never" />
 </menu>

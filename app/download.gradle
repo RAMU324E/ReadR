@@ -59,31 +59,12 @@ tasks.register('downloadARMv7', Download) {
     onlyIfModified true
 }
 /**
- * 下载Cronet的x86_64 so
- */
-tasks.register('downloadX86_64', Download) {
-    src BASE_PATH + "libs/x86_64/libcronet." + CronetVersion + ".so"
-    dest soPath + "/x86_64.so"
-    overwrite true
-    onlyIfModified true
-}
-/**
- * 下载Cronet的x86 so
- */
-tasks.register('downloadX86', Download) {
-    src BASE_PATH + "libs/x86/libcronet." + CronetVersion + ".so"
-    dest soPath + "/x86.so"
-    overwrite true
-    onlyIfModified true
-}
-
-/**
  * 更新Cronet版本时执行这个task
  * 先更改gradle.properties 里面的版本号，然后再执行
  * gradlew app:downloadCronet
  */
 tasks.register('downloadCronet') {
-    dependsOn downloadJar, downloadARM64, downloadARMv7, downloadX86_64, downloadX86
+    dependsOn downloadJar, downloadARM64, downloadARMv7
 
     doLast {
         StringBuilder sb = new StringBuilder("{")

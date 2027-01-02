@@ -711,8 +711,9 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
             ReadBook.book?.let { book ->
                 return book.createBookMark().apply {
                     chapterIndex = page.chapterIndex
-                    chapterPos = chapter.getReadLength(page.index) +
-                            page.getPosByLineColumn(selectStart.lineIndex, selectStart.columnIndex)
+                    val displayPos = chapter.getReadLength(page.index) +
+                        page.getPosByLineColumn(selectStart.lineIndex, selectStart.columnIndex)
+                    chapterPos = chapter.positionMapper.displayToSourcePos(displayPos)
                     chapterName = chapter.title
                     bookText = getSelectedText()
                 }

@@ -58,7 +58,7 @@ object RssSourceController {
         val url = parameters["url"]?.firstOrNull()
         val returnData = ReturnData()
         if (url.isNullOrEmpty()) {
-            return returnData.setErrorMsg("参数url不能为空，请指定书源地址")
+            return returnData.setErrorMsg("参数url不能为空，请指定订阅源地址")
         }
         val source = appDb.rssSourceDao.getByKey(url)
             ?: return returnData.setErrorMsg("未找到源，请检查源地址")

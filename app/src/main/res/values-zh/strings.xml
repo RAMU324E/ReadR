@@ -1,8 +1,9 @@
 <resources>
+    <string name="translate_ai">AI 翻译</string>
     <!--App-->
     <string name="app_name">ReadR</string>
     <string name="receiving_shared_label">ReadR·搜索</string>
-    <string name="tip_perm_request_storage">阅读需要访问存储卡权限，请前往“设置”—“应用权限”，打开所需权限</string>
+    <string name="tip_perm_request_storage">ReadR 需要访问存储卡权限，请前往“设置”—“应用权限”，打开所需权限</string>
 
     <!--Other-->
     <string name="menu_backup">Home</string>
@@ -48,7 +49,7 @@
     <string name="recent_reading">最近阅读</string>
     <string name="last_read">最后阅读</string>
     <string name="update_log">更新日志</string>
-    <string name="bookshelf_empty">书架还空着，先去搜索书籍或从发现里添加吧！</string>
+    <string name="bookshelf_empty">书架还空着，点击右上角导入本地书籍（EPUB / TXT）或搜索添加吧。</string>
     <string name="action_search">搜索</string>
     <string name="action_download">下载</string>
     <string name="layout_list">列表</string>
@@ -90,9 +91,7 @@
     <string name="offline_cache_t">离线缓存</string>
     <string name="offline_cache_s">缓存选择的章节到本地</string>
     <string name="change_origin">换源</string>
-    <string name="about_description">
-        \u3000\u3000这是一款使用 Kotlin 全新开发的开源的阅读软件，欢迎您的加入。
-    </string>
+    <string name="about_description">专注本地 EPUB/TXT 精排、日语振假名、AI 情感朗读与双语精译的阅读器。</string>
     <string name="app_share_description">ReadR 下载地址：
 https://github.com/RAMU324E/ReadR/releases</string>
     <string name="pt_background_verification">后台校验书源</string>
@@ -403,7 +402,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="login">登录</string>
     <string name="login_source">登录 %s</string>
     <string name="success">成功</string>
-    <string name="source_no_login">当前源没有配置登陆地址</string>
+    <string name="source_no_login">当前源没有配置登录地址</string>
     <string name="no_prev_page">没有上一页</string>
     <string name="no_next_page">没有下一页</string>
 
@@ -560,7 +559,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="web_menu">Web 服务</string>
     <string name="web_port_title">Web 端口</string>
     <string name="web_port_summary">当前端口 %s</string>
-    <string name="agent_api_title">Agent / MCP 接口</string>
+    <string name="agent_api_title">对外 Agent / MCP 控制接口</string>
     <string name="agent_api_summary">开启 Web 服务后，允许 AI 助手通过 Token 访问 ReadR 本地接口。</string>
     <string name="agent_api_token">Agent API Token</string>
     <string name="agent_loopback_only">仅限本机 USB / ADB 访问</string>
@@ -673,6 +672,8 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="change_icon_error">图标为矢量图标，Android 8.0 以前不支持</string>
     <string name="aloud_config">朗读设置</string>
     <string name="tts_setting_s">管理在线 TTS 引擎、全局默认音色、语速与播放选项</string>
+    <string name="ai_translate_and_mcp">AI 翻译与 MCP</string>
+    <string name="ai_translate_setting_s">章节精译、提示词预设、双语对照与外部 MCP</string>
     <string name="tts_global_engine">全局默认引擎</string>
     <string name="tts_add_http_engine">新建在线朗读引擎</string>
     <string name="tts_add_http_engine_s">使用模板快速配置 MiMo / OpenAI / xAI / 自定义语音接口并试听</string>
@@ -734,7 +735,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="tts_emotion_mimo">MiMo</string>
     <string name="tts_emotion_style_var">变量风格</string>
     <string name="tts_emotion_style_options">可选风格值（逗号分隔，首个候选值也会作为默认风格；留空则输出自由情绪指令；模板中用 {{speakStyle}} 引用）</string>
-    <string name="tts_emotion_style_hint">zh_succubus_qwen_vivid, zh_succubus_qwen_gentle, zh_succubus_qwen_soft</string>
+    <string name="tts_emotion_style_hint">narrator_calm, dialogue_lively, whisper_soft</string>
     <string name="tts_auth_mode">认证</string>
     <string name="tts_auth_none">无认证</string>
     <string name="tts_auth_xi_api_key">xi-api-key</string>
@@ -794,7 +795,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="btn_default_s">默认</string>
     <string name="main_menu">返回菜单</string>
     <string name="request_permission">点击授予权限</string>
-    <string name="tip_local_perm_request_storage">阅读需要访问存储卡权限，请点击下方的“授予权限”按钮，或前往“设置”—“应用权限”，打开所需权限。如果授予权限后仍然不正常，请点击右上角的“选择文件夹”，使用系统文件夹选择器。</string>
+    <string name="tip_local_perm_request_storage">ReadR 需要访问存储卡权限，请点击下方的“授予权限”按钮，或前往“设置”—“应用权限”，打开所需权限。如果授予权限后仍然不正常，请点击右上角的“选择文件夹”，使用系统文件夹选择器。</string>
     <string name="alouding_disable">全文朗读中不能朗读选中文字</string>
     <string name="read_body_to_lh">扩展到刘海</string>
     <string name="toc_updateing">更新目录中</string>
@@ -1060,7 +1061,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="welcome_style">启动界面样式</string>
     <string name="welcome_style_summary">启动界面图片和是否显示文字等</string>
     <string name="show_welcome_text">显示文字</string>
-    <string name="welcome_text">阅读|享受美好时光</string>
+    <string name="welcome_text">ReadR | 沉浸阅读时光</string>
     <string name="custom_welcome">自定义欢迎页</string>
     <string name="custom_welcome_summary">是否使用自定义欢迎页</string>
     <string name="show_icon">显示图标</string>
@@ -1168,7 +1169,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="tip_divider_color">分隔线颜色</string>
     <string name="same_title_removed">移除重复标题</string>
     <string name="update_book_fail">更新失败</string>
-    <string name="notification_permission_rationale">阅读需要发送通知来显示朗读控制和下载进度</string>
+    <string name="notification_permission_rationale">ReadR 需要发送通知来显示朗读控制和下载进度</string>
     <string name="webdav_after_local_restore_confirm">webDav书源比本地新,是否恢复</string>
     <string name="c_whitelist">白名单(contentWhitelist)</string>
     <string name="c_blacklist">黑名单(contentBlacklist)</string>
@@ -1254,7 +1255,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="font_weight_text">中/粗/细</string>
     <string name="keep_swipe_tip">继续滑动以加载下一章…</string>
     <string name="enable_optimize_render">启用绘制优化</string>
-    <string name="ignore_battery_permission_rationale">阅读需要请求后台权限以保持服务正常运行</string>
+    <string name="ignore_battery_permission_rationale">ReadR 需要请求后台权限以保持服务正常运行</string>
     <string name="simulated_reading">模拟追读</string>
     <string name="switch_on">开关</string>
     <string name="start_from">开始日期</string>
@@ -1264,7 +1265,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="stream_read_aloud_audio_summary">即边下边播，网络不好时播放会断断续续，仅TTS源有效</string>
     <string name="pause_read_aloud_while_phone_calls_title">来电期间暂停朗读</string>
     <string name="pause_read_aloud_while_phone_calls_summary">在通话期间暂停朗读，需要读取手机状态权限</string>
-    <string name="read_aloud_read_phone_state_permission_rationale">阅读需要读取手机状态实现来电期间暂停朗读功能</string>
+    <string name="read_aloud_read_phone_state_permission_rationale">ReadR 需要读取手机状态实现来电期间暂停朗读功能</string>
     <string name="read_aloud_by_media_button_title">耳机按键启动朗读</string>
     <string name="read_aloud_by_media_button_summary">通过耳机按键来启动朗读</string>
     <string name="group_sources_by_domain">按域名分组显示</string>

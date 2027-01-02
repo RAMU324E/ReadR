@@ -64,22 +64,6 @@ data class SearchScope(private var scope: String) {
             return scope
         }
 
-    /**
-     * 搜索范围显示
-     */
-    val displayNames: List<String>
-        get() {
-            val list = arrayListOf<String>()
-            if (scope.contains("::")) {
-                list.add(scope.substringBefore("::"))
-            } else {
-                scope.splitNotBlank(",").forEach {
-                    list.add(it)
-                }
-            }
-            return list
-        }
-
     fun remove(scope: String) {
         if (isSource()) {
             this.scope = ""

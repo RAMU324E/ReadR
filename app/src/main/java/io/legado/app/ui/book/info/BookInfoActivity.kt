@@ -42,7 +42,6 @@ import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.model.BookCover
 import io.legado.app.model.remote.RemoteBookWebDav
-import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.book.audio.AudioPlayActivity
 import io.legado.app.ui.book.changecover.ChangeCoverDialog
 import io.legado.app.ui.book.changesource.ChangeBookSourceDialog
@@ -56,6 +55,7 @@ import io.legado.app.ui.book.source.edit.BookSourceEditActivity
 import io.legado.app.ui.book.toc.TocActivityResult
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.login.SourceLoginActivity
+import io.readr.app.translate.ui.TranslateControlDialog
 import io.legado.app.ui.widget.dialog.PhotoDialog
 import io.legado.app.ui.widget.dialog.VariableDialog
 import io.legado.app.ui.widget.dialog.WaitDialog
@@ -151,7 +151,7 @@ class BookInfoActivity :
     }
     private var chapterChanged = false
     private val waitDialog by lazy { WaitDialog(this) }
-    private var editMenuItem: MenuItem? = null
+    private var optionsMenu: Menu? = null
     private val book get() = viewModel.getBook(false)
 
     override val binding by viewBinding(ActivityBookInfoBinding::inflate)
@@ -204,35 +204,63 @@ class BookInfoActivity :
         viewModel.bookData.observe(this) { showBook(it) }
         viewModel.chapterListData.observe(this) { upLoading(false, it) }
         viewModel.waitDialogData.observe(this) { upWaitDialogStatus(it) }
+        supportFragmentManager.setFragmentResultListener(
+            TranslateControlDialog.RESULT_DISMISSED,
+            this
+        ) { _, _ ->
+            val cur = viewModel.bookData.value ?: return@setFragmentResultListener
+            lifecycleScope.launch {
+                val dbBook = withContext(IO) { appDb.bookDao.getBook(cur.bookUrl) } ?: return@launch
+                cur.readConfig = dbBook.readConfig?.copy()
+                viewModel.bookData.postValue(cur)
+            }
+        }
         viewModel.initData(intent)
         initViewEvent()
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.book_info, menu)
-        editMenuItem = menu.findItem(R.id.menu_edit)
+        optionsMenu = menu
+        upMenu()
         return super.onCompatCreateOptionsMenu(menu)
     }
 
+    private fun upMenu() {
+        val menu = optionsMenu ?: return
+        val book = viewModel.bookData.value
+        val isLocal = book?.isLocal == true
+        menu.findItem(R.id.menu_edit)?.isVisible = viewModel.inBookshelf
+        menu.findItem(R.id.menu_translate_ai)?.isVisible =
+            book != null && viewModel.inBookshelf && !book.isAudio && !book.isImage
+        menu.findItem(R.id.menu_share_it)?.isVisible = book != null && !isLocal
+    }
+
     override fun onMenuOpened(featureId: Int, menu: Menu): Boolean {
+        optionsMenu = menu
+        upMenu()
+        val book = viewModel.bookData.value
+        val isLocal = book?.isLocal == true
         menu.findItem(R.id.menu_can_update)?.isChecked =
-            viewModel.bookData.value?.canUpdate ?: true
+            book?.canUpdate ?: true
         menu.findItem(R.id.menu_split_long_chapter)?.isChecked =
-            viewModel.bookData.value?.getSplitLongChapter() ?: true
+            book?.getSplitLongChapter() ?: true
         menu.findItem(R.id.menu_login)?.isVisible =
             !viewModel.bookSource?.loginUrl.isNullOrBlank()
+        menu.findItem(R.id.menu_top)?.isVisible =
+            viewModel.inBookshelf
         menu.findItem(R.id.menu_set_source_variable)?.isVisible =
             viewModel.bookSource != null
         menu.findItem(R.id.menu_set_book_variable)?.isVisible =
             viewModel.bookSource != null
+        menu.findItem(R.id.menu_copy_book_url)?.isVisible = !isLocal
+        menu.findItem(R.id.menu_copy_toc_url)?.isVisible = !isLocal
         menu.findItem(R.id.menu_can_update)?.isVisible =
             viewModel.bookSource != null
         menu.findItem(R.id.menu_split_long_chapter)?.isVisible =
-            viewModel.bookData.value?.isLocalTxt ?: false
+            book?.isLocalTxt ?: false
         menu.findItem(R.id.menu_upload)?.isVisible =
-            viewModel.bookData.value?.isLocal ?: false
-        menu.findItem(R.id.menu_delete_alert)?.isChecked =
-            LocalConfig.bookInfoDeleteAlert
+            isLocal && AppWebDav.defaultBookWebDav != null
         return super.onMenuOpened(featureId, menu)
     }
 
@@ -289,7 +317,13 @@ class BookInfoActivity :
             }
 
             R.id.menu_clear_cache -> viewModel.clearCache()
-            R.id.menu_log -> showDialogFragment<AppLogDialog>()
+            R.id.menu_translate_ai -> viewModel.getBook()?.let { book ->
+                if (!viewModel.inBookshelf || book.isAudio || book.isImage) return@let
+                if (supportFragmentManager.findFragmentByTag("translate") == null) {
+                    TranslateControlDialog.newInstance(book.bookUrl)
+                        .show(supportFragmentManager, "translate")
+                }
+            }
             R.id.menu_split_long_chapter -> {
                 upLoading(true)
                 viewModel.getBook()?.let {
@@ -300,7 +334,6 @@ class BookInfoActivity :
                 if (!item.isChecked) longToastOnUi(R.string.need_more_time_load_content)
             }
 
-            R.id.menu_delete_alert -> LocalConfig.bookInfoDeleteAlert = !item.isChecked
             R.id.menu_upload -> {
                 viewModel.getBook()?.let { book ->
                     book.getRemoteUrl()?.let {
@@ -440,7 +473,7 @@ class BookInfoActivity :
         } else {
             binding.tvShelf.text = getString(R.string.add_to_bookshelf)
         }
-        editMenuItem?.isVisible = viewModel.inBookshelf
+        upMenu()
     }
 
     private fun upGroup(groupId: Long) {
@@ -628,39 +661,32 @@ class BookInfoActivity :
     @SuppressLint("InflateParams")
     private fun deleteBook() {
         viewModel.getBook()?.let {
-            if (LocalConfig.bookInfoDeleteAlert) {
-                alert(
-                    titleResource = R.string.draw,
-                    messageResource = R.string.sure_del
-                ) {
-                    var checkBox: CheckBox? = null
-                    if (it.isLocal) {
-                        checkBox = CheckBox(this@BookInfoActivity).apply {
-                            setText(R.string.delete_book_file)
-                            isChecked = LocalConfig.deleteBookOriginal
-                        }
-                        val view = LinearLayout(this@BookInfoActivity).apply {
-                            setPadding(16.dpToPx(), 0, 16.dpToPx(), 0)
-                            addView(checkBox)
-                        }
-                        customView { view }
+            alert(
+                titleResource = R.string.draw,
+                messageResource = R.string.sure_del
+            ) {
+                var checkBox: CheckBox? = null
+                if (it.isLocal) {
+                    checkBox = CheckBox(this@BookInfoActivity).apply {
+                        setText(R.string.delete_book_file)
+                        isChecked = LocalConfig.deleteBookOriginal
                     }
-                    yesButton {
-                        if (checkBox != null) {
-                            LocalConfig.deleteBookOriginal = checkBox.isChecked
-                        }
-                        viewModel.delBook(LocalConfig.deleteBookOriginal) {
-                            setResult(RESULT_OK)
-                            finish()
-                        }
+                    val view = LinearLayout(this@BookInfoActivity).apply {
+                        setPadding(16.dpToPx(), 0, 16.dpToPx(), 0)
+                        addView(checkBox)
                     }
-                    noButton()
+                    customView { view }
                 }
-            } else {
-                viewModel.delBook(LocalConfig.deleteBookOriginal) {
-                    setResult(RESULT_OK)
-                    finish()
+                yesButton {
+                    if (checkBox != null) {
+                        LocalConfig.deleteBookOriginal = checkBox.isChecked
+                    }
+                    viewModel.delBook(LocalConfig.deleteBookOriginal) {
+                        setResult(RESULT_OK)
+                        finish()
+                    }
                 }
+                noButton()
             }
         }
     }

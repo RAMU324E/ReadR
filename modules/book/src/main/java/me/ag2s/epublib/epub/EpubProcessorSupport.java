@@ -91,8 +91,6 @@ public class EpubProcessorSupport {
             XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
             factory.setValidating(true);
             result = factory.newSerializer();
-
-            //result = new KXmlSerializer();
             result.setFeature(
                     "http://xmlpull.org/v1/doc/features.html#indent-output", true);
             result.setOutput(out);
@@ -114,11 +112,6 @@ public class EpubProcessorSupport {
      */
     public static EntityResolver getEntityResolver() {
         return new EntityResolverImpl();
-    }
-
-    @SuppressWarnings("unused")
-    public DocumentBuilderFactory getDocumentBuilderFactory() {
-        return documentBuilderFactory;
     }
 
     /**

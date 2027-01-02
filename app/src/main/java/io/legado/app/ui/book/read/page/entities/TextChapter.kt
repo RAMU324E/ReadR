@@ -8,6 +8,8 @@ import io.legado.app.data.entities.ReplaceRule
 import io.legado.app.help.book.BookContent
 import io.legado.app.ui.book.read.page.provider.LayoutProgressListener
 import io.legado.app.ui.book.read.page.provider.TextChapterLayout
+import io.readr.app.translate.model.PositionMapper
+import io.readr.app.translate.model.TranslationModes
 import io.legado.app.utils.fastBinarySearchBy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -30,6 +32,8 @@ data class TextChapter(
     //起效的替换规则
     val effectiveReplaceRules: List<ReplaceRule>?
 ) : LayoutProgressListener, ReadAloudPages {
+
+    var positionMapper: PositionMapper = PositionMapper.IDENTITY
 
     private val textPages = arrayListOf<TextPage>()
     val pages: List<TextPage> get() = textPages
@@ -122,14 +126,6 @@ data class TextChapter(
     fun getReadLength(pageIndex: Int): Int {
         if (pageIndex < 0) return 0
         return pages[min(pageIndex, lastIndex)].chapterPosition
-        /*
-        var length = 0
-        val maxIndex = min(pageIndex, pages.size)
-        for (index in 0 until maxIndex) {
-            length += pages[index].charSize
-        }
-        return length
-        */
     }
 
     /**
@@ -165,43 +161,6 @@ data class TextChapter(
             stringBuilder.append(it.text)
         }
         return stringBuilder.toString()
-    }
-
-    /**
-     * @return 获取未读文字
-     */
-    fun getUnRead(pageIndex: Int): String {
-        val stringBuilder = StringBuilder()
-        if (pages.isNotEmpty()) {
-            for (index in pageIndex..pages.lastIndex) {
-                stringBuilder.append(pages[index].text)
-            }
-        }
-        return stringBuilder.toString()
-    }
-
-    /**
-     * @return 需要朗读的文本列表
-     * @param pageIndex 起始页
-     * @param pageSplit 是否分页
-     * @param startPos 从当前页什么地方开始朗读
-     */
-    fun getNeedReadAloud(
-        pageIndex: Int,
-        pageSplit: Boolean,
-        startPos: Int,
-        pageEndIndex: Int = pages.lastIndex
-    ): String {
-        val stringBuilder = StringBuilder()
-        if (pages.isNotEmpty()) {
-            for (index in pageIndex..min(pageEndIndex, pages.lastIndex)) {
-                stringBuilder.append(pages[index].text)
-                if (pageSplit && !stringBuilder.endsWith("\n")) {
-                    stringBuilder.append("\n")
-                }
-            }
-        }
-        return stringBuilder.substring(startPos).toString()
     }
 
     override fun linesAt(index: Int): List<TextLine> = pages[index].lines
@@ -252,17 +211,6 @@ data class TextChapter(
             }
         }
         return index
-        /*
-        var length = 0
-        for (i in pages.indices) {
-            val page = pages[i]
-            length += page.charSize
-            if (length > charIndex) {
-                return page.index
-            }
-        }
-        return pages.lastIndex
-        */
     }
 
     fun clearSearchResult() {
@@ -365,6 +313,7 @@ internal interface ReadAloudLine {
     val readAloudText: String
     val readAloudSpeakToDisplayMap: IntArray
     val readAloudDisplayToSpeakMap: IntArray
+    val speakRole: Byte
     val paragraphNum: Int
     val isParagraphEnd: Boolean
 }
@@ -477,7 +426,8 @@ internal interface ReadAloudPages {
             displayText = displayText,
             speakText = speakText,
             speakToDisplayMap = speakToDisplayMap,
-            displayToSpeakMap = displayToSpeakMap
+            displayToSpeakMap = displayToSpeakMap,
+            speakRole = lines.firstOrNull()?.speakRole ?: TranslationModes.SPEAK_NONE
         )
     }
 

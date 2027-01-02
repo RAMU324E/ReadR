@@ -4,8 +4,6 @@ import org.w3c.dom.Document;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -14,9 +12,6 @@ import java.util.zip.ZipInputStream;
 
 import javax.xml.parsers.DocumentBuilder;
 
-import me.ag2s.epublib.Constants;
-import me.ag2s.epublib.domain.MediaType;
-import me.ag2s.epublib.domain.MediaTypes;
 import me.ag2s.epublib.domain.Resource;
 import me.ag2s.epublib.epub.EpubProcessorSupport;
 
@@ -35,12 +30,6 @@ public class ResourceUtil {
      * @return 返回Resource
      */
     public static Resource createChapterResource(String title, String txt, String model, String href) {
-        //String[] title_list = title.split("\\s+", 2);
-        //String title_part1 = title_list[0];
-        //String title_part2 = "";
-        //if (title_list.length == 2) {
-        //    title_part2 = title_list[1];
-        //}
         String ori_title = title;
         title = title.replaceFirst("\\s+", "</span><br />");
         if (title.contains("</span>")) {
@@ -48,8 +37,6 @@ public class ResourceUtil {
         }
         String html = model.replace("{title}", title)
                 .replace("{ori_title}", ori_title)
-                //.replace("{title_part1}", title_part1)
-                //.replace("{title_part2}", title_part2)
                 .replace("{content}", StringUtil.formatHtml(txt));
         return new Resource(html.getBytes(), href);
     }
@@ -61,41 +48,6 @@ public class ResourceUtil {
                 .replace("{wordCount}", wordCount == null ? "" : wordCount)
                 .replace("{intro}", StringUtil.formatHtml(intro == null ? "" : intro));
         return new Resource(html.getBytes(), href);
-    }
-
-    /**
-     * 快速从File创建Resource
-     *
-     * @param file File
-     * @return Resource
-     * @throws IOException IOException
-     */
-
-    @SuppressWarnings("unused")
-    public static Resource createResource(File file) throws IOException {
-        if (file == null) {
-            return null;
-        }
-        MediaType mediaType = MediaTypes.determineMediaType(file.getName());
-        byte[] data = IOUtil.toByteArray(new FileInputStream(file));
-        return new Resource(data, mediaType);
-    }
-
-
-    /**
-     * 创建一个只带标题的HTMl类型的Resource,常用于封面页，大卷页
-     *
-     * @param title v
-     * @param href  v
-     * @return a resource with as contents a html page with the given title.
-     */
-    @SuppressWarnings("unused")
-    public static Resource createResource(String title, String href) {
-        String content =
-                "<html><head><title>" + title + "</title></head><body><h1>" + title
-                        + "</h1></body></html>";
-        return new Resource(null, content.getBytes(), href, MediaTypes.XHTML,
-                Constants.CHARACTER_ENCODING);
     }
 
     /**
@@ -116,21 +68,6 @@ public class ResourceUtil {
                                           InputStream zipInputStream) throws IOException {
         return new Resource(zipInputStream, name);
 
-    }
-
-    /**
-     * Converts a given string from given input character encoding to the requested output character encoding.
-     *
-     * @param inputEncoding  v
-     * @param outputEncoding v
-     * @param input          v
-     * @return the string from given input character encoding converted to the requested output character encoding.
-     * @throws UnsupportedEncodingException v
-     */
-    @SuppressWarnings("unused")
-    public static byte[] recode(String inputEncoding, String outputEncoding,
-                                byte[] input) throws UnsupportedEncodingException {
-        return new String(input, inputEncoding).getBytes(outputEncoding);
     }
 
     /**

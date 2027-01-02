@@ -21,17 +21,6 @@ class RssViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    fun bottomSource(vararg sources: RssSource) {
-        execute {
-            sources.sortBy { it.customOrder }
-            val maxOrder = appDb.rssSourceDao.maxOrder + 1
-            val array = Array(sources.size) {
-                sources[it].copy(customOrder = maxOrder + it)
-            }
-            appDb.rssSourceDao.update(*array)
-        }
-    }
-
     fun del(vararg rssSource: RssSource) {
         execute {
             SourceHelp.deleteRssSources(rssSource.toList())

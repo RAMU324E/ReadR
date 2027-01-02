@@ -22,7 +22,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
-import android.media.MediaPlayer
 import android.util.AttributeSet
 import android.view.View
 import io.legado.app.utils.DebugLog
@@ -33,11 +32,6 @@ import java.util.*
 @Suppress("unused")
 class ExplosionView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     View(context, attrs) {
-
-    private var customDuration = ExplosionAnimator.DEFAULT_DURATION
-    private var idPlayAnimationEffect = 0
-    private var mZAnimatorListener: OnAnimatorListener? = null
-    private var mOnClickListener: OnClickListener? = null
 
     private val mExplosions = ArrayList<ExplosionAnimator>()
     private val mExpandInset = IntArray(2)
@@ -53,27 +47,8 @@ class ExplosionView @JvmOverloads constructor(context: Context, attrs: Attribute
         }
     }
 
-    fun playSoundAnimationEffect(id: Int) {
-        this.idPlayAnimationEffect = id
-    }
-
-    fun setCustomDuration(customDuration: Long) {
-        this.customDuration = customDuration
-    }
-
-    fun addActionEvent(iEvents: OnAnimatorListener) {
-        this.mZAnimatorListener = iEvents
-    }
-
-
-    fun expandExplosionBound(dx: Int, dy: Int) {
-        mExpandInset[0] = dx
-        mExpandInset[1] = dy
-    }
-
     @JvmOverloads
     fun explode(bitmap: Bitmap?, bound: Rect, startDelay: Long, view: View? = null) {
-        val currentDuration = customDuration
         val explosion = ExplosionAnimator(this, bitmap!!, bound)
         explosion.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
@@ -82,12 +57,11 @@ class ExplosionView @JvmOverloads constructor(context: Context, attrs: Attribute
                     view.scaleX = 1f
                     view.scaleY = 1f
                     view.alpha = 1f
-                    //view.setOnClickListener(mOnClickListener)//set event
                 }
             }
         })
         explosion.startDelay = startDelay
-        explosion.duration = currentDuration
+        explosion.duration = ExplosionAnimator.DEFAULT_DURATION
         mExplosions.add(explosion)
         explosion.start()
     }
@@ -114,16 +88,9 @@ class ExplosionView @JvmOverloads constructor(context: Context, attrs: Attribute
         })
 
         animator.addListener(object : Animator.AnimatorListener {
-            override fun onAnimationStart(animator: Animator) {
-                if (idPlayAnimationEffect != 0)
-                    MediaPlayer.create(context, idPlayAnimationEffect).start()
-            }
+            override fun onAnimationStart(animator: Animator) = Unit
 
-            override fun onAnimationEnd(animator: Animator) {
-                if (mZAnimatorListener != null) {
-                    mZAnimatorListener!!.onAnimationEnd(animator, this@ExplosionView)
-                }
-            }
+            override fun onAnimationEnd(animator: Animator) = Unit
 
             override fun onAnimationCancel(animator: Animator) {
                 DebugLog.i(javaClass.name, "CANCEL")
@@ -142,15 +109,6 @@ class ExplosionView @JvmOverloads constructor(context: Context, attrs: Attribute
         else
             explode(Utils.createBitmapFromView(view), r, startDelay.toLong())
 
-    }
-
-    fun clear() {
-        mExplosions.clear()
-        invalidate()
-    }
-
-    override fun setOnClickListener(mOnClickListener: OnClickListener?) {
-        this.mOnClickListener = mOnClickListener
     }
 
 }

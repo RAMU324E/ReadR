@@ -133,6 +133,9 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                 book.customCoverUrl = coverUrl
                 bookData.postValue(book)
                 if (!isDeleted && inBookshelf && appDb.bookDao.has(book.bookUrl)) {
+                    appDb.bookDao.getBook(book.bookUrl)?.let { dbBook ->
+                        book.readConfig = dbBook.readConfig?.copy()
+                    }
                     appDb.bookDao.update(book)
                     if (ReadBook.book?.isSameNameAuthor(book) == true) {
                         ReadBook.book = book
@@ -395,7 +398,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
             bookData.value?.migrateTo(book, toc)
             if (inBookshelf) {
                 book.removeType(BookType.updateError)
-                bookData.value?.delete()
+                bookData.value?.delete(deleteTranslations = false)
                 appDb.bookDao.insert(book)
                 appDb.bookChapterDao.insert(*toc.toTypedArray())
             }
@@ -428,6 +431,9 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                 book.durChapterIndex = it.durChapterIndex
                 book.durChapterPos = it.durChapterPos
                 book.durChapterTitle = it.durChapterTitle
+                book.setTranslateMode(it.getTranslateMode())
+                book.setTranslateTtsMode(it.getTranslateTtsMode())
+                book.setTranslatedTtsEngine(it.getTranslatedTtsEngine())
             }
             book.save()
             if (ReadBook.book?.isSameNameAuthor(book) == true) {
@@ -462,6 +468,9 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
                     book.durChapterIndex = it.durChapterIndex
                     book.durChapterPos = it.durChapterPos
                     book.durChapterTitle = it.durChapterTitle
+                    book.setTranslateMode(it.getTranslateMode())
+                    book.setTranslateTtsMode(it.getTranslateTtsMode())
+                    book.setTranslatedTtsEngine(it.getTranslatedTtsEngine())
                 }
                 if (ReadBook.book?.isSameNameAuthor(book) == true) {
                     ReadBook.book = book

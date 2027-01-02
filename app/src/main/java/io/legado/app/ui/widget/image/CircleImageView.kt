@@ -10,10 +10,7 @@ import android.net.Uri
 import android.text.TextPaint
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.view.View
-import android.view.ViewOutlineProvider
 import androidx.annotation.ColorInt
-import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.appcompat.widget.AppCompatImageView
 import io.legado.app.R
@@ -103,21 +100,9 @@ class CircleImageView @JvmOverloads constructor(
             setup()
         }
 
-    var isBorderOverlay: Boolean
-        get() = mBorderOverlay
-        set(borderOverlay) {
-            if (borderOverlay == mBorderOverlay) {
-                return
-            }
-
-            mBorderOverlay = borderOverlay
-            setup()
-        }
-
     private var text: String? = null
 
     private var textColor = context.getCompatColor(R.color.primaryText)
-    private var textBold = false
     var isInView = false
 
     init {
@@ -197,7 +182,6 @@ class CircleImageView @JvmOverloads constructor(
     private fun drawText(canvas: Canvas) {
         text?.let {
             textPaint.color = textColor
-            textPaint.isFakeBoldText = textBold
             textPaint.textSize = 15f.spToPx()
             val fm = textPaint.fontMetrics
             canvas.drawText(
@@ -220,11 +204,6 @@ class CircleImageView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun setTextBold(bold: Boolean) {
-        this.textBold = bold
-        invalidate()
-    }
-
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         setup()
@@ -238,10 +217,6 @@ class CircleImageView @JvmOverloads constructor(
     override fun setPaddingRelative(start: Int, top: Int, end: Int, bottom: Int) {
         super.setPaddingRelative(start, top, end, bottom)
         setup()
-    }
-
-    fun setCircleBackgroundColorResource(@ColorRes circleBackgroundRes: Int) {
-        circleBackgroundColor = context.getCompatColor(circleBackgroundRes)
     }
 
     override fun setImageBitmap(bm: Bitmap) {
@@ -426,16 +401,6 @@ class CircleImageView @JvmOverloads constructor(
         return (x - mBorderRect.centerX()).toDouble()
             .pow(2.0) + (y - mBorderRect.centerY()).toDouble()
             .pow(2.0) <= mBorderRadius.toDouble().pow(2.0)
-    }
-
-    private inner class OutlineProvider : ViewOutlineProvider() {
-
-        override fun getOutline(view: View, outline: Outline) {
-            val bounds = Rect()
-            mBorderRect.roundOut(bounds)
-            outline.setRoundRect(bounds, bounds.width() / 2.0f)
-        }
-
     }
 
     companion object {

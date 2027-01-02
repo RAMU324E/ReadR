@@ -1,10 +1,5 @@
 package me.ag2s.umdlib.domain;
 
-import java.io.IOException;
-import java.io.OutputStream;
-
-import me.ag2s.umdlib.tool.WrapOutputStream;
-
 public class UmdBook {
 
     public int getNum() {
@@ -16,7 +11,6 @@ public class UmdBook {
     }
 
     private int num;
-
 
     /**
      * Header Part of UMD book
@@ -32,26 +26,6 @@ public class UmdBook {
      * Cover Part of UMD book (for example, and JPEG file)
      */
     private UmdCover cover = new UmdCover();
-
-    /**
-     * End Part of UMD book
-     */
-    private UmdEnd end = new UmdEnd();
-
-    /**
-     * Build the UMD file.
-     *
-     * @param os OutputStream
-     * @throws IOException
-     */
-    public void buildUmd(OutputStream os) throws IOException {
-        WrapOutputStream wos = new WrapOutputStream(os);
-
-        header.buildHeader(wos);
-        chapters.buildChapters(wos);
-        cover.buildCover(wos);
-        end.buildEnd(wos);
-    }
 
     public UmdHeader getHeader() {
         return header;
@@ -75,14 +49,6 @@ public class UmdBook {
 
     public void setCover(UmdCover cover) {
         this.cover = cover;
-    }
-
-    public UmdEnd getEnd() {
-        return end;
-    }
-
-    public void setEnd(UmdEnd end) {
-        this.end = end;
     }
 
 }

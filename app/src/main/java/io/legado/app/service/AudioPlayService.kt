@@ -89,14 +89,14 @@ class AudioPlayService : BaseService(),
 
     private val useWakeLock = AppConfig.audioPlayUseWakeLock
     private val wakeLock by lazy {
-        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "legado:AudioPlayService")
+        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "readr:AudioPlayService")
             .apply {
                 this.setReferenceCounted(false)
             }
     }
     private val wifiLock by lazy {
         @Suppress("DEPRECATION")
-        wifiManager?.createWifiLock(WIFI_MODE_FULL_HIGH_PERF, "legado:AudioPlayService")?.apply {
+        wifiManager?.createWifiLock(WIFI_MODE_FULL_HIGH_PERF, "readr:AudioPlayService")?.apply {
             setReferenceCounted(false)
         }
     }
@@ -170,8 +170,6 @@ class AudioPlayService : BaseService(),
 
                 IntentAction.pause -> pause()
                 IntentAction.resume -> resume()
-                IntentAction.prev -> AudioPlay.prev()
-                IntentAction.next -> AudioPlay.next()
                 IntentAction.adjustSpeed -> upSpeed(intent.getFloatExtra("adjust", 1f))
                 IntentAction.addTimer -> addTimer()
                 IntentAction.setTimer -> setTimer(intent.getIntExtra("minute", 0))

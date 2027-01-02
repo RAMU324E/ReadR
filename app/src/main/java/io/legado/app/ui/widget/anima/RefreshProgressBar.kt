@@ -132,10 +132,6 @@ class RefreshProgressBar @JvmOverloads constructor(
         }
     }
 
-    fun getDurProgress(): Int {
-        return durProgress
-    }
-
     fun setDurProgress(durProgress: Int) {
         var durProgress1 = durProgress
         if (durProgress1 < 0) {
@@ -145,36 +141,6 @@ class RefreshProgressBar @JvmOverloads constructor(
             durProgress1 = maxProgress
         }
         this.durProgress = durProgress1
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            this.invalidate()
-        } else {
-            this.postInvalidate()
-        }
-    }
-
-    fun getSecondDurProgress(): Int {
-        return secondDurProgress
-    }
-
-    fun setSecondDurProgress(secondDur: Int) {
-        this.secondDurProgress = secondDur
-        this.secondFinalProgress = secondDurProgress
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            this.invalidate()
-        } else {
-            this.postInvalidate()
-        }
-    }
-
-    fun setSecondDurProgressWithAnim(secondDur: Int) {
-        var secondDur1 = secondDur
-        if (secondDur1 < 0) {
-            secondDur1 = 0
-        }
-        if (secondDur1 > secondMaxProgress) {
-            secondDur1 = secondMaxProgress
-        }
-        this.secondFinalProgress = secondDur1
         if (Looper.myLooper() == Looper.getMainLooper()) {
             this.invalidate()
         } else {

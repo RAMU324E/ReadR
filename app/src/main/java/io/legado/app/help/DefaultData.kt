@@ -90,7 +90,7 @@ object DefaultData {
         GSON.fromJsonArray<ThemeConfig.Config>(json).getOrNull() ?: emptyList()
     }
 
-    val rssSources: List<RssSource> by lazy {
+    private val rssSources: List<RssSource> by lazy {
         val json = String(
             appCtx.assets.open("defaultData${File.separator}rssSources.json")
                 .readBytes()
@@ -106,7 +106,7 @@ object DefaultData {
         GSON.fromJsonObject<BookCover.CoverRule>(json).getOrThrow()
     }
 
-    val dictRules: List<DictRule> by lazy {
+    private val dictRules: List<DictRule> by lazy {
         val json = String(
             appCtx.assets.open("defaultData${File.separator}dictRules.json")
                 .readBytes()

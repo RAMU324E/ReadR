@@ -98,6 +98,9 @@ export class ReadrClient {
 
   post(path: string, data: Args | FormData, timeoutMs?: number) {
     const url = new URL("/api/agent/" + path, this.base);
+    if (path === "translate/chapter" && !(data instanceof FormData) && data.action === "export") {
+      timeoutMs ??= Math.max(this.timeout, 300_000);
+    }
     return this.request(url, {
       method: "POST",
       ...(data instanceof FormData ? { body: data } : {

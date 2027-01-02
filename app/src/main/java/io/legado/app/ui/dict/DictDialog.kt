@@ -67,13 +67,18 @@ class DictDialog() : BaseDialogFragment(R.layout.dialog_dict) {
             }
         })
         viewModel.initData {
-            it.forEach {
+            if (it.isEmpty()) {
+                toastOnUi("暂无启用的字典规则")
+                dismissAllowingStateLoss()
+                return@initData
+            }
+            it.forEach { rule ->
                 binding.tabLayout.addTab(binding.tabLayout.newTab().apply {
-                    text = it.name
-                    tag = it
+                    text = rule.name
+                    tag = rule
                 })
             }
-            
+
             setupTabLayoutMode(it.size)
         }
     }

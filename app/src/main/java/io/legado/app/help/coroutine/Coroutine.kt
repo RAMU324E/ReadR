@@ -58,10 +58,6 @@ class Coroutine<T>(
     private var cancel: VoidCallback? = null
 
     private var timeMillis: Long? = null
-    private var errorReturn: Result<T>? = null
-
-    val isCancelled: Boolean
-        get() = job.isCancelled
 
     val isActive: Boolean
         get() = job.isActive
@@ -80,16 +76,6 @@ class Coroutine<T>(
 
     fun timeout(timeMillis: Long): Coroutine<T> {
         this.timeMillis = timeMillis
-        return this@Coroutine
-    }
-
-    fun onErrorReturn(value: () -> T?): Coroutine<T> {
-        this.errorReturn = Result(value())
-        return this@Coroutine
-    }
-
-    fun onErrorReturn(value: T?): Coroutine<T> {
-        this.errorReturn = Result(value)
         return this@Coroutine
     }
 
@@ -181,13 +167,7 @@ class Coroutine<T>(
                 success?.let { dispatchCallback(this, value, it) }
             } catch (e: Throwable) {
                 e.printOnDebug()
-                val consume: Boolean = errorReturn?.value?.let { value ->
-                    success?.let { dispatchCallback(this, value, it) }
-                    true
-                } ?: false
-                if (!consume) {
-                    error?.let { dispatchCallback(this, e, it) }
-                }
+                error?.let { dispatchCallback(this, e, it) }
             } finally {
                 try {
                     finally?.let { dispatchVoidCallback(this, it) }
@@ -237,8 +217,6 @@ class Coroutine<T>(
             }
         }
     }
-
-    private data class Result<out T>(val value: T?)
 
     private class VoidCallback(
         val context: CoroutineContext?,

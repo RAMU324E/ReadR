@@ -89,16 +89,6 @@ fun SharedPreferences.putLong(key: String, value: Long) {
     }
 }
 
-fun SharedPreferences.getFloat(key: String): Float {
-    return getFloat(key, 0f)
-}
-
-fun SharedPreferences.putFloat(key: String, value: Float) {
-    edit {
-        putFloat(key, value)
-    }
-}
-
 fun SharedPreferences.remove(key: String) {
     edit {
         remove(key)

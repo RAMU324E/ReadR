@@ -60,7 +60,6 @@ class DragSelectTouchHelper(
 ) {
 
     companion object {
-        private const val TAG = "DSTH"
         private const val MAX_HOTSPOT_RATIO = 0.5f
         private val DEFAULT_EDGE_TYPE = EdgeType.INSIDE_EXTEND
         private const val DEFAULT_HOTSPOT_RATIO = 0.2f
@@ -353,15 +352,6 @@ class DragSelectTouchHelper(
     }
 
     /**
-     * Activate the selection mode with selected item position. Normally called on long press.
-     *
-     * @param position Indicates the position of selected item.
-     */
-    fun activeDragSelect(position: Int) {
-        activeSelectInternal(position)
-    }
-
-    /**
      * Exit the selection mode.
      */
     fun inactiveSelect() {
@@ -390,17 +380,6 @@ class DragSelectTouchHelper(
      */
     fun setHotspotRatio(ratio: Float): DragSelectTouchHelper {
         mHotspotHeightRatio = ratio
-        return this
-    }
-
-    /**
-     * Sets hotspot height.
-     *
-     * @param hotspotHeight hotspot height which unit is dp.
-     * @return The select helper, which may used to chain setter calls.
-     */
-    fun setHotspotHeight(hotspotHeight: Int): DragSelectTouchHelper {
-        mHotspotHeight = dp2px(hotspotHeight.toFloat()).toFloat()
         return this
     }
 

@@ -28,7 +28,6 @@ import io.legado.app.R
 import io.legado.app.base.BaseService
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
-import io.legado.app.constant.AppPattern
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.IntentAction
 import io.legado.app.constant.NotificationId
@@ -118,14 +117,14 @@ abstract class BaseReadAloudService : BaseService(),
 
     private val useWakeLock = appCtx.getPrefBoolean(PreferKey.readAloudWakeLock, false)
     private val wakeLock by lazy {
-        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "legado:ReadAloudService")
+        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "readr:ReadAloudService")
             .apply {
                 this.setReferenceCounted(false)
             }
     }
     private val wifiLock by lazy {
         @Suppress("DEPRECATION")
-        wifiManager?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "legado:AudioPlayService")
+        wifiManager?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "readr:ReadAloudService")
             ?.apply {
                 setReferenceCounted(false)
             }
@@ -143,6 +142,8 @@ abstract class BaseReadAloudService : BaseService(),
     internal var speakContentList = emptyList<String>()
     internal var contentSpeakToDisplayMaps = emptyList<IntArray>()
     internal var contentDisplayToSpeakMaps = emptyList<IntArray>()
+    internal var contentShouldSpeak = emptyList<Boolean>()
+    internal var contentSpeakRoles = emptyList<Byte>()
     internal var nowSpeak: Int = 0
     internal var readAloudNumber: Int = 0
     internal var textChapter: TextChapter? = null
@@ -203,12 +204,6 @@ abstract class BaseReadAloudService : BaseService(),
     }
 
     fun observeLiveBus() {
-        observeEvent<Bundle>(EventBus.READ_ALOUD_PLAY) {
-            val play = it.getBoolean("play")
-            val pageIndex = it.getInt("pageIndex")
-            val startPos = it.getInt("startPos")
-            newReadAloud(play, pageIndex, startPos)
-        }
         observeEvent<TextChapter>(EventBus.READ_ALOUD_RELAYOUT) { updatedChapter ->
             lifecycleScope.launch(Main) {
                 onTextChapterRelayout(updatedChapter)
@@ -376,6 +371,8 @@ abstract class BaseReadAloudService : BaseService(),
             val localSpeakContentList = readAloudSegments.map(ReadAloudSegment::speakText)
             val localSpeakToDisplayMaps = readAloudSegments.map(ReadAloudSegment::speakToDisplayMap)
             val localDisplayToSpeakMaps = readAloudSegments.map(ReadAloudSegment::displayToSpeakMap)
+            val localShouldSpeak = readAloudSegments.map(ReadAloudSegment::shouldSpeak)
+            val localSpeakRoles = readAloudSegments.map(ReadAloudSegment::speakRole)
 
             val maxIndex = (localContentList.lastIndex).coerceAtLeast(0)
             var resolvedPageIndex = pageIndex
@@ -421,6 +418,17 @@ abstract class BaseReadAloudService : BaseService(),
                     }
                 }
             }
+            if (goToLast && !localShouldSpeak[localNowSpeak]) {
+                localNowSpeak = localShouldSpeak.lastIndexOf(true).coerceAtLeast(0)
+                localReadAloudNumber = segParagraphs[localNowSpeak].chapterPosition
+                pos = 0
+            }
+            while (localNowSpeak <= maxIndex && !localShouldSpeak.getOrElse(localNowSpeak) { true }) {
+                localReadAloudNumber += localContentList[localNowSpeak].length + 1 - pos
+                if (byPage && !segParagraphs[localNowSpeak].isParagraphEnd) localReadAloudNumber--
+                localNowSpeak++
+                pos = 0
+            }
             ensureActive()
             withContext(Main) {
                 ensureActive()
@@ -434,6 +442,8 @@ abstract class BaseReadAloudService : BaseService(),
                 speakContentList = localSpeakContentList
                 contentSpeakToDisplayMaps = localSpeakToDisplayMaps
                 contentDisplayToSpeakMaps = localDisplayToSpeakMaps
+                contentShouldSpeak = localShouldSpeak
+                contentSpeakRoles = localSpeakRoles
                 nowSpeak = localNowSpeak
                 readAloudNumber = localReadAloudNumber
                 paragraphStartPos = pos
@@ -441,6 +451,11 @@ abstract class BaseReadAloudService : BaseService(),
                 waitNewReadAloud = false
                 val shouldPlayNow = if (playCommandSeq == seqAtLaunch) play else !pause
                 if (shouldPlayNow) {
+                    if (nowSpeak > maxIndex) {
+                        nextChapter(autoAdvance = true)
+                        return@withContext
+                    }
+                    syncParagraphPage(manual = false)
                     play()
                 } else {
                     pause = true
@@ -535,45 +550,43 @@ abstract class BaseReadAloudService : BaseService(),
      * Returns true if another paragraph remains in [contentList].
      */
     protected fun advanceParagraphPos(): Boolean {
-        val currentIndex = nowSpeak
-        if (currentIndex < 0 || currentIndex >= contentList.size) {
-            return false
-        }
-        readAloudNumber += contentList[currentIndex].length + 1 - paragraphStartPos
-        paragraphStartPos = 0
-        if (readAloudByPage) {
-            val paragraphs = textChapter?.getParagraphs(true)
-            val paragraph = paragraphs?.getOrNull(currentIndex)
-            if (paragraph != null && !paragraph.isParagraphEnd) {
+        if (nowSpeak !in contentList.indices) return false
+        do {
+            readAloudNumber += contentList[nowSpeak].length + 1 - paragraphStartPos
+            paragraphStartPos = 0
+            if (readAloudByPage && textChapter?.getParagraphs(true)?.getOrNull(nowSpeak)?.isParagraphEnd == false) {
                 readAloudNumber--
             }
-        }
-        nowSpeak++
+            nowSpeak++
+        } while (nowSpeak < contentList.size && !contentShouldSpeak.getOrElse(nowSpeak) { true })
         currentDisplayCursor = readAloudNumber.coerceAtLeast(0)
         return nowSpeak < contentList.size
+    }
+
+    protected fun syncParagraphPage(manual: Boolean) {
+        val chapter = textChapter ?: return
+        while (pageIndex > 0 && readAloudNumber < chapter.getReadLength(pageIndex)) {
+            pageIndex--
+            ReadBook.moveToPrevPage(manual)
+        }
+        while (pageIndex + 1 < chapter.pageSize && readAloudNumber >= chapter.getReadLength(pageIndex + 1)) {
+            pageIndex++
+            ReadBook.moveToNextPage(manual)
+        }
     }
 
     private fun prevP() {
         if (waitNewReadAloud) {
             return
         }
-        if (nowSpeak > 0) {
+        val previous = (nowSpeak - 1 downTo 0).firstOrNull { contentShouldSpeak.getOrElse(it) { true } }
+        if (previous != null) {
+            val paragraph = textChapter?.getParagraphs(readAloudByPage)?.get(previous) ?: return
             playStop()
-            do {
-                nowSpeak--
-                readAloudNumber -= contentList[nowSpeak].length + 1 + paragraphStartPos
-                paragraphStartPos = 0
-            } while (nowSpeak > 0 && getSpeakText(nowSpeak).matches(AppPattern.notReadAloudRegex))
-            textChapter?.let {
-                if (readAloudByPage) {
-                    val paragraphs = it.getParagraphs(true)
-                    if (!paragraphs[nowSpeak].isParagraphEnd) readAloudNumber++
-                }
-                if (readAloudNumber < it.getReadLength(pageIndex)) {
-                    pageIndex--
-                    ReadBook.moveToPrevPage()
-                }
-            }
+            nowSpeak = previous
+            paragraphStartPos = 0
+            readAloudNumber = paragraph.chapterPosition
+            syncParagraphPage(manual = true)
             currentDisplayCursor = readAloudNumber.coerceAtLeast(0)
             upTtsProgress(readAloudNumber + 1)
             play()
@@ -588,17 +601,9 @@ abstract class BaseReadAloudService : BaseService(),
         if (waitNewReadAloud) {
             return
         }
-        if (nowSpeak < contentList.size - 1) {
-            playStop()
-            advanceParagraphPos()
-            textChapter?.let {
-                if (pageIndex + 1 < it.pageSize
-                    && readAloudNumber >= it.getReadLength(pageIndex + 1)
-                ) {
-                    pageIndex++
-                    ReadBook.moveToNextPage()
-                }
-            }
+        playStop()
+        if (advanceParagraphPos()) {
+            syncParagraphPage(manual = true)
             upTtsProgress(readAloudNumber + 1)
             play()
         } else {

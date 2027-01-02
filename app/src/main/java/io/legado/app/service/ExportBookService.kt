@@ -467,12 +467,6 @@ class ExportBookService : BaseService() {
                 "Styles/main.css"
             )
         )
-        epubBook.resources.add(
-            Resource(
-                appCtx.assets.open("epub/logo.png").readBytes(),
-                "Images/logo.png"
-            )
-        )
         epubBook.addSection(
             getString(R.string.img_cover),
             ResourceUtil.createPublicResource(

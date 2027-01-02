@@ -35,7 +35,6 @@ class WebtoonRecyclerView @JvmOverloads constructor(
     private var mLastCenterViewPosition = 0
 
     private var mPreScrollListener: IComicPreScroll? = null
-    private var mNestedPreScrollListener: IComicPreScroll? = null
     private val listener = GestureListener()
     private val detector = Detector()
 
@@ -79,18 +78,6 @@ class WebtoonRecyclerView @JvmOverloads constructor(
         val totalItemCount = layoutManager?.itemCount ?: 0
         atLastPosition = visibleItemCount > 0 && lastVisibleItemPosition == totalItemCount - 1
         atFirstPosition = firstVisibleItemPosition == 0
-    }
-
-    override fun dispatchNestedPreScroll(
-        dx: Int,
-        dy: Int,
-        consumed: IntArray?,
-        offsetInWindow: IntArray?,
-        type: Int
-    ): Boolean {
-        val position = findCenterViewPosition()
-        mNestedPreScrollListener?.onPreScrollListener(this, dx, dy, position)
-        return super.dispatchNestedPreScroll(dx, dy, consumed, offsetInWindow, type)
     }
 
     private fun getPositionX(positionX: Float): Float {
@@ -356,10 +343,6 @@ class WebtoonRecyclerView @JvmOverloads constructor(
 
     fun setPreScrollListener(iComicPreScroll: IComicPreScroll) {
         mPreScrollListener = iComicPreScroll
-    }
-
-    fun setNestedPreScrollListener(iComicPreScroll: IComicPreScroll) {
-        mNestedPreScrollListener = iComicPreScroll
     }
 
     fun interface IComicPreScroll {

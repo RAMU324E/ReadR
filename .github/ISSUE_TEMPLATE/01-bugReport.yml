@@ -33,8 +33,6 @@ body:
   - type: textarea
     attributes:
       label: 其他信息 / Additions
-      description: |
-        反馈WEB书架前端问题时请提供浏览器版本信息，如Edge 129.0.2792.89
       placeholder: "请用```将提交的内容包裹"
 
   - type: textarea
@@ -47,7 +45,6 @@ body:
   - type: input
     attributes:
       label: ReadR 版本 / ReadR version
-      placeholder: "1.0.16"
     validations:
       required: true
   - type: input

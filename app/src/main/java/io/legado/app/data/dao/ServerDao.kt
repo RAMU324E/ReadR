@@ -19,15 +19,6 @@ interface ServerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg server: Server)
 
-    @Update(onConflict = OnConflictStrategy.REPLACE)
-    fun update(vararg server: Server)
-
     @Delete
     fun delete(vararg server: Server)
-
-    @Query("delete from servers where id = :id")
-    fun delete(id: Long)
-
-    @Query("delete from servers where id < 0")
-    fun deleteDefault()
 }

@@ -56,22 +56,6 @@ object AppContextWrapper {
     }
 
     /**
-     * 当前App语言
-     */
-    @SuppressLint("ObsoleteSdkInt")
-    private fun getAppLocale(context: Context): Locale {
-        val locale: Locale
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            locale = context.resources.configuration.locales[0]
-        } else {
-            @Suppress("DEPRECATION")
-            locale = context.resources.configuration.locale
-        }
-        return locale
-
-    }
-
-    /**
      * 当前设置语言
      */
     private fun getSetLocale(context: Context): Locale {
@@ -81,19 +65,6 @@ object AppContextWrapper {
             "en" -> Locale.ENGLISH
             else -> getSystemLocale()
         }
-    }
-
-    /**
-     * 判断App语言和设置语言是否相同
-     */
-    fun isSameWithSetting(context: Context): Boolean {
-        val locale = getAppLocale(context)
-        val language = locale.language
-        val country = locale.country
-        val pfLocale = getSetLocale(context)
-        val pfLanguage = pfLocale.language
-        val pfCountry = pfLocale.country
-        return language == pfLanguage && country == pfCountry
     }
 
 }

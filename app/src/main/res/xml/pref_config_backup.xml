@@ -99,9 +99,9 @@
             app:iconSpaceReserved="false" />
 
         <io.legado.app.lib.prefs.Preference
-            android:key="import_old"
-            android:summary="@string/import_old_summary"
-            android:title="@string/menu_import_old_version"
+            android:key="localPassword"
+            android:summary="@string/set_local_password_summary"
+            android:title="@string/set_local_password"
             app:iconSpaceReserved="false" />
 
         <io.legado.app.lib.prefs.SwitchPreference

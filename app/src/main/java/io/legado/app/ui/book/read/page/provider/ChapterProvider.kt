@@ -21,6 +21,7 @@ import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.utils.RealPathUtil
+import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.buildMainHandler
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.isContentScheme
@@ -38,9 +39,6 @@ import splitties.init.appCtx
 object ChapterProvider {
     //用于图片字的替换
     const val srcReplaceChar = "▩"
-
-    //用于评论按钮的替换
-    const val reviewChar = "▨"
 
     const val indentChar = "　"
 
@@ -129,6 +127,9 @@ object ChapterProvider {
     var contentPaint: TextPaint = TextPaint()
 
     @JvmStatic
+    var subContentPaint: TextPaint = TextPaint()
+
+    @JvmStatic
     var titleRubyPaint: TextPaint = TextPaint()
 
     @JvmStatic
@@ -173,6 +174,7 @@ object ChapterProvider {
 
         val primary = resolve(TypographyStyleHelper.QUOTE_PRIMARY)
         val inner = resolve(TypographyStyleHelper.QUOTE_INNER)
+        val softText by lazy { if (isEInkMode) android.graphics.Color.DKGRAY else soften(text) }
         val softPrimary by lazy { soften(primary) }
         val softInner by lazy { soften(inner) }
 
@@ -250,6 +252,10 @@ object ChapterProvider {
         }
         titleRubyPaint = createRubyPaint(titlePaint)
         contentRubyPaint = createRubyPaint(contentPaint)
+        subContentPaint = TextPaint(contentPaint).apply {
+            textSize = contentPaint.textSize * 0.86f
+            color = quoteColors.softText
+        }
         //间距
         lineSpacingExtra = ReadBookConfig.lineSpacingExtra / 10f
         paragraphSpacing = ReadBookConfig.paragraphSpacing

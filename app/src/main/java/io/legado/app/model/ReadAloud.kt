@@ -2,10 +2,8 @@ package io.legado.app.model
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import io.legado.app.R
 import io.legado.app.constant.AppLog
-import io.legado.app.constant.EventBus
 import io.legado.app.constant.IntentAction
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
@@ -20,9 +18,9 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.StringUtils
 import io.legado.app.utils.fromJsonObject
-import io.legado.app.utils.postEvent
 import io.legado.app.utils.startForegroundServiceCompat
 import io.legado.app.utils.toastOnUi
+import io.readr.app.translate.model.TranslationModes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Dispatchers.Main
@@ -65,7 +63,19 @@ object ReadAloud {
     private var desiredPlayState: Boolean? = null
     private val engineSwitchMutex = Mutex()
     private val transitionGen = AtomicLong(0L)
-    val ttsEngine: String? get() = ReadBook.book?.getTtsEngine() ?: AppConfig.ttsEngine
+    val ttsEngine: String?
+        get() {
+            val book = ReadBook.book
+            val mode = book?.getEffectiveTranslateMode()
+            return when {
+                mode == TranslationModes.MODE_REPLACE ->
+                    book.getTranslatedTtsEngine() ?: AppConfig.ttsEngine
+                mode == TranslationModes.MODE_BILINGUAL &&
+                    book.getTranslateTtsMode() != TranslationModes.TTS_ORIGINAL_ONLY ->
+                    book.getTranslatedTtsEngine() ?: AppConfig.ttsEngine
+                else -> book?.getTtsEngine() ?: AppConfig.ttsEngine
+            }
+        }
     @Volatile
     var resolvedEngineSpec: String? = null
     @Volatile
@@ -94,7 +104,15 @@ object ReadAloud {
     suspend fun resolveEffectiveEngine(book: Book? = ReadBook.book): EffectiveEngine {
         val defaultSysName = appCtx.getString(R.string.system_tts)
         return withContext(IO) {
-            val bookRaw = book?.getTtsEngine()
+            val bookRaw = book?.let {
+                val mode = it.getEffectiveTranslateMode()
+                when {
+                    mode == TranslationModes.MODE_REPLACE -> it.getTranslatedTtsEngine()
+                    mode == TranslationModes.MODE_BILINGUAL &&
+                        it.getTranslateTtsMode() != TranslationModes.TTS_ORIGINAL_ONLY -> it.getTranslatedTtsEngine()
+                    else -> it.getTtsEngine()
+                }
+            }
             if (bookRaw != null) {
                 if (StringUtils.isNumeric(bookRaw)) {
                     val entity = bookRaw.toLongOrNull()?.let { appDb.httpTTSDao.get(it) }
@@ -394,19 +412,6 @@ object ReadAloud {
                 }
             }
         }
-    }
-
-    fun playByEventBus(
-        play: Boolean = true,
-        pageIndex: Int = ReadBook.durPageIndex,
-        startPos: Int = 0
-    ) {
-        val bundle = Bundle().apply {
-            putBoolean("play", play)
-            putInt("pageIndex", pageIndex)
-            putInt("startPos", startPos)
-        }
-        postEvent(EventBus.READ_ALOUD_PLAY, bundle)
     }
 
     private fun dispatchServiceAction(

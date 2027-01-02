@@ -110,6 +110,13 @@ class AgentAuthAndSettingsTest {
             readAloudUseRuby streamReadAloudAudio ignoreAudioFocus readAloudWakeLock ttsEmotionEnabled
             ttsEmotionLlmUrl ttsEmotionLlmApiKey ttsEmotionLlmModel ttsEmotionLlmReasoningEffort
             ttsEmotionLlmMaxTokens ttsEmotionLlmTemperature ttsEmotionLlmTimeoutSec
+            readr_translate_enabled readr_translate_use_shared_endpoint readr_translate_api_url readr_translate_api_key
+            readr_translate_main_model readr_translate_sub_model readr_translate_reasoning_effort
+            readr_translate_temperature readr_translate_max_tokens readr_translate_timeout_sec
+            readr_translate_enable_native_web_search readr_translate_auto_continue_buffer
+            readr_translate_auto_continue_threshold readr_translate_auto_continue_count
+            readr_translate_split_long_bilingual readr_translate_target_lang
+            readr_translate_custom_prompt
             pauseReadAloudWhilePhoneCalls readAloudByMediaButton preDownloadNum threadCount autoRefresh
             autoChangeSource replaceEnableDefault precisionSearch syncBookProgress enableReadRecord
             recordLog webServiceWakeLock optimizeRender
@@ -119,7 +126,7 @@ class AgentAuthAndSettingsTest {
         val schema = AgentSettingsRegistry.searchSettings("", 100)
         assertEquals(allowed, schema.map { it["key"] }.toSet())
         assertEquals(
-            setOf("typography", "appearance", "reading", "tts", "behavior"),
+            setOf("typography", "appearance", "reading", "tts", "translation", "behavior"),
             schema.map { it["category"] }.toSet()
         )
         assertTrue(schema.none { entry -> entry.values.any { it is Function<*> } })

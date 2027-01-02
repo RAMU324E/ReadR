@@ -119,16 +119,6 @@ public class EpubBook implements Serializable {
         return tocReference;
     }
 
-    @SuppressWarnings("unused")
-    public void generateSpineFromTableOfContents() {
-        Spine spine = new Spine(tableOfContents);
-
-        // in case the tocResource was already found and assigned
-        spine.setTocResource(this.spine.getTocResource());
-
-        this.spine = spine;
-    }
-
     /**
      * The Book's metadata (titles, authors, etc)
      *

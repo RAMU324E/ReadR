@@ -8,9 +8,13 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
-import io.legado.app.help.config.AppConfig
-import io.legado.app.utils.ChineseUtils
+import io.legado.app.help.book.getFolderNameNoCache
+import io.legado.app.help.config.ReadBookConfig
 import kotlinx.coroutines.ensureActive
+import io.readr.app.llm.TranslateLlmConfig
+import io.readr.app.translate.TranslationHub
+import io.readr.app.translate.model.TranslationComposer
+import io.readr.app.translate.model.TranslationModes
 import kotlin.coroutines.coroutineContext
 
 class SearchContentViewModel(application: Application) : BaseViewModel(application) {
@@ -43,15 +47,22 @@ class SearchContentViewModel(application: Application) : BaseViewModel(applicati
         val book = book ?: return searchResultsWithinChapter
         val chapterContent = BookHelp.getContent(book, chapter) ?: return searchResultsWithinChapter
         coroutineContext.ensureActive()
-        chapter.title = when (AppConfig.chineseConverterType) {
-            1 -> ChineseUtils.t2s(chapter.title)
-            2 -> ChineseUtils.s2t(chapter.title)
-            else -> chapter.title
-        }
-        coroutineContext.ensureActive()
-        val mContent = contentProcessor!!.getContent(
-            book, chapter, chapterContent, useReplace = replaceEnabled
-        ).toString()
+        val processor = contentProcessor!!
+        val title = chapter.getDisplayTitle(processor.getTitleReplaceRules(), replaceEnabled && book.getUseReplaceRule())
+        val sourceContent = processor.getContent(
+            book, chapter, chapterContent, includeTitle = false, useReplace = replaceEnabled
+        )
+        val effectiveTranslateMode = book.getEffectiveTranslateMode()
+        val translation = if (effectiveTranslateMode != TranslationModes.MODE_OFF) {
+            TranslationHub.translationStore.getChapter(book.getFolderNameNoCache(), chapter.index)
+        } else null
+        val composed = TranslationComposer.compose(
+            title, sourceContent, translation, effectiveTranslateMode,
+            splitLongBilingual = TranslateLlmConfig.isSplitLongBilingual()
+        )
+        val includeTitle = ReadBookConfig.titleMode != 2 || chapter.isVolume || composed.content.textList.isEmpty()
+        val mContent = if (!includeTitle || composed.displayTitle.isBlank()) composed.content.toString()
+        else "${composed.displayTitle}\n${composed.content}"
         val positions = searchPosition(mContent, query)
         positions.forEachIndexed { index, position ->
             coroutineContext.ensureActive()
@@ -59,7 +70,7 @@ class SearchContentViewModel(application: Application) : BaseViewModel(applicati
             val result = SearchResult(
                 resultCountWithinChapter = index,
                 resultText = construct.second,
-                chapterTitle = chapter.title,
+                chapterTitle = composed.displayTitle,
                 query = query,
                 chapterIndex = chapter.index,
                 queryIndexInResult = construct.first,

@@ -24,7 +24,6 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
     private val sizeNormal = 0
     private val sizeLarge = 1
 
-    private var onShowDialogListener: OnShowDialogListener? = null
     private var mColor = Color.BLACK
     private var showDialog: Boolean = false
 
@@ -72,9 +71,7 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
 
     override fun onClick() {
         super.onClick()
-        if (onShowDialogListener != null) {
-            onShowDialogListener!!.onShowColorPickerDialog(title as String, mColor)
-        } else if (showDialog) {
+        if (showDialog) {
             val dialog = ColorPickerDialogCompat.newBuilder()
                 .setDialogType(dialogType)
                 .setDialogTitle(dialogTitle)
@@ -165,35 +162,6 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
     }
 
     /**
-     * Get the colors that will be shown in the [ColorPickerDialog].
-     *
-     * @return An array of color ints
-     */
-    fun getPresets(): IntArray? {
-        return presets
-    }
-
-    /**
-     * Set the colors shown in the [ColorPickerDialog].
-     *
-     * @param presets An array of color ints
-     */
-    fun setPresets(presets: IntArray) {
-        this.presets = presets
-    }
-
-    /**
-     * The listener used for showing the [ColorPickerDialog].
-     * Call [.saveValue] after the user chooses a color.
-     * If this is set then it is up to you to show the dialog.
-     *
-     * @param listener The listener to show the dialog
-     */
-    fun setOnShowDialogListener(listener: OnShowDialogListener) {
-        onShowDialogListener = listener
-    }
-
-    /**
      * The tag used for the [ColorPickerDialog].
      *
      * @return The tag
@@ -201,12 +169,6 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
     fun getFragmentTag(): String {
         return "color_$key"
     }
-
-    interface OnShowDialogListener {
-
-        fun onShowColorPickerDialog(title: String, currentColor: Int)
-    }
-
 
     internal class ColorPickerDialogCompat : ColorPickerDialog() {
 
@@ -238,8 +200,6 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
         }
 
         class Builder internal constructor() {
-
-            internal var colorPickerDialogListener: ColorPickerDialogListener? = null
 
             @StringRes
             internal var dialogTitle = R.string.cpv_default_title
@@ -280,39 +240,6 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
             }
 
             /**
-             * Set the selected button text string resource id
-             *
-             * @param selectedButtonText The string resource used for the selected button text
-             * @return This builder object for chaining method calls
-             */
-            fun setSelectedButtonText(@StringRes selectedButtonText: Int): Builder {
-                this.selectedButtonText = selectedButtonText
-                return this
-            }
-
-            /**
-             * Set the presets button text string resource id
-             *
-             * @param presetsButtonText The string resource used for the presets button text
-             * @return This builder object for chaining method calls
-             */
-            fun setPresetsButtonText(@StringRes presetsButtonText: Int): Builder {
-                this.presetsButtonText = presetsButtonText
-                return this
-            }
-
-            /**
-             * Set the custom button text string resource id
-             *
-             * @param customButtonText The string resource used for the custom button text
-             * @return This builder object for chaining method calls
-             */
-            fun setCustomButtonText(@StringRes customButtonText: Int): Builder {
-                this.customButtonText = customButtonText
-                return this
-            }
-
-            /**
              * Set which dialog view to show.
              *
              * @param dialogType Either [ColorPickerDialog.TYPE_CUSTOM] or [ColorPickerDialog.TYPE_PRESETS].
@@ -342,17 +269,6 @@ class ColorPreference(context: Context, attrs: AttributeSet) : Preference(contex
              */
             fun setColor(color: Int): Builder {
                 this.color = color
-                return this
-            }
-
-            /**
-             * Set the dialog id used for callbacks
-             *
-             * @param dialogId The id that is sent back to the [ColorPickerDialogListener].
-             * @return This builder object for chaining method calls
-             */
-            fun setDialogId(dialogId: Int): Builder {
-                this.dialogId = dialogId
                 return this
             }
 

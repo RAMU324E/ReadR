@@ -79,7 +79,7 @@ object DirectLinkUpload {
     }
 
     fun getRule(): Rule {
-        return getConfig() ?: defaultRules[0]
+        return getConfig() ?: defaultRules.firstOrNull() ?: Rule("", "", "", false)
     }
 
     fun getConfig(): Rule? {
@@ -89,10 +89,6 @@ object DirectLinkUpload {
 
     fun putConfig(rule: Rule) {
         ACache.get(cacheDir = false).put(ruleFileName, GSON.toJson(rule))
-    }
-
-    fun delConfig() {
-        ACache.get(cacheDir = false).remove(ruleFileName)
     }
 
     fun getSummary(): String {

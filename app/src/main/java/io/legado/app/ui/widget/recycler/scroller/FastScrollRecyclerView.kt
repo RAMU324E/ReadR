@@ -71,16 +71,6 @@ class FastScrollRecyclerView : RecyclerView {
         mFastScroller.isEnabled = enabled
     }
 
-
-    /**
-     * Hide the scrollbar when not scrolling.
-     *
-     * @param hideScrollbar True to hide the scrollbar, false to show
-     */
-    fun setHideScrollbar(hideScrollbar: Boolean) {
-        mFastScroller.setFadeScrollbar(hideScrollbar)
-    }
-
     /**
      * Display a scroll track while scrolling.
      *

@@ -37,8 +37,6 @@ abstract class RecyclerAdapter<ITEM, VB : ViewBinding>(protected val context: Co
 
     private var diffJob: Coroutine<*>? = null
 
-    var itemAnimation: ItemAnimation? = null
-
     fun setOnItemClickListener(listener: (holder: ItemViewHolder, item: ITEM) -> Unit) {
         itemClickListener = listener
     }
@@ -66,17 +64,6 @@ abstract class RecyclerAdapter<ITEM, VB : ViewBinding>(protected val context: Co
             val index = getActualItemCount() + footerItems.size()
             footerItems.put(TYPE_FOOTER_VIEW + footerItems.size(), footer)
             notifyItemInserted(index)
-        }
-    }
-
-    @Synchronized
-    fun removeHeaderView(header: ((parent: ViewGroup) -> ViewBinding)) {
-        kotlin.runCatching {
-            val index = headerItems.indexOfValue(header)
-            if (index >= 0) {
-                headerItems.remove(index)
-                notifyItemRemoved(index)
-            }
         }
     }
 
@@ -248,17 +235,6 @@ abstract class RecyclerAdapter<ITEM, VB : ViewBinding>(protected val context: Co
         }
     }
 
-    @SuppressLint("NotifyDataSetChanged")
-    @Synchronized
-    fun removeItems(items: List<ITEM>) {
-        kotlin.runCatching {
-            if (this.items.removeAll(items)) {
-                notifyDataSetChanged()
-            }
-            onCurrentListChanged()
-        }
-    }
-
     @Synchronized
     fun swapItem(oldPosition: Int, newPosition: Int) {
         kotlin.runCatching {
@@ -412,13 +388,6 @@ abstract class RecyclerAdapter<ITEM, VB : ViewBinding>(protected val context: Co
         }
     }
 
-    override fun onViewAttachedToWindow(holder: ItemViewHolder) {
-        super.onViewAttachedToWindow(holder)
-        if (!isHeader(holder.layoutPosition) && !isFooter(holder.layoutPosition)) {
-            addAnimation(holder)
-        }
-    }
-
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
         val manager = recyclerView.layoutManager
@@ -436,26 +405,6 @@ abstract class RecyclerAdapter<ITEM, VB : ViewBinding>(protected val context: Co
     private fun isFooter(position: Int) = position >= getActualItemCount() + getHeaderCount()
 
     private fun getActualPosition(position: Int) = position - getHeaderCount()
-
-    private fun addAnimation(holder: ItemViewHolder) {
-        itemAnimation?.let {
-            if (it.itemAnimEnabled) {
-                if (!it.itemAnimFirstOnly || holder.layoutPosition > it.itemAnimStartPosition) {
-                    startAnimation(holder, it)
-                    it.itemAnimStartPosition = holder.layoutPosition
-                }
-            }
-        }
-    }
-
-    protected open fun startAnimation(holder: ItemViewHolder, item: ItemAnimation) {
-        item.itemAnimation?.let {
-            for (anim in it.getAnimators(holder.itemView)) {
-                anim.setDuration(item.itemAnimDuration).start()
-                anim.interpolator = item.itemAnimInterpolator
-            }
-        }
-    }
 
     /**
      * 如果使用了事件回调,回调里不要直接使用item,会出现不更新的问题,

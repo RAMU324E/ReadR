@@ -7,6 +7,7 @@ import com.google.gson.Strictness
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.entities.HttpTTS
 import io.legado.app.utils.defaultSharedPreferences
+import io.readr.app.llm.TranslateLlmConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -18,7 +19,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -83,6 +83,16 @@ object TtsEmotionTagger {
     private val whitespaceRegex = Regex("\\s+")
     private val asciiWordSplitRegex = Regex("[^a-z0-9]+")
 
+    fun isChineseDominant(text: String): Boolean {
+        if (text.isBlank()) return false
+        val han = text.count { it in '\u4E00'..'\u9FFF' }
+        val kana = text.count { it in '\u3040'..'\u30FF' }
+        val asciiLetters = text.count { it in 'A'..'Z' || it in 'a'..'z' }
+        val denominator = text.count { !it.isWhitespace() }.coerceAtLeast(1)
+        return han > 0 && kana.toFloat() / denominator < 0.03f &&
+            asciiLetters.toFloat() / denominator < 0.45f
+    }
+
     fun normalizeReasoningEffort(raw: String?): String = when (raw?.trim()?.lowercase(Locale.ROOT)) {
         "none", "minimal", "low", "medium", "high" -> raw.trim().lowercase(Locale.ROOT)
         else -> ""
@@ -133,12 +143,7 @@ object TtsEmotionTagger {
         else -> MODE_OFF
     }
 
-    internal fun parseLlmUrl(raw: String): HttpUrl? {
-        val url = raw.trim()
-        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return null
-        if (url.substringAfter("://").firstOrNull() in listOf('/', '\\') || url.any(Char::isWhitespace)) return null
-        return url.toHttpUrlOrNull()
-    }
+    internal fun parseLlmUrl(raw: String): HttpUrl? = TranslateLlmConfig.parseHttpUrl(raw)
 
     internal fun sameLlmOrigin(oldUrl: String, newUrl: String): Boolean {
         val old = parseLlmUrl(oldUrl) ?: return false
@@ -162,17 +167,8 @@ object TtsEmotionTagger {
 
     fun clearCache() = synchronized(cacheLock) { cache.clear() }
 
-    fun normalizeChatCompletionsUrl(raw: String): String {
-        val base = requireNotNull(parseLlmUrl(raw)) { "Invalid LLM URL" }
-        val segments = base.pathSegments.dropLastWhile { it.isEmpty() }
-        val builder = base.newBuilder().encodedPath(base.encodedPath.trimEnd('/').ifEmpty { "/" })
-        val last = segments.lastOrNull()
-        if (!last.equals("completions", true) || !segments.getOrNull(segments.size - 2).equals("chat", true)) {
-            if (!last.equals("v1", true)) builder.addPathSegment("v1")
-            builder.addPathSegments("chat/completions")
-        }
-        return builder.build().toString()
-    }
+    fun normalizeChatCompletionsUrl(raw: String): String =
+        requireNotNull(TranslateLlmConfig.normalizeChatUrl(raw)) { "Invalid LLM URL" }
 
     internal val thinkBlock = Regex("""<think>[\s\S]*?</think>""", RegexOption.IGNORE_CASE)
     private val unclosedThinkBlock = Regex("""<think>[\s\S]*$""", RegexOption.IGNORE_CASE)
@@ -295,6 +291,9 @@ object TtsEmotionTagger {
 
     internal fun assembleTaggedChunk(chunk: String, mode: String, options: String, tag: String?): TaggedChunk {
         val normalized = normalizeMode(mode)
+        if (normalized == MODE_MIMO && !isChineseDominant(chunk)) {
+            return TaggedChunk(chunk, defaultStyle(normalized, options))
+        }
         val sanitized = sanitizeChunk(chunk, normalized)
         val neutral = TaggedChunk(sanitized, defaultStyle(normalized, options))
         if (tag.isNullOrBlank()) return neutral
@@ -525,22 +524,23 @@ object TtsEmotionTagger {
         private val apiKey: String,
         private val predownload: Boolean = false,
         private val params: LlmParams = LlmParams(),
+        tagFirst: Boolean = false,
         private val send: suspend (Request) -> String = { request -> post(request, params.timeoutSec) }
     ) {
         companion object {
             // Preferences may have changed since the player decided how to split the chapter.
             internal operator fun invoke(
                 chunks: List<String>, chapterTitle: String, mode: String, styleOptions: String,
-                scope: CoroutineScope, params: LlmSnapshot, predownload: Boolean = false
+                scope: CoroutineScope, params: LlmSnapshot, predownload: Boolean = false, tagFirst: Boolean = false
             ): SessionTagger? {
                 if (!params.canTag(mode)) return null
                 return SessionTagger(chunks, chapterTitle, mode, styleOptions, scope,
-                    params.model, params.url, params.apiKey, predownload, params.params)
+                    params.model, params.url, params.apiKey, predownload, params.params, tagFirst)
             }
         }
 
         private val endpoint = normalizeChatCompletionsUrl(baseUrl)
-        private val firstTarget = if (predownload) 0 else 1
+        private val firstTarget = if (predownload || tagFirst) 0 else 1
         private val frozen = ConcurrentHashMap<Int, TaggedChunk>()
         private val jobs = mutableMapOf<Int, Job>()
         private var failures = 0
@@ -598,7 +598,7 @@ object TtsEmotionTagger {
             currentCoroutineContext().ensureActive()
             frozen[flatIndex]?.let { return it }
             val hit = cached(flatIndex)
-            val immediate = !predownload && (flatIndex == 0 || isFirstParagraph)
+            val immediate = !predownload && (flatIndex < firstTarget || isFirstParagraph)
             val start = firstTarget + (flatIndex - firstTarget).coerceAtLeast(0) / BATCH_SIZE * BATCH_SIZE
             val job = launchBatch(start)
             if (start + BATCH_SIZE - 1 - flatIndex <= 10) launchBatch(start + BATCH_SIZE)

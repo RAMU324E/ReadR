@@ -40,19 +40,8 @@ interface BookmarkDao {
     )
     fun getByBook(bookName: String, bookAuthor: String): List<Bookmark>
 
-    @Query(
-        """SELECT * FROM bookmarks 
-        where bookName = :bookName and bookAuthor = :bookAuthor 
-        and chapterName like '%'||:key||'%' or content like '%'||:key||'%'
-        order by chapterIndex"""
-    )
-    fun search(bookName: String, bookAuthor: String, key: String): List<Bookmark>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg bookmark: Bookmark)
-
-    @Update
-    fun update(bookmark: Bookmark)
 
     @Delete
     fun delete(vararg bookmark: Bookmark)

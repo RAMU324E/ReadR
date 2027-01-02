@@ -26,7 +26,7 @@
 * 书源类型: 文件
 > 对于类似知轩藏书提供文件整合下载的网站，可以在书源详情的下载URL规则获取文件链接
 
-> 通过截取下载链接或文件响应头头获取文件信息，获取失败会自动拼接`书名` `作者`和下载链接的`UrlOption`的`type`字段
+> 通过截取下载链接或文件响应头获取文件信息，获取失败会自动拼接`书名` `作者`和下载链接的`UrlOption`的`type`字段
 
 > 压缩文件解压缓存会在下次启动后自动清理，不会占用额外空间  
 
@@ -50,7 +50,7 @@
     {
         "name": "注册",
         "type": "button",
-        "action": "http://www.yooike.com/xiaoshuo/#/register?title=%E6%B3%A8%E5%86%8C"
+        "action": "https://example.com/register"
     },
     {
         "name": "获取验证码",
@@ -150,7 +150,7 @@ https://www.baidu.com,{"js":"java.url=java.url+'yyyy'"}
 ```
 (()=>{
   if(page==1){
-    let url='https://www.yooread.net/e/search/index.php,'+JSON.stringify({
+    let url='https://example.com/search/index.php,'+JSON.stringify({
     "method":"POST",
     "body":"show=title&tempid=1&keyboard="+key
     });
@@ -161,7 +161,7 @@ https://www.baidu.com,{"js":"java.url=java.url+'yyyy'"}
 })()
 或者
 (()=>{
-  let base='https://www.yooread.net/e/search/';
+  let base='https://example.com/search/';
   if(page==1){
     let url=base+'index.php';
     let body='show=title&tempid=1&keyboard='+key;
@@ -188,7 +188,7 @@ let options = {
   var b64=String(src).match(/ttf;base64,([^\)]+)/);
   if(b64){
     var f1 = java.queryTTF(b64[1]);
-    var f2 = java.queryTTF("https://alanskycn.gitee.io/teachme/assets/font/Source Han Sans CN Regular.ttf");
+    var f2 = java.queryTTF(fontUrl); // fontUrl为可访问的字体文件地址
     // return java.replaceFont(result, f1, f2);
     return java.replaceFont(result, f1, f2, true); // 过滤掉f1中不存在的字形
   }

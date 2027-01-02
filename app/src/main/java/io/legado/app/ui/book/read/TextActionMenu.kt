@@ -34,6 +34,7 @@ import io.legado.app.utils.sendToClip
 import io.legado.app.utils.share
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.visible
+import io.readr.app.llm.TranslateLlmConfig
 
 @SuppressLint("RestrictedApi")
 class TextActionMenu(private val context: Context, private val callBack: CallBack) :
@@ -43,7 +44,9 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
     private val adapter = Adapter(context).apply {
         setHasStableIds(true)
     }
-    private val menuItems: List<MenuItemImpl>
+    private val myMenu = MenuBuilder(context)
+    private val otherMenu = MenuBuilder(context)
+    private val menuItems = arrayListOf<MenuItemImpl>()
     private val visibleMenuItems = arrayListOf<MenuItemImpl>()
     private val moreMenuItems = arrayListOf<MenuItemImpl>()
     private val expandTextMenu get() = context.getPrefBoolean(PreferKey.expandTextMenu)
@@ -56,15 +59,10 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
         isOutsideTouchable = false
         isFocusable = false
 
-        val myMenu = MenuBuilder(context)
-        val otherMenu = MenuBuilder(context)
         SupportMenuInflater(context).inflate(R.menu.content_select_action, myMenu)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             onInitializeMenu(otherMenu)
         }
-        menuItems = myMenu.visibleItems + otherMenu.visibleItems
-        visibleMenuItems.addAll(menuItems.subList(0, 5))
-        moreMenuItems.addAll(menuItems.subList(5, menuItems.size))
         binding.recyclerView.adapter = adapter
         binding.recyclerViewMore.adapter = adapter
         setOnDismissListener {
@@ -92,12 +90,26 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
     }
 
     fun upMenu() {
+        myMenu.findItem(R.id.menu_translate_ai)?.isVisible = TranslateLlmConfig.isEnabled()
+        menuItems.clear()
+        menuItems.addAll(myMenu.visibleItems)
+        menuItems.addAll(otherMenu.visibleItems)
+        visibleMenuItems.clear()
+        moreMenuItems.clear()
+        val split = minOf(5, menuItems.size)
+        visibleMenuItems.addAll(menuItems.subList(0, split))
+        moreMenuItems.addAll(menuItems.subList(split, menuItems.size))
         if (expandTextMenu) {
             adapter.setItems(menuItems)
             binding.ivMenuMore.gone()
+            binding.recyclerViewMore.gone()
+            binding.recyclerView.visible()
         } else {
+            binding.ivMenuMore.setImageResource(R.drawable.ic_more_vert)
+            binding.recyclerViewMore.gone()
+            binding.recyclerView.visible()
             adapter.setItems(visibleMenuItems)
-            binding.ivMenuMore.visible()
+            binding.ivMenuMore.isVisible = moreMenuItems.isNotEmpty()
         }
     }
 
@@ -110,6 +122,7 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
         endX: Int,
         endBottomY: Int
     ) {
+        upMenu()
         if (expandTextMenu) {
             when {
                 startTopY > 500 -> {
@@ -198,6 +211,9 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
                 callBack.onMenuActionFinally()
             }
             holder.itemView.setOnLongClickListener {
+                if (getItem(holder.layoutPosition)?.itemId != R.id.menu_aloud) {
+                    return@setOnLongClickListener false
+                }
                 if (AppConfig.contentSelectSpeakMod == 0) {
                     AppConfig.contentSelectSpeakMod = 1
                     context.toastOnUi("切换为从选择的地方开始一直朗读")

@@ -21,7 +21,6 @@ import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.backgroundColor
-import io.legado.app.lib.theme.elevation
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.utils.activity
 import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
@@ -158,14 +157,6 @@ class TitleBar @JvmOverloads constructor(
         }
 
         if (!isInEditMode) {
-//            if (fitStatusBar) {
-//                setPadding(paddingLeft, context.statusBarHeight, paddingRight, paddingBottom)
-//            }
-//
-//            if (fitNavigationBar) {
-//                setPadding(paddingLeft, paddingTop, paddingRight, context.navigationBarHeight)
-//            }
-
             if (fitStatusBar || fitNavigationBar) {
                 setOnApplyWindowInsetsListenerCompat { _, windowInsets ->
                     val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -206,10 +197,6 @@ class TitleBar @JvmOverloads constructor(
         toolbar.setTitle(titleId)
     }
 
-    fun setSubTitle(subtitleId: Int) {
-        toolbar.setSubtitle(subtitleId)
-    }
-
     fun setTitleTextColor(@ColorInt color: Int) {
         toolbar.setTitleTextColor(color)
     }
@@ -220,10 +207,6 @@ class TitleBar @JvmOverloads constructor(
 
     fun setSubTitleTextColor(@ColorInt color: Int) {
         toolbar.setSubtitleTextColor(color)
-    }
-
-    fun setSubTitleTextAppearance(@StyleRes resId: Int) {
-        toolbar.setSubtitleTextAppearance(context, resId)
     }
 
     fun setTextColor(@ColorInt color: Int) {
@@ -257,13 +240,6 @@ class TitleBar @JvmOverloads constructor(
             }
         }
         super.setBackground(background)
-    }
-
-    fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, fullScreen: Boolean) {
-//        if (fitStatusBar) {
-//            val topPadding = if (!isInMultiWindowMode && fullScreen) context.statusBarHeight else 0
-//            setPadding(paddingLeft, topPadding, paddingRight, paddingBottom)
-//        }
     }
 
     private fun attachToActivity() {

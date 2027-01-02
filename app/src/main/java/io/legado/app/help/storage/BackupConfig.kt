@@ -25,11 +25,16 @@ object BackupConfig {
     private const val coverConfigKey = "coverConfig"
     private const val localBookKey = "localBook"
 
+    internal const val translateApiKey = "readr_translate_api_key"
+    internal const val translateMcpServers = "readr_translate_mcp_servers"
+
     internal val agentPrefKeys = arrayOf(
         PreferKey.agentApiToken,
         PreferKey.agentApiEnable,
         PreferKey.agentLoopbackOnly,
-        PreferKey.ttsEmotionLlmApiKey
+        PreferKey.ttsEmotionLlmApiKey,
+        translateApiKey,
+        translateMcpServers
     )
 
     // 可选项与 ignoreTitle 按位置对应，末尾的本机专用项始终忽略。

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="translate_ai">AI Translate</string>
     <!--App-->
     <string name="app_name">ReadR</string>
     <string name="receiving_shared_label">ReadR·search</string>
@@ -49,7 +50,7 @@
     <string name="recent_reading">Recent reading</string>
     <string name="last_read">Last reading</string>
     <string name="update_log">What\'s new</string>
-    <string name="bookshelf_empty">The bookshelf is still empty. Search for books or add them from discovery!</string>
+    <string name="bookshelf_empty">The bookshelf is empty. Tap the top right to import local books (EPUB / TXT) or search to add.</string>
     <string name="action_search">Search</string>
     <string name="action_download">Download</string>
     <string name="layout_list">List</string>
@@ -77,7 +78,7 @@
     <string name="local">Local</string>
     <string name="search">Search</string>
     <string name="origin_format">Origin: %s</string>
-    <string name="read_dur_progress">Origin: %s</string>
+    <string name="read_dur_progress">Recent: %s</string>
     <string name="book_name">Title</string>
     <string name="lasted_show">Latest: %s</string>
     <string name="check_add_bookshelf">Would you like to add %s to your Bookshelf?</string>
@@ -91,9 +92,7 @@
     <string name="offline_cache_t">Offline cache</string>
     <string name="offline_cache_s">cache the selected chapter(s) to Storage</string>
     <string name="change_origin">Change Origin</string>
-    <string name="about_description">
-        \u3000\u3000 This is an open source reading software newly developed by Kotlin, welcome to join us.
-    </string>
+    <string name="about_description">A reader focused on refined local EPUB/TXT typography, Japanese furigana, AI expressive TTS, and bilingual translation.</string>
     <string name="app_share_description">ReadR download link:
 https://github.com/RAMU324E/ReadR/releases</string>
     <string name="pt_background_verification">Background-verification</string>
@@ -674,6 +673,8 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="change_icon_error">The icon is a vector icon, which was not supported before Android 8.0</string>
     <string name="aloud_config">Speech settings</string>
     <string name="tts_setting_s">Manage online TTS engines, default voice, speech rate and playback options</string>
+    <string name="ai_translate_and_mcp">AI Translation &amp; MCP</string>
+    <string name="ai_translate_setting_s">Batch translation, style presets, bilingual view &amp; MCP</string>
     <string name="tts_global_engine">Default speak engine</string>
     <string name="tts_add_http_engine">New online TTS engine</string>
     <string name="tts_add_http_engine_s">Configure MiMo / OpenAI / xAI / custom HTTP TTS with templates and preview</string>
@@ -735,7 +736,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="tts_emotion_mimo">MiMo</string>
     <string name="tts_emotion_style_var">Style variable</string>
     <string name="tts_emotion_style_options">Optional styles, separated by commas. The first candidate is used as the default. Leave blank for free-form emotion instructions. Use {{speakStyle}} in the template.</string>
-    <string name="tts_emotion_style_hint">zh_succubus_qwen_vivid, zh_succubus_qwen_gentle, zh_succubus_qwen_soft</string>
+    <string name="tts_emotion_style_hint">narrator_calm, dialogue_lively, whisper_soft</string>
     <string name="tts_auth_mode">Authentication</string>
     <string name="tts_auth_none">None</string>
     <string name="tts_auth_xi_api_key">xi-api-key</string>
@@ -1063,7 +1064,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="welcome_style">Launch interface style</string>
     <string name="welcome_style_summary">Startup screen image and whether to display text, etc.</string>
     <string name="show_welcome_text">Display text</string>
-    <string name="welcome_text">阅读|享受美好时光</string>
+    <string name="welcome_text">ReadR | Immersive Reading</string>
     <string name="custom_welcome">Customize the welcome page</string>
     <string name="custom_welcome_summary">Whether to use a customized welcome page</string>
     <string name="show_icon">Show icon</string>
@@ -1170,7 +1171,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="tip_divider_color">Divider color</string>
     <string name="same_title_removed">Remove duplicate title</string>
     <string name="update_book_fail">Update failed</string>
-    <string name="notification_permission_rationale">Reading requires sending notifications to show reading control and download progress</string>
+    <string name="notification_permission_rationale">ReadR requires sending notifications to show reading control and download progress</string>
     <string name="webdav_after_local_restore_confirm">The webDav book source is newer than the local one, whether to restore it or not</string>
     <string name="c_whitelist">白名单(contentWhitelist)</string>
     <string name="c_blacklist">黑名单(contentBlacklist)</string>
@@ -1255,7 +1256,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="font_weight_text">N/B/L</string>
     <string name="keep_swipe_tip">Keep swiping to load the next chapter…</string>
     <string name="enable_optimize_render">启用绘制优化</string>
-    <string name="ignore_battery_permission_rationale">阅读需要请求后台权限以保持服务正常运行</string>
+    <string name="ignore_battery_permission_rationale">ReadR needs background permission to keep services running properly</string>
     <string name="simulated_reading">Simulated Reading</string>
     <string name="switch_on">Switch</string>
     <string name="start_from">Start from</string>
@@ -1265,7 +1266,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="stream_read_aloud_audio_summary">即边下边播，网络不好时播放会断断续续，仅TTS源有效</string>
     <string name="pause_read_aloud_while_phone_calls_title">来电期间暂停朗读</string>
     <string name="pause_read_aloud_while_phone_calls_summary">在通话期间暂停朗读，需要读取手机状态权限</string>
-    <string name="read_aloud_read_phone_state_permission_rationale">阅读需要读取手机状态实现来电期间暂停朗读功能</string>
+    <string name="read_aloud_read_phone_state_permission_rationale">ReadR needs phone state permission to pause read aloud during phone calls</string>
     <string name="read_aloud_by_media_button_title">耳机按键启动朗读</string>
     <string name="read_aloud_by_media_button_summary">通过耳机按键来启动朗读</string>
     <string name="group_sources_by_domain">按域名分组显示</string>

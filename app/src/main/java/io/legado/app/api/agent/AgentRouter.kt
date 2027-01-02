@@ -5,6 +5,7 @@ import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response.Status
 import io.legado.app.api.ReturnData
 import io.legado.app.api.controller.BookController
+import io.readr.app.translate.api.AgentTranslateController
 import kotlinx.coroutines.runBlocking
 
 object AgentRouter {
@@ -39,6 +40,8 @@ object AgentRouter {
         return when (method) {
             Method.GET -> when (path) {
                 "status" -> AgentContentController.getStatus()
+                "translate/status" -> AgentTranslateController.status(params)
+                "translate/glossary" -> AgentTranslateController.glossary(params)
                 "books" -> AgentContentController.getBooks(params)
                 "toc" -> AgentContentController.getToc(params)
                 "bookmarks" -> AgentContentController.getBookmarks(params)
@@ -59,6 +62,11 @@ object AgentRouter {
 
             Method.POST -> when (path) {
                 "find" -> AgentContentController.find(postData)
+                "translate/start" -> AgentTranslateController.start(postData)
+                "translate/cancel" -> AgentTranslateController.cancel(postData)
+                "translate/glossary/save" -> AgentTranslateController.saveGlossary(postData)
+                "translate/mcp/save" -> AgentTranslateController.saveMcp(postData)
+                "translate/chapter" -> AgentTranslateController.chapter(postData)
                 "chapters" -> AgentContentController.getChapters(postData)
                 "book/manage" -> AgentContentController.manageBook(postData)
                 "book/upload" -> {

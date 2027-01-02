@@ -96,10 +96,78 @@ export function registerTools(server: McpServer, client: ReadrClient) {
   tool("diagnostics", "Inspect ReadR service state, recent redacted logs, cookie domains and backup path.",
     read, empty, "GET", "diagnostics");
 
+  const positive = index.min(1);
+  const glossaryTarget = z.strictObject({
+    bookUrl: bookUrl.optional(), sharedId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/).optional(),
+  }).refine(v => Boolean(v.bookUrl) !== Boolean(v.sharedId), "Supply bookUrl or sharedId.");
+  tool("translate_status", "Inspect translation models, MCP servers and batch progress. Supply bookUrl for translated indices.",
+    read, z.strictObject({ bookUrl: bookUrl.optional() }), "GET", "translate/status");
+  tool("translate_mcp_save", "Add, update, verify or delete an external HTTP/SSE MCP server on ReadR (pass '***' in headers to keep existing same-origin secret headers).",
+    execute, z.strictObject({
+      server: z.strictObject({
+        id: nonblank.optional(),
+        name: nonblank,
+        url: z.string().regex(/^https?:\/\/\S+$/i),
+        headers: z.record(nonblank, z.string()).optional(),
+        enabled: z.boolean().optional(),
+        enabledTools: z.array(nonblank).optional(),
+      }).optional(),
+      verify: z.boolean().optional(),
+      deleteId: nonblank.optional(),
+      deleteName: nonblank.optional(),
+    }).refine(v => Boolean(v.server) !== Boolean(v.deleteId || v.deleteName),
+      "Supply either server or deleteId/deleteName."), "POST", "translate/mcp/save", 45_000);
+  tool("translate_start", "Translate from a zero-based chapter by count or approximate page budget, or retranslate translated segments affected by an edited glossary termSrc.",
+    execute, z.strictObject({
+      bookUrl, startChapterIndex: index.optional(), chapterCount: positive.optional(), approxPages: positive.optional(),
+      charsPerPage: positive.optional(), termSrc: nonblank.optional(),
+      forceRetranslate: z.boolean().optional(), overwriteManual: z.boolean().optional(),
+    }).refine(v => {
+      const modes = [v.chapterCount !== undefined, v.approxPages !== undefined, v.termSrc !== undefined].filter(Boolean).length;
+      if (modes !== 1) return false;
+      if (v.termSrc !== undefined) return v.charsPerPage === undefined;
+      return v.startChapterIndex !== undefined && (v.approxPages !== undefined || v.charsPerPage === undefined);
+    }, "Supply exactly one of chapterCount (with startChapterIndex), approxPages (with startChapterIndex), or termSrc."),
+    "POST", "translate/start");
+  tool("translate_cancel", "Stop this book's translation batch; retain committed chapters.",
+    update, z.strictObject({ bookUrl }), "POST", "translate/cancel");
+  tool("translate_glossary", "Get a book's local and effective terminology, or a shared glossary by ID.",
+    read, glossaryTarget, "GET", "translate/glossary");
+  tool("translate_glossary_save", "Lock an entry, import TSV/JSON, set book style, share live with another book or copy from it. Supply one operation.",
+    write, glossaryTarget.safeExtend({
+      entry: z.strictObject({ src: nonblank, dst: nonblank, type: nonblank.optional(),
+        note: z.string().optional(), aliases: z.array(nonblank).optional() }).optional(),
+      importRaw: nonblank.optional(), styleDirective: z.string().optional(),
+      shareLiveWithBookUrl: bookUrl.optional(), copyFromBookUrl: bookUrl.optional(),
+    }).refine(v => [v.entry, v.importRaw, v.styleDirective, v.shareLiveWithBookUrl, v.copyFromBookUrl]
+      .filter(x => x !== undefined).length === 1 && Boolean(v.bookUrl || v.entry || v.importRaw),
+    "Supply one operation. Sharing, copying and style require bookUrl."), "POST", "translate/glossary/save");
+  tool("translate_glossary_delete", "Delete a source term from a book or shared glossary.",
+    remove, glossaryTarget.safeExtend({ deleteSrc: nonblank }), "POST", "translate/glossary/save");
+  tool("translate_chapter", "Read translated or bilingual text, original paragraph indices and history count. May fetch uncached source.",
+    readNetwork, z.strictObject({ bookUrl, chapterIndex: index, bilingual: z.boolean().optional() }),
+    "POST", "translate/chapter");
+  tool("translate_chapter_edit", "Edit a translated paragraph by its original index or roll back the last chapter revision.",
+    { ...write, destructiveHint: true }, z.strictObject({
+      bookUrl, chapterIndex: index, action: z.enum(["editParagraph", "rollback"]),
+      paragraphIndex: index.optional(), newDst: nonblank.optional(),
+    }).refine(v => v.action === "editParagraph" ? v.paragraphIndex !== undefined && Boolean(v.newDst)
+      : v.paragraphIndex === undefined && v.newDst === undefined, "Only edits require paragraphIndex and newDst."),
+    "POST", "translate/chapter");
+  tool("translate_export", "Export translated/bilingual TXT or EPUB, export a .readr-trans.zip archive (format='archive'), or import a .readr-trans.zip archive (action='importArchive' + archivePath).",
+    execute, z.strictObject({
+      bookUrl, action: z.enum(["export", "importArchive"]).default("export"),
+      exportDirPath: nonblank.optional(), archivePath: nonblank.optional(),
+      format: z.enum(["txt", "epub", "archive"]).optional(), bilingual: z.boolean().optional(),
+      onlyTranslatedChapters: z.boolean().optional(), overwriteManual: z.boolean().optional(),
+    }).refine(v => v.action === "importArchive" ? Boolean(v.archivePath) : Boolean(v.exportDirPath),
+      "export requires exportDirPath; importArchive requires archivePath."), "POST", "translate/chapter");
+
   tool("update_settings", "Apply setting keys and values from readr_list_settings. Inspect both applied and errors for partial success.",
     update, z.strictObject({
       updates: z.object({
         ttsEmotionLlmTemperature: z.union([z.number().min(0).max(2), z.string()]).optional(),
+        readr_translate_temperature: z.union([z.number().min(0).max(2), z.string()]).optional(),
       }).catchall(z.union([z.boolean(), z.int(), z.string()])),
     }), "POST", "settings/update");
   const padding = z.int().min(0).max(100).optional();
@@ -116,18 +184,21 @@ export function registerTools(server: McpServer, client: ReadrClient) {
         textColor: color, bgStr: color,
       }),
     }), "POST", "readerStyle/update");
-  tool("manage_book", "Set group (groupId; 0 clears), update progress (durChapterIndex and/or durChapterPos, position defaults to 0), refresh the TOC from the source, or set per-book overrides. Cannot delete.",
+  tool("manage_book", "Set group (groupId; 0 clears), update progress (durChapterIndex and/or durChapterPos, position defaults to 0), refresh the TOC from the source, or set per-book overrides (including AI translateMode, translateTtsMode and dual TTS engines). Cannot delete.",
     execute, z.strictObject({
       bookUrl, action: z.enum(["set_group", "update_progress", "refresh_toc", "set_overrides"]),
       groupId: long.optional(), durChapterIndex: index.optional(), durChapterPos: index.optional(),
       useReplaceRule: z.boolean().nullish(), readAloudRubyMode: z.enum(["inherit", "ruby", "original"]).optional(),
-      ttsEngine: z.string().nullish(),
+      ttsEngine: z.string().nullish(), translatedTtsEngine: z.string().nullish(),
+      translateMode: z.enum(["off", "replace", "bilingual"]).optional(),
+      translateTtsMode: z.enum(["translated", "original", "bilingual"]).optional(),
     }).refine(v => {
       switch (v.action) {
         case "set_group": return v.groupId !== undefined;
         case "update_progress": return v.durChapterIndex !== undefined || v.durChapterPos !== undefined;
         case "set_overrides": return v.useReplaceRule !== undefined ||
-          v.readAloudRubyMode !== undefined || v.ttsEngine !== undefined;
+          v.readAloudRubyMode !== undefined || v.ttsEngine !== undefined ||
+          v.translatedTtsEngine !== undefined || v.translateMode !== undefined || v.translateTtsMode !== undefined;
         case "refresh_toc": return true;
       }
     }, "Supply the fields required by the selected book action."), "POST", "book/manage");

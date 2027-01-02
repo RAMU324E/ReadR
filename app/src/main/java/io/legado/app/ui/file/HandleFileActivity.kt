@@ -14,6 +14,7 @@ import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.AppLog
 import io.legado.app.databinding.ActivityTranslucenceBinding
 import io.legado.app.databinding.DialogEditTextBinding
+import io.legado.app.help.DirectLinkUpload
 import io.legado.app.help.IntentData
 import io.legado.app.lib.dialogs.SelectItem
 import io.legado.app.lib.dialogs.alert
@@ -78,10 +79,14 @@ class HandleFileActivity :
             HandleFileContract.DIR_SYS -> getDirActions(true)
             HandleFileContract.DIR -> getDirActions()
             HandleFileContract.FILE -> getFileActions()
-            HandleFileContract.EXPORT -> arrayListOf(
-                SelectItem(getString(R.string.upload_url), 111)
-            ).apply {
-                addAll(getDirActions())
+            HandleFileContract.EXPORT -> {
+                if (DirectLinkUpload.getRule().uploadUrl.isNotBlank()) {
+                    arrayListOf(SelectItem(getString(R.string.upload_url), 111)).apply {
+                        addAll(getDirActions())
+                    }
+                } else {
+                    getDirActions()
+                }
             }
 
             HandleFileContract.IMAGE -> getImageActions()

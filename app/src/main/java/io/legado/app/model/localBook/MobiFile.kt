@@ -30,6 +30,7 @@ class MobiFile(var book: Book) {
         @Synchronized
         private fun getMFile(book: Book): MobiFile {
             if (mFile == null || mFile?.book?.bookUrl != book.bookUrl) {
+                mFile?.close()
                 mFile = MobiFile(book)
                 return mFile!!
             }
@@ -57,7 +58,9 @@ class MobiFile(var book: Book) {
             return getMFile(book).upBookInfo()
         }
 
+        @Synchronized
         fun clear() {
+            mFile?.close()
             mFile = null
         }
 
@@ -68,23 +71,43 @@ class MobiFile(var book: Book) {
     }
 
     private var fileDescriptor: ParcelFileDescriptor? = null
-    private var mobiBook: MobiBook? = null
+    private var _mobiBook: MobiBook? = null
+    private val mobiBook: MobiBook?
         get() {
-            if (field == null || fileDescriptor == null) {
-                field = readMobi()
+            if (_mobiBook == null || fileDescriptor == null) {
+                _mobiBook = readMobi()
             }
-            return field
+            return _mobiBook
         }
 
     init {
         upBookCover(true)
     }
 
+    private fun close() {
+        val currentBook = _mobiBook
+        val currentPfd = fileDescriptor
+        _mobiBook = null
+        fileDescriptor = null
+        if (currentBook != null) {
+            runCatching { currentBook.close() }
+        } else if (currentPfd != null) {
+            runCatching { currentPfd.close() }
+        }
+    }
+
     private fun readMobi(): MobiBook? {
         return kotlin.runCatching {
-            BookHelp.getBookPFD(book)?.let {
-                fileDescriptor = it
-                MobiReader().readMobi(it)
+            BookHelp.getBookPFD(book)?.let { pfd ->
+                try {
+                    val parsed = MobiReader().readMobi(pfd)
+                    close()
+                    fileDescriptor = pfd
+                    parsed
+                } catch (t: Throwable) {
+                    runCatching { pfd.close() }
+                    throw t
+                }
             }
         }.onFailure {
             AppLog.put("读取Mobi文件失败\n${it.localizedMessage}", it)
@@ -93,70 +116,46 @@ class MobiFile(var book: Book) {
     }
 
     private fun getChapterList(): ArrayList<BookChapter> {
-        return when (val book = mobiBook) {
-            is KF8Book -> getChapterListKF8(book)
-            is KF6Book -> getChapterListKF6(book)
+        return when (val mobi = mobiBook) {
+            is KF8Book -> buildChapterList(
+                toc = mobi.toc,
+                prefaceSection = if (mobi.sectionIdMap[0] == null) {
+                    mobi.sections.firstOrNull { it.href.isNotEmpty() }
+                        ?.let { it.href to mobi.getSectionText(it) }
+                } else {
+                    null
+                }
+            )
+
+            is KF6Book -> buildChapterList(
+                toc = mobi.toc,
+                prefaceSection = if (mobi.sectionIdMap[0] == null) {
+                    mobi.sections.firstOrNull()
+                        ?.let { it.href to mobi.getSectionText(it) }
+                } else {
+                    null
+                }
+            )
+
             else -> error("impossible condition")
         }
     }
 
-    private fun getChapterListKF6(kF6Book: KF6Book): ArrayList<BookChapter> {
+    private fun buildChapterList(
+        toc: List<TOC>?,
+        prefaceSection: Pair<String, String>?
+    ): ArrayList<BookChapter> {
         val chapterList = arrayListOf<BookChapter>()
-        val toc = kF6Book.toc
 
-        if (kF6Book.sectionIdMap[0] == null) {
-            val section = kF6Book.sections.firstOrNull()
-            if (section != null) {
-                val chapter = BookChapter()
-                val content = kF6Book.getSectionText(section)
-                val soup = Jsoup.parse(content)
-                val title = soup.getElementsByTag("title").first()?.text() ?: "卷首"
-                chapter.bookUrl = book.bookUrl
-                chapter.title = title
-                chapter.url = "0:" + section.href
-                chapterList.add(chapter)
-            }
-        }
-
-        fun append(ref: TOC) {
+        if (prefaceSection != null) {
+            val (href, content) = prefaceSection
             val chapter = BookChapter()
+            val soup = Jsoup.parse(content)
+            val title = soup.getElementsByTag("title").first()?.text() ?: "卷首"
             chapter.bookUrl = book.bookUrl
-            chapter.title = ref.label
-            chapter.url = "${chapterList.size}:${ref.href}"
-            chapter.isVolume = ref.subitems != null
-            val lastChapter = chapterList.lastOrNull()
-            if (lastChapter != null &&
-                lastChapter.isVolume &&
-                lastChapter.url.substringAfter(":") == chapter.url.substringAfter(":")
-            ) {
-                lastChapter.url = "skip:" + lastChapter.url
-            }
-            lastChapter?.putVariable("nextUrl", chapter.url)
+            chapter.title = title
+            chapter.url = "0:$href"
             chapterList.add(chapter)
-            ref.subitems?.forEach(::append)
-        }
-
-        toc?.forEach(::append)
-
-        return chapterList
-    }
-
-    private fun getChapterListKF8(kf8Book: KF8Book): ArrayList<BookChapter> {
-        val chapterList = arrayListOf<BookChapter>()
-        val toc = kf8Book.toc
-
-        if (kf8Book.sectionIdMap[0] == null) {
-            val section = kf8Book.sections.firstOrNull { it.href.isNotEmpty() }
-            if (section != null) {
-                val chapter = BookChapter()
-                val content = kf8Book.getSectionText(section)
-                val soup = Jsoup.parse(content)
-                val title = soup.getElementsByTag("title").first()?.text() ?: "卷首"
-                chapter.bookUrl = book.bookUrl
-                chapter.title = title
-                chapter.url = "0:" + section.href
-                chapterList.add(chapter)
-            }
         }
 
         fun append(ref: TOC) {
@@ -261,19 +260,12 @@ class MobiFile(var book: Book) {
     }
 
     private fun getImage(href: String): InputStream? {
-        return when (val book = mobiBook) {
-            is KF8Book -> getImageKF8(book, href)
-            is KF6Book -> getImageKF6(book, href)
+        val bytes = when (val mobi = mobiBook) {
+            is KF8Book -> mobi.getResourceByHref(href)
+            is KF6Book -> mobi.getResourceByHref(href)
             else -> error("impossible condition")
         }
-    }
-
-    private fun getImageKF6(kf6Book: KF6Book, href: String): InputStream? {
-        return kf6Book.getResourceByHref(href)?.inputStream()
-    }
-
-    private fun getImageKF8(kf8Book: KF8Book, href: String): InputStream? {
-        return kf8Book.getResourceByHref(href)?.inputStream()
+        return bytes?.inputStream()
     }
 
     private fun upBookCover(fastCheck: Boolean = false) {
@@ -302,7 +294,7 @@ class MobiFile(var book: Book) {
 
     private fun upBookInfo() {
         if (mobiBook == null) {
-            mFile = null
+            clear()
             book.intro = "书籍导入异常"
         } else {
             upBookCover()

@@ -45,13 +45,10 @@ class SearchMenu @JvmOverloads constructor(
 
     private val searchResultList: MutableList<SearchResult> = mutableListOf()
     private var currentSearchResultIndex: Int = -1
-    private var lastSearchResultIndex: Int = -1
     private val hasSearchResult: Boolean
         get() = searchResultList.isNotEmpty()
     val selectedSearchResult: SearchResult?
         get() = searchResultList.getOrNull(currentSearchResultIndex)
-    val previousSearchResult: SearchResult?
-        get() = searchResultList.getOrNull(lastSearchResultIndex)
     val bottomMenuVisible get() = isVisible && binding.llBottomMenu.isVisible
 
     init {
@@ -114,7 +111,6 @@ class SearchMenu @JvmOverloads constructor(
     }
 
     fun updateSearchResultIndex(updateIndex: Int) {
-        lastSearchResultIndex = currentSearchResultIndex
         currentSearchResultIndex = when {
             updateIndex < 0 -> 0
             updateIndex >= searchResultList.size -> searchResultList.size - 1
@@ -221,7 +217,6 @@ class SearchMenu @JvmOverloads constructor(
     interface CallBack {
         var isShowingSearchResult: Boolean
         fun openSearchActivity(searchWord: String?)
-        fun showSearchSetting()
         fun upSystemUiVisibility()
         fun exitSearchMenu()
         fun showMenuBar()

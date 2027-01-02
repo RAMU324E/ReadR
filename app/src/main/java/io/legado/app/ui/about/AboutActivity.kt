@@ -1,9 +1,6 @@
 package io.legado.app.ui.about
 
 import android.os.Bundle
-import android.text.Spannable
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
 import android.view.Menu
 import android.view.MenuItem
 import io.legado.app.R
@@ -43,23 +40,6 @@ class AboutActivity : BaseActivity<ActivityAboutBinding>() {
         supportFragmentManager.beginTransaction()
             .replace(R.id.fl_fragment, aboutFragment, fTag)
             .commit()
-        binding.tvAppSummary.post {
-            kotlin.runCatching {
-                val cleanText = binding.tvAppSummary.text.toString().trimStart(' ', '\u3000')
-                val spannableString = SpannableString(cleanText)
-                val gzh = getString(R.string.legado_gzh)
-                val start = spannableString.indexOf(gzh)
-                if (start >= 0) {
-                    spannableString.setSpan(
-                        ForegroundColorSpan(accentColor),
-                        start,
-                        start + gzh.length,
-                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-                }
-                binding.tvAppSummary.text = spannableString
-            }
-        }
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {

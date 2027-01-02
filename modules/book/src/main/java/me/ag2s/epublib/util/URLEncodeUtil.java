@@ -43,9 +43,7 @@ public class URLEncodeUtil {
 
         for (int i = 0; i < s.length(); ) {
             int c = s.charAt(i);
-            //System.out.println("Examining character: " + c);
             if (dontNeedEncoding.get(c)) {
-                //System.out.println("Storing: " + c);
                 out.append((char) c);
                 i++;
             } else {
@@ -61,22 +59,9 @@ public class URLEncodeUtil {
                      * any other character.
                      */
                     if (c >= 0xD800 && c <= 0xDBFF) {
-                        /*
-                          System.out.println(Integer.toHexString(c)
-                          + " is high surrogate");
-                        */
                         if ((i + 1) < s.length()) {
                             int d = (int) s.charAt(i + 1);
-                            /*
-                              System.out.println("\tExamining "
-                              + Integer.toHexString(d));
-                            */
                             if (d >= 0xDC00 && d <= 0xDFFF) {
-                                /*
-                                  System.out.println("\t"
-                                  + Integer.toHexString(d)
-                                  + " is low surrogate");
-                                */
                                 charArrayWriter.write(d);
                                 i++;
                             }

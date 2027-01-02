@@ -2,7 +2,6 @@ package io.legado.app.ui.widget.image
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.PointF
 import android.graphics.RectF
@@ -13,16 +12,12 @@ import android.view.GestureDetector.SimpleOnGestureListener
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.ScaleGestureDetector.OnScaleGestureListener
-import android.view.View
 import android.view.ViewGroup
-import android.view.ViewParent
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.Interpolator
-import android.widget.ImageView
 import android.widget.OverScroller
 import android.widget.Scroller
 import androidx.appcompat.widget.AppCompatImageView
-import io.legado.app.ui.widget.image.photo.Info
 import io.legado.app.ui.widget.image.photo.OnRotateListener
 import io.legado.app.ui.widget.image.photo.RotateGestureDetector
 import kotlin.math.abs
@@ -44,7 +39,6 @@ class PhotoView @JvmOverloads constructor(
     var MAX_OVER_SCROLL = 0
     var MAX_FLING_OVER_SCROLL = 0
     var MAX_OVER_RESISTANCE = 0
-    var MAX_ANIM_FROM_WAITE = 500
 
     private val mBaseMatrix: Matrix = Matrix()
     private val mAnimMatrix: Matrix = Matrix()
@@ -99,11 +93,6 @@ class PhotoView @JvmOverloads constructor(
 
     private val mTranslate: Transform = Transform()
 
-    private var mClip: RectF? = null
-    private var mFromInfo: Info? = null
-    private var mInfoTime: Long = 0
-    private var mCompleteCallBack: Runnable? = null
-
     private var mLongClick: OnLongClickListener? = null
 
     private val mRotateListener = RotateListener()
@@ -123,13 +112,6 @@ class PhotoView @JvmOverloads constructor(
         mMinRotate = MIN_ROTATE
         mAnimaDuring = ANIMA_DURING
         mMaxScale = MAX_SCALE
-    }
-
-    /**
-     * 获取默认的动画持续时间
-     */
-    fun getDefaultAnimDuring(): Int {
-        return ANIMA_DURING
     }
 
     override fun setOnClickListener(l: OnClickListener?) {
@@ -156,40 +138,6 @@ class PhotoView @JvmOverloads constructor(
      */
     fun setInterpolator(interpolator: Interpolator?) {
         mTranslate.setInterpolator(interpolator)
-    }
-
-    /**
-     * 获取动画持续时间
-     */
-    fun getAnimDuring(): Int {
-        return mAnimaDuring
-    }
-
-    /**
-     * 设置动画的持续时间
-     */
-    fun setAnimDuring(during: Int) {
-        mAnimaDuring = during
-    }
-
-    /**
-     * 设置最大可以缩放的倍数
-     */
-    fun setMaxScale(maxScale: Float) {
-        mMaxScale = maxScale
-    }
-
-    /**
-     * 获取最大可以缩放的倍数
-     */
-    fun getMaxScale(): Float {
-        return mMaxScale
-    }
-
-    /**
-     */
-    fun setMaxAnimFromWaiteTime(wait: Int) {
-        MAX_ANIM_FROM_WAITE = wait
     }
 
     @SuppressLint("UseCompatLoadingForDrawables")
@@ -281,12 +229,6 @@ class PhotoView @JvmOverloads constructor(
             }
         }
         isInit = true
-        mFromInfo?.let {
-            if (System.currentTimeMillis() - mInfoTime < MAX_ANIM_FROM_WAITE) {
-                animaFrom(it)
-            }
-        }
-        mFromInfo = null
     }
 
     private fun initCenter() {
@@ -464,14 +406,6 @@ class PhotoView @JvmOverloads constructor(
         }
     }
 
-    override fun draw(canvas: Canvas) {
-        mClip?.let {
-            canvas.clipRect(it)
-            mClip = null
-        }
-        super.draw(canvas)
-    }
-
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         return if (isEnable) {
             val action = event.actionMasked
@@ -647,14 +581,11 @@ class PhotoView @JvmOverloads constructor(
         var mTranslateScroller: OverScroller
         var mFlingScroller: OverScroller
         var mScaleScroller: Scroller
-        var mClipScroller: Scroller
         var mRotateScroller: Scroller
-        var c: ClipCalculate? = null
         var mLastFlingX = 0
         var mLastFlingY = 0
         var mLastTranslateX = 0
         var mLastTranslateY = 0
-        var mClipRect = RectF()
         var mInterpolatorProxy = InterpolatorProxy()
 
         fun setInterpolator(interpolator: Interpolator?) {
@@ -666,7 +597,6 @@ class PhotoView @JvmOverloads constructor(
             mTranslateScroller = OverScroller(ctx, mInterpolatorProxy)
             mScaleScroller = Scroller(ctx, mInterpolatorProxy)
             mFlingScroller = OverScroller(ctx, mInterpolatorProxy)
-            mClipScroller = Scroller(ctx, mInterpolatorProxy)
             mRotateScroller = Scroller(ctx, mInterpolatorProxy)
         }
 
@@ -684,24 +614,6 @@ class PhotoView @JvmOverloads constructor(
                 0,
                 mAnimaDuring
             )
-        }
-
-        fun withClip(
-            fromX: Float,
-            fromY: Float,
-            deltaX: Float,
-            deltaY: Float,
-            d: Int,
-            c: ClipCalculate?
-        ) {
-            mClipScroller.startScroll(
-                (fromX * 10000).toInt(),
-                (fromY * 10000).toInt(),
-                (deltaX * 10000).toInt(),
-                (deltaY * 10000).toInt(),
-                d
-            )
-            this.c = c
         }
 
         fun withRotate(fromDegrees: Int, toDegrees: Int) {
@@ -764,8 +676,6 @@ class PhotoView @JvmOverloads constructor(
         }
 
         override fun run() {
-
-            // if (!isRuning) return;
             var endAnima = true
             if (mScaleScroller.computeScrollOffset()) {
                 mScale = mScaleScroller.currX / 10000f
@@ -792,26 +702,6 @@ class PhotoView @JvmOverloads constructor(
             if (mRotateScroller.computeScrollOffset()) {
                 mDegrees = mRotateScroller.currX.toFloat()
                 endAnima = false
-            }
-            if (mClipScroller.computeScrollOffset() || mClip != null) {
-                val sx = mClipScroller.currX / 10000f
-                val sy = mClipScroller.currY / 10000f
-                mTmpMatrix.setScale(
-                    sx,
-                    sy,
-                    (mImgRect.left + mImgRect.right) / 2,
-                    c!!.calculateTop()
-                )
-                mTmpMatrix.mapRect(mClipRect, mImgRect)
-                if (sx == 1f) {
-                    mClipRect.left = mWidgetRect.left
-                    mClipRect.right = mWidgetRect.right
-                }
-                if (sy == 1f) {
-                    mClipRect.top = mWidgetRect.top
-                    mClipRect.bottom = mWidgetRect.bottom
-                }
-                mClip = mClipRect
             }
             if (!endAnima) {
                 applyAnima()
@@ -841,10 +731,6 @@ class PhotoView @JvmOverloads constructor(
                     applyAnima()
                 }
                 invalidate()
-                mCompleteCallBack?.let {
-                    it.run()
-                    mCompleteCallBack = null
-                }
             }
         }
 
@@ -863,209 +749,6 @@ class PhotoView @JvmOverloads constructor(
             if (isRunning) post(this)
         }
 
-    }
-
-    fun getInfo(): Info {
-        val rect = RectF()
-        val p = IntArray(2)
-        getLocation(this, p)
-        rect[p[0] + mImgRect.left, p[1] + mImgRect.top, p[0] + mImgRect.right] =
-            p[1] + mImgRect.bottom
-        return Info(
-            rect,
-            mImgRect,
-            mWidgetRect,
-            mBaseRect,
-            mScreenCenter,
-            mScale,
-            mDegrees,
-            mScaleType
-        )
-    }
-
-    fun getImageViewInfo(imgView: ImageView): Info {
-        val p = IntArray(2)
-        getLocation(imgView, p)
-        val drawable: Drawable = imgView.drawable
-        val matrix: Matrix = imgView.imageMatrix
-        val width = getDrawableWidth(drawable)
-        val height = getDrawableHeight(drawable)
-        val imgRect = RectF(0F, 0F, width.toFloat(), height.toFloat())
-        matrix.mapRect(imgRect)
-        val rect = RectF(
-            p[0] + imgRect.left,
-            p[1] + imgRect.top,
-            p[0] + imgRect.right,
-            p[1] + imgRect.bottom
-        )
-        val widgetRect = RectF(0F, 0F, imgView.width.toFloat(), imgView.height.toFloat())
-        val baseRect = RectF(widgetRect)
-        val screenCenter = PointF(widgetRect.width() / 2, widgetRect.height() / 2)
-        return Info(
-            rect,
-            imgRect,
-            widgetRect,
-            baseRect,
-            screenCenter,
-            1F,
-            0F,
-            imgView.scaleType
-        )
-    }
-
-    private fun getLocation(target: View, position: IntArray) {
-        position[0] += target.left
-        position[1] += target.top
-        var viewParent: ViewParent = target.parent
-        while (viewParent is View) {
-            val view: View = viewParent
-            if (view.id == android.R.id.content) return
-            position[0] -= view.scrollX
-            position[1] -= view.scrollY
-            position[0] += view.left
-            position[1] += view.top
-            viewParent = view.parent
-        }
-        position[0] = (position[0] + 0.5f).toInt()
-        position[1] = (position[1] + 0.5f).toInt()
-    }
-
-    private fun reset() {
-        mAnimMatrix.reset()
-        executeTranslate()
-        mScale = 1f
-        mTranslateX = 0
-        mTranslateY = 0
-    }
-
-    interface ClipCalculate {
-        fun calculateTop(): Float
-    }
-
-    inner class START : ClipCalculate {
-        override fun calculateTop(): Float {
-            return mImgRect.top
-        }
-    }
-
-    inner class END : ClipCalculate {
-        override fun calculateTop(): Float {
-            return mImgRect.bottom
-        }
-    }
-
-    inner class OTHER : ClipCalculate {
-        override fun calculateTop(): Float {
-            return (mImgRect.top + mImgRect.bottom) / 2
-        }
-    }
-
-    /**
-     * 在PhotoView内部还没有图片的时候同样可以调用该方法
-     *
-     *
-     * 此时并不会播放动画，当给PhotoView设置图片后会自动播放动画。
-     *
-     *
-     * 若等待时间过长也没有给控件设置图片，则会忽略该动画，若要再次播放动画则需要重新调用该方法
-     * (等待的时间默认500毫秒，可以通过setMaxAnimFromWaiteTime(int)设置最大等待时间)
-     */
-    fun animaFrom(info: Info) {
-        if (isInit) {
-            reset()
-            val mine = getInfo()
-            val scaleX = info.mImgRect.width() / mine.mImgRect.width()
-            val scaleY = info.mImgRect.height() / mine.mImgRect.height()
-            val scale = if (scaleX < scaleY) scaleX else scaleY
-            val ocx = info.mRect.left + info.mRect.width() / 2
-            val ocy = info.mRect.top + info.mRect.height() / 2
-            val mcx = mine.mRect.left + mine.mRect.width() / 2
-            val mcy = mine.mRect.top + mine.mRect.height() / 2
-            mAnimMatrix.reset()
-            // mAnimaMatrix.postTranslate(-mBaseRect.left, -mBaseRect.top);
-            mAnimMatrix.postTranslate(ocx - mcx, ocy - mcy)
-            mAnimMatrix.postScale(scale, scale, ocx, ocy)
-            mAnimMatrix.postRotate(info.mDegrees, ocx, ocy)
-            executeTranslate()
-            mScaleCenter[ocx] = ocy
-            mRotateCenter[ocx] = ocy
-            mTranslate.withTranslate(0, 0, (-(ocx - mcx)).toInt(), (-(ocy - mcy)).toInt())
-            mTranslate.withScale(scale, 1F)
-            mTranslate.withRotate(info.mDegrees.toInt(), 0)
-            if (info.mWidgetRect.width() < info.mImgRect.width() || info.mWidgetRect.height() < info.mImgRect.height()) {
-                var clipX = info.mWidgetRect.width() / info.mImgRect.width()
-                var clipY = info.mWidgetRect.height() / info.mImgRect.height()
-                clipX = if (clipX > 1) 1F else clipX
-                clipY = if (clipY > 1) 1F else clipY
-                val c =
-                    if (info.mScaleType == ScaleType.FIT_START) START() else if (info.mScaleType == ScaleType.FIT_END) END() else OTHER()
-                mTranslate.withClip(clipX, clipY, 1 - clipX, 1 - clipY, mAnimaDuring / 3, c)
-                mTmpMatrix.setScale(
-                    clipX,
-                    clipY,
-                    (mImgRect.left + mImgRect.right) / 2,
-                    c.calculateTop()
-                )
-                mTmpMatrix.mapRect(mTranslate.mClipRect, mImgRect)
-                mClip = mTranslate.mClipRect
-            }
-            mTranslate.start()
-        } else {
-            mFromInfo = info
-            mInfoTime = System.currentTimeMillis()
-        }
-    }
-
-    fun animaTo(
-        info: Info,
-        completeCallBack: Runnable
-    ) {
-        if (isInit) {
-            mTranslate.stop()
-            mTranslateX = 0
-            mTranslateY = 0
-            val tcx = info.mRect.left + info.mRect.width() / 2
-            val tcy = info.mRect.top + info.mRect.height() / 2
-            mScaleCenter[mImgRect.left + mImgRect.width() / 2] =
-                mImgRect.top + mImgRect.height() / 2
-            mRotateCenter.set(mScaleCenter)
-
-            // 将图片旋转回正常位置，用以计算
-            mAnimMatrix.postRotate(-mDegrees, mScaleCenter.x, mScaleCenter.y)
-            mAnimMatrix.mapRect(mImgRect, mBaseRect)
-
-            // 缩放
-            val scaleX = info.mImgRect.width() / mBaseRect.width()
-            val scaleY = info.mImgRect.height() / mBaseRect.height()
-            val scale = if (scaleX > scaleY) scaleX else scaleY
-            mAnimMatrix.postRotate(mDegrees, mScaleCenter.x, mScaleCenter.y)
-            mAnimMatrix.mapRect(mImgRect, mBaseRect)
-            mDegrees %= 360
-            mTranslate.withTranslate(
-                0,
-                0,
-                (tcx - mScaleCenter.x).toInt(),
-                (tcy - mScaleCenter.y).toInt()
-            )
-            mTranslate.withScale(mScale, scale)
-            mTranslate.withRotate(mDegrees.toInt(), info.mDegrees.toInt(), mAnimaDuring * 2 / 3)
-            if (info.mWidgetRect.width() < info.mRect.width() || info.mWidgetRect.height() < info.mRect.height()) {
-                var clipX = info.mWidgetRect.width() / info.mRect.width()
-                var clipY = info.mWidgetRect.height() / info.mRect.height()
-                clipX = if (clipX > 1) 1F else clipX
-                clipY = if (clipY > 1) 1F else clipY
-                val cx = clipX
-                val cy = clipY
-                val c =
-                    if (info.mScaleType == ScaleType.FIT_START) START() else if (info.mScaleType == ScaleType.FIT_END) END() else OTHER()
-                postDelayed(
-                    { mTranslate.withClip(1F, 1F, -1 + cx, -1 + cy, mAnimaDuring / 2, c) },
-                    mAnimaDuring / 2.toLong()
-                )
-            }
-            mCompleteCallBack = completeCallBack
-            mTranslate.start()
-        }
     }
 
     fun rotate(degrees: Float) {

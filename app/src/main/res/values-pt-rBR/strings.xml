@@ -9,7 +9,7 @@
     <string name="menu_restore">Restaurar</string>
     <string name="backup_path">Backup para</string>
     <string name="select_backup_path">Por favor, selecione uma pasta de Backup.</string>
-    <string name="menu_import_old_version">Importar dados de Legado</string>
+    <string name="menu_import_old_version">Importar dados de legacy</string>
     <string name="menu_replace_rule">Substituição</string>
     <string name="menu_send">Enviar</string>
 
@@ -103,7 +103,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="ps_auto_download">Baixar automaticamente os últimos capítulos ao atualizar os livros</string>
     <string name="backup_restore">Backup e restauração</string>
     <string name="web_dav_set">Configurações de WebDav</string>
-    <string name="web_dav_set_import_old">Configurações/importação WebDav de dados Legado </string>
+    <string name="web_dav_set_import_old">Configurações/importação WebDav de dados legacy </string>
     <string name="backup">Fazer Backup</string>
     <string name="restore">Restaurar</string>
     <string name="backup_permission">O Backup precisa de permissão de armazenamento</string>
@@ -708,7 +708,7 @@ https://github.com/RAMU324E/ReadR/releases</string>
     <string name="sort_by_url">Ordenar por URL</string>
     <string name="backup_summary">Faça backup local e de WebDav simultaneamente</string>
     <string name="restore_summary">Primeiro restaurar de WebDAV, ao clicar longo restaurar do local backup</string>
-    <string name="import_old_summary">Selecione uma pasta Legado de Backup</string>
+    <string name="import_old_summary">Selecione uma pasta legacy de Backup</string>
     <string name="enabled">Ativado</string>
     <string name="disabled">Desativado</string>
     <string name="enabled_explore">Discovery Enabled</string>

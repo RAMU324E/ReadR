@@ -85,7 +85,6 @@ import io.legado.app.model.localBook.MobiFile
 import io.legado.app.receiver.NetworkChangedListener
 import io.legado.app.receiver.TimeBatteryReceiver
 import io.legado.app.service.BaseReadAloudService
-import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.book.bookmark.BookmarkDialog
 import io.legado.app.ui.book.changesource.ChangeBookSourceDialog
 import io.legado.app.ui.book.changesource.ChangeChapterSourceDialog
@@ -95,6 +94,10 @@ import io.legado.app.ui.book.read.config.BgTextConfigDialog.Companion.BG_COLOR
 import io.legado.app.ui.book.read.config.BgTextConfigDialog.Companion.TEXT_COLOR
 import io.legado.app.ui.book.read.config.MoreConfigDialog
 import io.legado.app.ui.book.read.config.ReadAloudDialog
+import io.readr.app.llm.TranslateLlmConfig
+import io.readr.app.translate.model.TranslationModes
+import io.readr.app.translate.ui.ParagraphTranslateDialog
+import io.readr.app.translate.ui.TranslateControlDialog
 import io.legado.app.ui.book.read.config.ReadStyleDialog
 import io.legado.app.ui.book.read.config.SpeakEngineDialog
 import io.legado.app.ui.book.read.config.TipConfigDialog.Companion.TIP_COLOR
@@ -145,7 +148,6 @@ import io.legado.app.utils.observeEventSticky
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.sendToClip
 import io.legado.app.utils.showDialogFragment
-import io.legado.app.utils.showHelp
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.startActivityForBook
 import io.legado.app.utils.statusBarHeight
@@ -288,7 +290,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     private val jumpBackStack = ArrayDeque<ReadingJumpPoint>()
     private var hideJumpBackJob: Job? = null
     private val networkChangedListener by lazy {
-        NetworkChangedListener(this)
+        NetworkChangedListener()
     }
     private var justInitData: Boolean = false
     private var syncDialog: AlertDialog? = null
@@ -497,6 +499,36 @@ class ReadBookActivity : BaseReadBookActivity(),
                 setOnMenuItemClickListener(this@ReadBookActivity)
             }.show()
         }
+        menu.iconItemOnLongClick(R.id.menu_translate_ai) {
+            val book = ReadBook.book ?: return@iconItemOnLongClick
+            if (!TranslateLlmConfig.isEnabled()) {
+                openTranslateControlDialog(book.bookUrl)
+                return@iconItemOnLongClick
+            }
+            PopupMenu(this, it).apply {
+                val currentMode = book.getTranslateMode()
+                val modes = listOf(
+                    TranslationModes.MODE_OFF to "关闭(原文)",
+                    TranslationModes.MODE_REPLACE to "整章译文",
+                    TranslationModes.MODE_BILINGUAL to "双语对照"
+                )
+                modes.forEachIndexed { index, (mode, label) ->
+                    this.menu.add(0, mode, index, label)
+                }
+                this.menu.setGroupCheckable(0, true, true)
+                this.menu.findItem(currentMode)?.isChecked = true
+                this.menu.applyOpenTint(this@ReadBookActivity)
+                setOnMenuItemClickListener { menuItem ->
+                    book.setTranslateMode(menuItem.itemId)
+                    book.save()
+                    binding.readMenu.runMenuOut()
+                    ReadBook.loadContent(resetPageOffset = false, preserveReadAloud = true) {
+                        if (BaseReadAloudService.isRun) ReadAloud.upReadAloudClass(true)
+                    }
+                    true
+                }
+            }.show()
+        }
         binding.readMenu.refreshMenuColorFilter()
         return super.onCompatCreateOptionsMenu(menu)
     }
@@ -524,21 +556,21 @@ class ReadBookActivity : BaseReadBookActivity(),
             val item = menu[i]
             when (item.groupId) {
                 R.id.menu_group_on_line -> item.isVisible = onLine
-                R.id.menu_group_local -> item.isVisible = !onLine
                 R.id.menu_group_text -> item.isVisible = book.isLocalTxt
                 R.id.menu_group_epub -> item.isVisible = book.isEpub
-                else -> when (item.itemId) {
-                    R.id.menu_enable_replace -> item.isChecked = book.getUseReplaceRule()
-                    R.id.menu_re_segment -> item.isChecked = book.getReSegment()
-//                    R.id.menu_enable_review -> {
-//                        item.isVisible = BuildConfig.DEBUG
-//                        item.isChecked = AppConfig.enableReview
-//                    }
-
-                    R.id.menu_reverse_content -> item.isVisible = onLine
-                    R.id.menu_del_ruby_tag -> item.isChecked = book.getDelTag(Book.rubyTag)
-                    R.id.menu_del_h_tag -> item.isChecked = book.getDelTag(Book.hTag)
+            }
+            when (item.itemId) {
+                R.id.menu_enable_replace -> item.isChecked = book.getUseReplaceRule()
+                R.id.menu_re_segment -> {
+                    item.isVisible = !book.isEpub
+                    item.isChecked = book.getReSegment()
                 }
+                R.id.menu_reverse_content -> item.isVisible = onLine
+                R.id.menu_del_ruby_tag -> item.isChecked = book.getDelTag(Book.rubyTag)
+                R.id.menu_del_h_tag -> item.isChecked = book.getDelTag(Book.hTag)
+                R.id.menu_image_style -> item.isVisible = !book.isLocalTxt
+                R.id.menu_same_title_removed -> item.isVisible = !book.isEpub
+                R.id.menu_effective_replaces -> item.isVisible = book.getUseReplaceRule()
             }
         }
         lifecycleScope.launch {
@@ -612,7 +644,7 @@ class ReadBookActivity : BaseReadBookActivity(),
 
             R.id.menu_download -> showDownloadDialog()
             R.id.menu_add_bookmark -> addBookmark()
-            R.id.menu_simulated_reading -> showSimulatedReading()
+            R.id.menu_translate_ai -> ReadBook.book?.let { openTranslateControlDialog(it.bookUrl) }
             R.id.menu_edit_content -> showDialogFragment(ContentEditDialog())
             R.id.menu_update_toc -> ReadBook.book?.let {
                 if (it.isEpub) {
@@ -632,12 +664,6 @@ class ReadBookActivity : BaseReadBookActivity(),
                 item.isChecked = it.getReSegment()
                 ReadBook.loadContent(false)
             }
-
-//            R.id.menu_enable_review -> {
-//                AppConfig.enableReview = !AppConfig.enableReview
-//                item.isChecked = AppConfig.enableReview
-//                ReadBook.loadContent(false)
-//            }
 
             R.id.menu_del_ruby_tag -> ReadBook.book?.let {
                 item.isChecked = !item.isChecked
@@ -666,7 +692,6 @@ class ReadBookActivity : BaseReadBookActivity(),
                 ReadBook.loadContent(false)
             }
 
-            R.id.menu_log -> showDialogFragment<AppLogDialog>()
             R.id.menu_toc_regex -> showDialogFragment(
                 TxtTocRuleDialog(ReadBook.book?.tocUrl, ReadBook.book?.bookUrl)
             )
@@ -723,10 +748,15 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
 
             R.id.menu_effective_replaces -> showDialogFragment<EffectiveReplacesDialog>()
-
-            R.id.menu_help -> showHelp()
         }
         return super.onCompatOptionsItemSelected(item)
+    }
+
+    private fun openTranslateControlDialog(bookUrl: String) {
+        binding.readMenu.runMenuOut()
+        if (supportFragmentManager.findFragmentByTag("translate") == null) {
+            TranslateControlDialog.newInstance(bookUrl).show(supportFragmentManager, "translate")
+        }
     }
 
     private fun refreshContentAll(book: Book) {
@@ -996,6 +1026,11 @@ class ReadBookActivity : BaseReadBookActivity(),
                 showDialogFragment(DictDialog(selectedText))
                 return true
             }
+
+            R.id.menu_translate_ai -> {
+                ParagraphTranslateDialog.newInstance(selectedText).show(supportFragmentManager, "paragraph_translate")
+                return true
+            }
         }
         return false
     }
@@ -1198,7 +1233,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 withContext(IO) {
                     ReadBook.book?.migrateTo(book, toc)
                     book.removeType(BookType.updateError)
-                    ReadBook.book?.delete()
+                    ReadBook.book?.delete(deleteTranslations = false)
                     appDb.bookDao.insert(book)
                 }
                 startActivityForBook(book)
@@ -1326,10 +1361,6 @@ class ReadBookActivity : BaseReadBookActivity(),
         showDialogFragment<MoreConfigDialog>()
     }
 
-    override fun showSearchSetting() {
-        showDialogFragment<MoreConfigDialog>()
-    }
-
     /**
      * 更新状态栏,导航栏
      */
@@ -1444,6 +1475,21 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
     }
 
+    private fun readAloudFromScroll() {
+        val (index, line) = binding.readView.getReadAloudPos() ?: return ReadBook.readAloud()
+        val current = ReadBook.durChapterIndex == index
+        val chapter = if (current) ReadBook.curTextChapter else ReadBook.nextTextChapter
+        val sourcePos = chapter?.positionMapper?.displayToSourcePos(line.chapterPosition) ?: line.chapterPosition
+        if (current) {
+            ReadBook.durChapterPos = sourcePos
+            ReadBook.readAloud(startPos = line.pagePosition)
+        } else {
+            ReadBook.openChapter(index, sourcePos, false) {
+                ReadBook.readAloud(startPos = line.pagePosition)
+            }
+        }
+    }
+
     /**
      * 朗读按钮
      */
@@ -1454,20 +1500,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 ReadAloud.upReadAloudClass()
                 val scrollPageAnim = ReadBook.pageAnim() == 3
                 if (scrollPageAnim) {
-                    val pos = binding.readView.getReadAloudPos()
-                    if (pos != null) {
-                        val (index, line) = pos
-                        if (ReadBook.durChapterIndex != index) {
-                            ReadBook.openChapter(index, line.chapterPosition, false) {
-                                ReadBook.readAloud(startPos = line.pagePosition)
-                            }
-                        } else {
-                            ReadBook.durChapterPos = line.chapterPosition
-                            ReadBook.readAloud(startPos = line.pagePosition)
-                        }
-                    } else {
-                        ReadBook.readAloud()
-                    }
+                    readAloudFromScroll()
                 } else {
                     ReadBook.readAloud()
                 }
@@ -1477,20 +1510,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 val scrollPageAnim = ReadBook.pageAnim() == 3
                 if (scrollPageAnim && pageChanged) {
                     pageChanged = false
-                    val pos = binding.readView.getReadAloudPos()
-                    if (pos != null) {
-                        val (index, line) = pos
-                        if (ReadBook.durChapterIndex != index) {
-                            ReadBook.openChapter(index, line.chapterPosition, false) {
-                                ReadBook.readAloud(startPos = line.pagePosition)
-                            }
-                        } else {
-                            ReadBook.durChapterPos = line.chapterPosition
-                            ReadBook.readAloud(startPos = line.pagePosition)
-                        }
-                    } else {
-                        ReadBook.readAloud()
-                    }
+                    readAloudFromScroll()
                 } else {
                     ReadAloud.resume(this)
                 }
@@ -1498,10 +1518,6 @@ class ReadBookActivity : BaseReadBookActivity(),
 
             else -> ReadAloud.pause(this)
         }
-    }
-
-    override fun showHelp() {
-        showHelp("readMenuHelp")
     }
 
     /**
@@ -2048,7 +2064,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         ReadBook.book?.let {
             it.setUseReplaceRule(!it.getUseReplaceRule())
             ReadBook.saveRead()
-            menu?.findItem(R.id.menu_enable_replace)?.isChecked = it.getUseReplaceRule()
+            val enabled = it.getUseReplaceRule()
+            menu?.findItem(R.id.menu_enable_replace)?.isChecked = enabled
+            menu?.findItem(R.id.menu_effective_replaces)?.isVisible = enabled
             viewModel.replaceRuleChanged()
         }
     }
@@ -2183,7 +2201,8 @@ class ReadBookActivity : BaseReadBookActivity(),
             updateBackPressedCallback()
             if (it == Status.STOP || it == Status.PAUSE) {
                 ReadBook.curTextChapter?.let { textChapter ->
-                    val page = textChapter.getPageByReadPos(ReadBook.durChapterPos)
+                    val displayPos = textChapter.positionMapper.sourceToDisplayPos(ReadBook.durChapterPos)
+                    val page = textChapter.getPageByReadPos(displayPos)
                     if (page != null) {
                         page.removePageAloudSpan()
                         readView.upContent(resetPageOffset = false)
@@ -2195,8 +2214,8 @@ class ReadBookActivity : BaseReadBookActivity(),
             lifecycleScope.launch(Main) {
                 if (BaseReadAloudService.isPlay()) {
                     ReadBook.curTextChapter?.let { textChapter ->
-                        ReadBook.durChapterPos = chapterStart
-                        val pageIndex = ReadBook.durPageIndex
+                        ReadBook.durChapterPos = textChapter.positionMapper.displayToSourcePos(chapterStart)
+                        val pageIndex = textChapter.getPageIndexByCharIndex(chapterStart)
                         val aloudSpanStart = chapterStart - textChapter.getReadLength(pageIndex)
                         textChapter.getPage(pageIndex)
                             ?.upPageAloudSpan(aloudSpanStart)

@@ -17,7 +17,6 @@ import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalModified
 import io.legado.app.help.book.removeType
-import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.ReadManga
@@ -224,7 +223,7 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
                         && progress.durChapterPos < book.durChapterPos)
             ) {
                 alertSync?.invoke(progress)
-            } else if (progress.durChapterIndex < book.simulatedTotalChapterNum()) {
+            } else if (progress.durChapterIndex < book.totalChapterNum) {
                 ReadManga.setProgress(progress)
                 AppLog.put("自动同步阅读进度成功《${book.name}》 ${progress.durChapterTitle}")
                 context.toastOnUi("已同步最新漫画阅读进度")
@@ -241,7 +240,7 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
             //换源中
             ReadManga.book?.migrateTo(book, toc)
             book.removeType(BookType.updateError)
-            ReadManga.book?.delete()
+            ReadManga.book?.delete(deleteTranslations = false)
             appDb.bookDao.insert(book)
             appDb.bookChapterDao.insert(*toc.toTypedArray())
             ReadManga.resetData(book)

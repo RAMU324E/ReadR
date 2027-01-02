@@ -17,7 +17,6 @@ import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.getFolderNameNoCache
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isImage
-import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.model.AudioPlay
@@ -28,7 +27,6 @@ import io.legado.app.utils.fromJsonObject
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import java.nio.charset.Charset
-import java.time.LocalDate
 import kotlin.math.max
 
 @Parcelize
@@ -162,7 +160,7 @@ data class Book(
 
     fun getRealAuthor() = author.replace(AppPattern.authorRegex, "")
 
-    fun getUnreadChapterNum() = max(simulatedTotalChapterNum() - durChapterIndex - 1, 0)
+    fun getUnreadChapterNum() = max(totalChapterNum - durChapterIndex - 1, 0)
 
     fun getDisplayCover() = if (customCoverUrl.isNullOrEmpty()) coverUrl else customCoverUrl
 
@@ -248,6 +246,22 @@ data class Book(
         return config.ttsEngine?.takeIf { it.isNotBlank() }
     }
 
+    fun setTranslateMode(mode: Int) { config.translateMode = mode }
+
+    fun getTranslateMode(): Int = config.translateMode
+
+    fun getEffectiveTranslateMode(): Int =
+        if (io.readr.app.llm.TranslateLlmConfig.isEnabled()) getTranslateMode()
+        else io.readr.app.translate.model.TranslationModes.MODE_OFF
+
+    fun setTranslateTtsMode(mode: Int) { config.translateTtsMode = mode }
+
+    fun getTranslateTtsMode(): Int = config.translateTtsMode
+
+    fun setTranslatedTtsEngine(engine: String?) { config.translatedTtsEngine = engine?.takeIf { it.isNotBlank() } }
+
+    fun getTranslatedTtsEngine(): String? = config.translatedTtsEngine?.takeIf { it.isNotBlank() }
+
     fun getReadAloudUseRuby(): Boolean {
         return readConfig?.readAloudUseRuby ?: AppConfig.readAloudUseRuby
     }
@@ -266,46 +280,6 @@ data class Book(
 
     fun getSplitLongChapter(): Boolean {
         return config.splitLongChapter
-    }
-
-    // readSimulating 的 setter 和 getter
-    fun setReadSimulating(readSimulating: Boolean) {
-        config.readSimulating = readSimulating
-    }
-
-    fun getReadSimulating(): Boolean {
-        return config.readSimulating
-    }
-
-    // startDate 的 setter 和 getter
-    fun setStartDate(startDate: LocalDate?) {
-        config.startDate = startDate
-    }
-
-    fun getStartDate(): LocalDate? {
-        if (!config.readSimulating || config.startDate == null) {
-            return LocalDate.now()
-        }
-        return config.startDate
-    }
-
-    // startChapter 的 setter 和 getter
-    fun setStartChapter(startChapter: Int) {
-        config.startChapter = startChapter
-    }
-
-    fun getStartChapter(): Int {
-        if (config.readSimulating) return config.startChapter ?: 0
-        return this.durChapterIndex
-    }
-
-    // dailyChapters 的 setter 和 getter
-    fun setDailyChapters(dailyChapters: Int) {
-        config.dailyChapters = dailyChapters
-    }
-
-    fun getDailyChapters(): Int {
-        return config.dailyChapters
     }
 
     fun getDelTag(tag: Long): Boolean {
@@ -368,6 +342,11 @@ data class Book(
         newBook.customTag = customTag
         newBook.canUpdate = canUpdate
         newBook.readConfig = readConfig
+        runCatching {
+            io.readr.app.translate.TranslationHub.translationStore.renameBookFolder(
+                getFolderNameNoCache(), newBook.getFolderNameNoCache()
+            )
+        }
         return newBook
     }
 
@@ -386,7 +365,7 @@ data class Book(
         }
     }
 
-    fun delete() {
+    fun delete(deleteTranslations: Boolean = true) {
         if (ReadBook.book?.bookUrl == bookUrl) {
             ReadBook.book = null
         }
@@ -395,6 +374,14 @@ data class Book(
         }
         if (ReadManga.book?.bookUrl == bookUrl) {
             ReadManga.book = null
+        }
+        runCatching {
+            io.readr.app.translate.TranslationHub.engine.cancel(bookUrl)
+            if (deleteTranslations) {
+                io.readr.app.translate.TranslationHub.translationStore.deleteBookTranslations(
+                    getFolderNameNoCache(), keepGlossary = false
+                )
+            }
         }
         appDb.bookDao.delete(this)
     }
@@ -418,11 +405,10 @@ data class Book(
         var useReplaceRule: Boolean? = null,// 正文使用净化替换规则
         var delTag: Long = 0L,//去除标签
         var ttsEngine: String? = null,
+        var translateMode: Int = 0,
+        var translateTtsMode: Int = 0,
+        var translatedTtsEngine: String? = null,
         var splitLongChapter: Boolean = true,
-        var readSimulating: Boolean = false,
-        var startDate: LocalDate? = null,
-        var startChapter: Int? = null,     // 用户设置的起始章节
-        var dailyChapters: Int = 3,    // 用户设置的每日更新章节数
         var readAloudUseRuby: Boolean? = null
     ) : Parcelable
 

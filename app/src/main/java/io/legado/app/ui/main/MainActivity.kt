@@ -35,7 +35,6 @@ import io.legado.app.help.storage.Backup
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.UiStyleHelper
 import io.legado.app.lib.theme.backgroundColor
-import io.legado.app.lib.theme.elevation
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.utils.dpToPx
@@ -132,7 +131,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
-        LocalConfig.privacyPolicyOk = true
         isAutoRefreshedBook = savedInstanceState?.getBoolean("isAutoRefreshedBook") == true
         if (LocalConfig.password == null) LocalConfig.password = ""
         migration.bind(this, this) { finishStartup() }

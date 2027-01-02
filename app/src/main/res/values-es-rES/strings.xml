@@ -9,7 +9,7 @@
     <string name="menu_restore">Restaurar</string>
     <string name="backup_path">Respaldar para</string>
     <string name="select_backup_path">Por favor, seleccione una carpeta de respaldo.</string>
-    <string name="menu_import_old_version">Importar desde legado</string>
+    <string name="menu_import_old_version">Importar desde legacy</string>
     <string name="menu_replace_rule">Reemplazo</string>
     <string name="menu_send">Enviar</string>
 

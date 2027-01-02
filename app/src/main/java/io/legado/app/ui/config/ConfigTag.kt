@@ -4,6 +4,7 @@ object ConfigTag {
 
     const val OTHER_CONFIG = "otherConfig"
     const val THEME_CONFIG = "themeConfig"
+    const val READ_CONFIG = "readConfig"
     const val TYPOGRAPHY_CONFIG = "typographyConfig"
     const val TTS_CONFIG = "ttsConfig"
     const val BACKUP_CONFIG = "backupConfig"

@@ -30,6 +30,7 @@ import io.legado.app.utils.dpToPx
 import io.legado.app.utils.fastSum
 import io.legado.app.utils.getTextWidthsCompat
 import io.legado.app.utils.splitNotBlank
+import io.readr.app.translate.model.TranslationModes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -246,7 +247,7 @@ class TextChapterLayout(
             displayTitle.splitNotBlank("\n").forEachIndexed { index, text ->
                 setTypeText(
                     book,
-                    if (AppConfig.enableReview) text + ChapterProvider.reviewChar else text,
+                    text,
                     titlePaint,
                     titlePaintTextHeight,
                     titlePaintFontMetrics,
@@ -313,8 +314,9 @@ class TextChapterLayout(
                     srcList = srcList,
                     rubySpans = remappedRuby,
                     footnoteSpans = remappedFootnotes,
-                    quoteKinds = scanQuotes(text),
-                    isSceneDivider = isSceneDivider
+                    quoteKinds = quoteKindsFor(index, text, hasImages = srcList.isNotEmpty()),
+                    isSceneDivider = isSceneDivider,
+                    paragraphIndex = index
                 )
             } else {
                 if (isSingleImageStyle && isSetTypedImage) {
@@ -328,7 +330,7 @@ class TextChapterLayout(
                 val quoteKinds = if (hasImages && quoteHighlightEnable) {
                     scanQuotes(AppPattern.imgPattern.matcher(content).replaceAll(ChapterProvider.srcReplaceChar))
                 } else {
-                    scanQuotes(content)
+                    quoteKindsFor(index, content, hasImages = false)
                 }
                 if (hasImages) {
                     val matcher = AppPattern.imgPattern.matcher(content)
@@ -357,7 +359,8 @@ class TextChapterLayout(
                                 isFirstLine = start == 0,
                                 rubySpans = sliceRuby,
                                 footnoteSpans = sliceFootnotes,
-                                quoteKinds = quoteKinds.forSlice(displayStart, text.length)
+                                quoteKinds = quoteKinds.forSlice(displayStart, text.length),
+                                paragraphIndex = index
                             )
                         }
                         setTypeImage(
@@ -390,7 +393,7 @@ class TextChapterLayout(
                         }
                         setTypeText(
                             book,
-                            if (AppConfig.enableReview) text + ChapterProvider.reviewChar else text,
+                            text,
                             contentPaint,
                             contentPaintTextHeight,
                             contentPaintFontMetrics,
@@ -399,7 +402,8 @@ class TextChapterLayout(
                             rubySpans = sliceRuby,
                             footnoteSpans = sliceFootnotes,
                             quoteKinds = quoteKinds.forSlice(displayStart, text.length),
-                            isSceneDivider = isSceneDivider
+                            isSceneDivider = isSceneDivider,
+                            paragraphIndex = index
                         )
                     }
                 }
@@ -419,6 +423,15 @@ class TextChapterLayout(
         currentCoroutineContext().ensureActive()
         onPageCompleted()
         onCompleted()
+    }
+
+    private fun quoteKindsFor(index: Int, text: String, hasImages: Boolean): ByteArray {
+        if (!quoteHighlightEnable) return NO_QUOTES
+        if (!hasImages) {
+            val precomputed = bookContent.precomputedQuoteKinds.getOrNull(index)
+            if (precomputed != null && precomputed.size == text.length) return precomputed
+        }
+        return scanQuotes(text)
     }
 
     private fun scanQuotes(text: String): ByteArray = if (quoteHighlightEnable) {
@@ -555,9 +568,17 @@ class TextChapterLayout(
         footnoteSpans: List<FootnoteSpan> = emptyList(),
         quoteKinds: ByteArray = NO_QUOTES,
         isSceneDivider: Boolean = false,
+        paragraphIndex: Int = -1,
     ) {
+        val translationRole = bookContent.paragraphRoles.getOrNull(paragraphIndex)
+            ?: TranslationModes.ROLE_NORMAL
+        val speakRole = bookContent.speakRoles.getOrNull(paragraphIndex)
+            ?: TranslationModes.SPEAK_ORIGINAL
+        val layoutPaint = if (!isTitle && translationRole == TranslationModes.ROLE_SECONDARY) {
+            ChapterProvider.subContentPaint
+        } else textPaint
         val widthsArray = allocateFloatArray(text.length)
-        textPaint.getTextWidthsCompat(text, widthsArray)
+        layoutPaint.getTextWidthsCompat(text, widthsArray)
         val hasIndent = !isTitle && isFirstLine && text.startsWith(paragraphIndent)
         val indentSize = if (hasIndent) paragraphIndent.length else 0
         val gapBefore = if (panguSpacingEnable && !isTitle && !isSceneDivider) {
@@ -577,12 +598,12 @@ class TextChapterLayout(
                 val (words, widths) = measureTextSplit(text, widthsArray)
                 zhWords = words
                 zhWidths = widths
-                val layout = ZhLayout(text, textPaint, layoutWidth, words, widths, indentSize, gapBefore)
+                val layout = ZhLayout(text, layoutPaint, layoutWidth, words, widths, indentSize, gapBefore)
                 IntArray(layout.lineCount) { layout.getLineEnd(it) }
             }
             gapBefore != null -> TypographyStyleHelper.fitSpacedLines(text, widthsArray, gapBefore, layoutWidth)
             else -> {
-                val layout = StaticLayout(text, textPaint, layoutWidth, Layout.Alignment.ALIGN_NORMAL, 0f, 0f, true)
+                val layout = StaticLayout(text, layoutPaint, layoutWidth, Layout.Alignment.ALIGN_NORMAL, 0f, 0f, true)
                 IntArray(layout.lineCount) { layout.getLineEnd(it) }
             }
         }
@@ -628,7 +649,10 @@ class TextChapterLayout(
             val lineEnd = lineEnds[lineIndex]
             if (lineEnd <= lineStart) continue
             val lineRubyPadding = resolveRubyPadding(rubySpans, lineStart, lineEnd, isTitle)
-            val textLine = TextLine(isTitle = isTitle, isTitleCentered = centerTitle, isSceneDivider = isSceneDivider)
+            val textLine = TextLine(
+                isTitle = isTitle, isTitleCentered = centerTitle, isSceneDivider = isSceneDivider,
+                translationRole = translationRole, speakRole = speakRole
+            )
             textLine.isTitleFirstLine = isTitle && isFirstLine && lineStart == 0
             prepareNextPageIfNeed(durY + textHeight + lineRubyPadding)
             val lineText = text.substring(lineStart, lineEnd)
@@ -665,7 +689,12 @@ class TextChapterLayout(
             val lineFootnotes = sliceLineFootnotes(footnoteSpans, lineStart, lineEnd)
             textLine.text = lineText
             val hasLineRuby = readAloudUseRuby && rubySpans.isNotEmpty()
-            if (!hasLineRuby && lineFootnotes.isEmpty()) {
+            val muted = shouldMute(translationRole, speakRole)
+            if (muted) {
+                textLine.readAloudText = ""
+                textLine.readAloudSpeakToDisplayMap = IntArray(lineText.length + 1)
+                textLine.readAloudDisplayToSpeakMap = IntArray(lineText.length + 1)
+            } else if (!hasLineRuby && lineFootnotes.isEmpty()) {
                 textLine.readAloudText = lineText
                 textLine.readAloudSpeakToDisplayMap = EMPTY_INT_ARRAY
                 textLine.readAloudDisplayToSpeakMap = EMPTY_INT_ARRAY
@@ -682,7 +711,7 @@ class TextChapterLayout(
                 lineIndex == 0 && lineEnds.size > 1 && hasIndent && words.size >= indentSize -> {
                     //多行的第一行 非标题
                     addCharsToLineFirst(
-                        book, absStartX, textLine, words, textPaint,
+                         book, absStartX, textLine, words, layoutPaint,
                         widths, srcList, lineStart, lineFootnotes, quoteKinds, gaps
                     )
                 }
@@ -698,7 +727,7 @@ class TextChapterLayout(
 
                 else -> {
                     addCharsToLineMiddle(
-                        book, absStartX, textLine, words, textPaint,
+                         book, absStartX, textLine, words, layoutPaint,
                         titleBarGutter.toFloat(), widths, srcList,
                         lineStart, lineFootnotes, quoteKinds, gaps
                     )
@@ -719,7 +748,20 @@ class TextChapterLayout(
                 textPage.height = durY
             }
         }
-        durY += textHeight * paragraphSpacing / 10f
+        val nextRole = bookContent.paragraphRoles.getOrNull(paragraphIndex + 1)
+        val spacing = if (translationRole == TranslationModes.ROLE_SECONDARY &&
+            nextRole == TranslationModes.ROLE_PRIMARY
+        ) paragraphSpacing * 0.4f else paragraphSpacing.toFloat()
+        durY += textHeight * spacing / 10f
+    }
+
+    private fun shouldMute(translationRole: Byte, speakRole: Byte): Boolean {
+        if (translationRole == TranslationModes.ROLE_NORMAL || book.getEffectiveTranslateMode() != TranslationModes.MODE_BILINGUAL) return false
+        return when (book.getTranslateTtsMode()) {
+            TranslationModes.TTS_TRANSLATED_ONLY -> speakRole == TranslationModes.SPEAK_ORIGINAL
+            TranslationModes.TTS_ORIGINAL_ONLY -> speakRole == TranslationModes.SPEAK_TRANSLATED
+            else -> false
+        }
     }
 
     private fun calcTextLinePosition(

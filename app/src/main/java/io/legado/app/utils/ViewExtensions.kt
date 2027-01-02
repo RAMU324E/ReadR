@@ -10,7 +10,6 @@ import android.graphics.Color
 import android.graphics.Picture
 import android.os.Build
 import android.text.Html
-import android.view.MotionEvent
 import android.view.View
 import android.view.View.GONE
 import android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -26,8 +25,6 @@ import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.view.menu.MenuPopupHelper
-import androidx.appcompat.widget.PopupMenu
 import androidx.core.graphics.record
 import androidx.core.graphics.withTranslation
 import androidx.core.view.ViewCompat
@@ -44,7 +41,6 @@ import io.legado.app.utils.canvasrecorder.record
 import splitties.systemservices.inputMethodManager
 import splitties.views.bottomPadding
 import splitties.views.topPadding
-import java.lang.reflect.Field
 
 
 private tailrec fun getCompatActivity(context: Context?): AppCompatActivity? {
@@ -194,10 +190,6 @@ fun View.screenshot(canvasRecorder: CanvasRecorder) {
     }
 }
 
-fun View.setPaddingBottom(bottom: Int) {
-    setPadding(paddingLeft, paddingTop, paddingRight, bottom)
-}
-
 fun SeekBar.progressAdd(int: Int) {
     progress += int
 }
@@ -238,30 +230,6 @@ fun TextView.setTextIfNotEqual(charSequence: CharSequence?) {
     if (text != charSequence) {
         text = charSequence
     }
-}
-
-@SuppressLint("RestrictedApi")
-fun PopupMenu.show(x: Int, y: Int) {
-    kotlin.runCatching {
-        val field: Field = this.javaClass.getDeclaredField("mPopup")
-        field.isAccessible = true
-        (field.get(this) as MenuPopupHelper).show(x, y)
-    }.onFailure {
-        it.printOnDebug()
-    }
-}
-
-fun View.shouldHideSoftInput(event: MotionEvent): Boolean {
-    if (this is EditText) {
-        val l = intArrayOf(0, 0)
-        getLocationInWindow(l)
-        val left = l[0]
-        val top = l[1]
-        val bottom = top + getHeight()
-        val right = left + getWidth()
-        return !(event.x > left && event.x < right && event.y > top && event.y < bottom)
-    }
-    return false
 }
 
 fun View.applyStatusBarPadding(withInitialPadding: Boolean = false) {

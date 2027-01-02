@@ -108,6 +108,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
             var isAddedText = false
             for (i in nowSpeak until contentList.size) {
                 ensureActive()
+                if (!contentShouldSpeak.getOrElse(i) { true }) continue
                 var speakText = getSpeakText(i)
                 if (paragraphStartPos > 0 && i == nowSpeak) {
                     val speakStart = mapDisplayOffset(i, paragraphStartPos)
@@ -203,28 +204,20 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
 
         private val TAG = "TTSUtteranceListener"
 
-        private fun isCurrentUtterance(id: String?): Boolean {
-            val generation = id?.removePrefix(AppConst.APP_TAG)
-                ?.substringBefore('_')?.toLongOrNull() ?: return false
-            return generation == playbackGeneration.get()
-        }
+        private fun isCurrentUtterance(id: String?) =
+            id == "${AppConst.APP_TAG}${playbackGeneration.get()}_$nowSpeak"
 
         override fun onStart(s: String) {
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                if (!isCurrentUtterance(s)) return@launch
-                LogUtils.d(TAG, "onStart nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$s")
-                textChapter?.let {
-                    if (getSpeakText(nowSpeak).matches(AppPattern.notReadAloudRegex)) {
-                        nextParagraph()
-                    }
-                    if (pageIndex + 1 < it.pageSize
-                        && readAloudNumber + 1 > it.getReadLength(pageIndex + 1)
-                    ) {
-                        pageIndex++
-                        ReadBook.moveToNextPage(manual = false)
-                    }
-                    upTtsProgress(readAloudNumber + 1)
+                if (!s.startsWith("${AppConst.APP_TAG}${playbackGeneration.get()}_")) return@launch
+                val index = s.substringAfterLast('_').toInt()
+                if (index < nowSpeak) return@launch
+                while (nowSpeak < index) {
+                    if (!advanceParagraphPos()) return@launch
                 }
+                LogUtils.d(TAG, "onStart nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$s")
+                syncParagraphPage(manual = false)
+                upTtsProgress(readAloudNumber + 1)
             }
         }
 
@@ -283,13 +276,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
         }
 
         private fun nextParagraph() {
-            //跳过全标点段落
-            do {
-                if (!advanceParagraphPos()) {
-                    nextChapter(autoAdvance = true)
-                    return
-                }
-            } while (getSpeakText(nowSpeak).matches(AppPattern.notReadAloudRegex))
+            if (!advanceParagraphPos()) nextChapter(autoAdvance = true)
         }
 
     }

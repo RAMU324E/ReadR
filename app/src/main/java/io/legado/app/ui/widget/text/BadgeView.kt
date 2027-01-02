@@ -8,15 +8,12 @@ import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.FrameLayout.LayoutParams
 import androidx.appcompat.widget.AppCompatTextView
 import io.legado.app.R
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.utils.ColorUtils
-import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.invisible
 import io.legado.app.utils.visible
 
@@ -49,32 +46,8 @@ class BadgeView @JvmOverloads constructor(
             }.getOrNull()
         }
 
-    var badgeGravity: Int
-        get() {
-            val params = layoutParams as LayoutParams
-            return params.gravity
-        }
-        set(gravity) {
-            val params = layoutParams as LayoutParams
-            params.gravity = gravity
-            layoutParams = params
-        }
-
-    val badgeMargin: IntArray
-        get() {
-            val params = layoutParams as LayoutParams
-            return intArrayOf(
-                params.leftMargin,
-                params.topMargin,
-                params.rightMargin,
-                params.bottomMargin
-            )
-        }
-
     init {
         val typedArray = context.obtainStyledAttributes(attrs, R.styleable.BadgeView)
-        val radios =
-            typedArray.getDimensionPixelOffset(R.styleable.BadgeView_radius, 8)
         flatangle =
             typedArray.getBoolean(R.styleable.BadgeView_up_flat_angle, false)
         typedArray.recycle()
@@ -182,48 +155,6 @@ class BadgeView @JvmOverloads constructor(
         } else {
             setBadgeCount(increment + count)
         }
-    }
-
-    fun decrementBadgeCount(decrement: Int) {
-        incrementBadgeCount(-decrement)
-    }
-
-    /**
-     * Attach the BadgeView to the target view
-     * @param target the view to attach the BadgeView
-     */
-    fun setTargetView(target: View?) {
-        if (parent != null) {
-            (parent as ViewGroup).removeView(this)
-        }
-
-        if (target == null) {
-            return
-        }
-
-        if (target.parent is FrameLayout) {
-            (target.parent as FrameLayout).addView(this)
-
-        } else if (target.parent is ViewGroup) {
-            // use a new FrameLayout container for adding badge
-            val parentContainer = target.parent as ViewGroup
-            val groupIndex = parentContainer.indexOfChild(target)
-            parentContainer.removeView(target)
-
-            val badgeContainer = FrameLayout(context)
-            val parentLayoutParams = target.layoutParams
-
-            badgeContainer.layoutParams = parentLayoutParams
-            target.layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            )
-
-            parentContainer.addView(badgeContainer, groupIndex, parentLayoutParams)
-            badgeContainer.addView(target)
-
-            badgeContainer.addView(this)
-        }
-
     }
 
     /**

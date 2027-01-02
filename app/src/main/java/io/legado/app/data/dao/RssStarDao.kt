@@ -19,9 +19,6 @@ interface RssStarDao {
     @Query("select * from rssStars where origin = :origin and link = :link")
     fun get(origin: String, link: String): RssStar?
 
-    @Query("select * from rssStars order by starTime desc")
-    fun liveAll(): Flow<List<RssStar>>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg rssStar: RssStar)
 
@@ -30,9 +27,6 @@ interface RssStarDao {
 
     @Query("update rssStars set origin = :origin where origin = :oldOrigin")
     fun updateOrigin(origin: String, oldOrigin: String)
-
-    @Query("delete from rssStars where origin = :origin")
-    fun delete(origin: String)
 
     @Query("delete from rssStars where origin = :origin and link = :link")
     fun delete(origin: String, link: String)

@@ -35,20 +35,6 @@ by appCtx.getSharedPreferences("local", Context.MODE_PRIVATE) {
             putLong("lastBackup", value)
         }
 
-    var privacyPolicyOk: Boolean
-        get() = getBoolean("privacyPolicyOk")
-        set(value) {
-            putBoolean("privacyPolicyOk", value)
-        }
-
-    // Keep help available from menus without triggering legacy onboarding.
-    val readHelpVersionIsLast get() = true
-    val backupHelpVersionIsLast get() = true
-    val readMenuHelpVersionIsLast get() = true
-    val bookSourcesHelpVersionIsLast get() = true
-    val webDavBookHelpVersionIsLast get() = true
-    val ruleHelpVersionIsLast get() = true
-
     class DataVersion(private val key: String, private val version: Int) {
         val needsUpdate: Boolean
             get() = LocalConfig.getInt(key, 0) < version
@@ -71,12 +57,6 @@ by appCtx.getSharedPreferences("local", Context.MODE_PRIVATE) {
         get() = getLong(versionCodeKey, 0)
         set(value) {
             edit { putLong(versionCodeKey, value) }
-        }
-
-    var bookInfoDeleteAlert: Boolean
-        get() = getBoolean("bookInfoDeleteAlert", true)
-        set(value) {
-            putBoolean("bookInfoDeleteAlert", value)
         }
 
     var deleteBookOriginal: Boolean

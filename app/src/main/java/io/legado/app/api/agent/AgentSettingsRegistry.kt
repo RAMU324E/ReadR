@@ -29,6 +29,9 @@ import io.legado.app.utils.getPrefString
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.putPrefString
+import io.readr.app.llm.TranslateLlmConfig
+import io.readr.app.translate.applyTranslateEnabledState
+import io.readr.app.translate.reloadTranslatedReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import splitties.init.appCtx
@@ -141,10 +144,11 @@ object AgentSettingsRegistry {
 
     private fun choice(
         key: String, category: String, label: String, description: String, options: List<String>,
-        pref: String = key, get: () -> String = { appCtx.getPrefString(pref) ?: options.first() },
+        pref: String = key, default: String = options.first(),
+        get: () -> String = { appCtx.getPrefString(pref) ?: default },
         set: (String) -> Unit = { appCtx.putPrefString(pref, it) }, apply: () -> Unit
     ) = Setting(
-        key, category, label, description, "enum", options.first(), options = options,
+        key, category, label, description, "enum", default, options = options,
         getter = get, setter = { set(it as String) }, apply = apply
     )
 
@@ -170,6 +174,82 @@ object AgentSettingsRegistry {
         "可选密钥；已配置时显示 ***，同源时传入 *** 保留原值，空字符串清除。更换接口来源时自动清除旧密钥。",
         get, set, secret = true
     )
+
+    private const val translationUrl = "readr_translate_api_url"
+    private const val translationKey = "readr_translate_api_key"
+
+    private fun translationSettings(): List<Setting> {
+        val defaults = TranslateLlmConfig()
+        fun string(
+            key: String, label: String, default: String = "",
+            secret: Boolean = false, valid: (String) -> Boolean = { true }
+        ) = Setting(
+            key, "translation", label, label, "string", default, secret = secret,
+            getter = { appCtx.getPrefString(key, default) },
+            setter = { appCtx.putPrefString(key, it as String) }, apply = {},
+            validator = { raw ->
+                raw.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString?.trim()?.takeIf(valid)
+            }
+        )
+        fun int(key: String, label: String, default: Int, range: IntRange) =
+            number(key, "translation", label, label, default, range,
+                { appCtx.defaultSharedPreferences.getInt(key, default) },
+                { appCtx.defaultSharedPreferences.edit { putInt(key, it) } })
+        return listOf(
+            flag("readr_translate_enabled", "translation", "启用 AI 翻译", "AI 翻译总开关（默认关闭）", defaults.enabled) {
+                applyTranslateEnabledState()
+            },
+            flag("readr_translate_use_shared_endpoint", "translation", "共用情感接口", "使用情感接口地址和密钥", defaults.useSharedEndpoint),
+            string(translationUrl, "翻译接口地址 HTTP(S)") { it.isEmpty() || TranslateLlmConfig.normalizeChatUrl(it) != null },
+            string(translationKey, "翻译 API Key（*** 保留，留空清除）", secret = true),
+            string("readr_translate_main_model", "主控模型"),
+            string("readr_translate_sub_model", "翻译模型（留空使用主控模型）"),
+            choice("readr_translate_reasoning_effort", "translation", "推理强度", "留空省略",
+                listOf("none", "low", "medium", "high", ""), default = defaults.reasoningEffort) {},
+            Setting(
+                "readr_translate_temperature", "translation", "温度 0 至 2，留空省略", "温度 0 至 2，留空省略",
+                "string", defaults.temperature.toString(),
+                getter = { appCtx.getPrefString("readr_translate_temperature", defaults.temperature.toString()) },
+                setter = { appCtx.putPrefString("readr_translate_temperature", it as String) }, apply = {},
+                validator = { raw ->
+                    raw.takeIf { it.isJsonPrimitive && (it.asJsonPrimitive.isString || it.asJsonPrimitive.isNumber) }
+                        ?.asString?.trim()?.takeIf { TtsEmotionTagger.parseTemperatureInput(it).first }
+                }
+            ),
+            int("readr_translate_max_tokens", "最大 Token（0 省略）", defaults.maxTokens, 0..65536),
+            int("readr_translate_timeout_sec", "请求超时（秒）", defaults.timeoutSec, 1..600),
+            flag("readr_translate_enable_native_web_search", "translation", "联网搜索", "启用原生搜索工具", defaults.enableNativeWebSearch),
+            flag("readr_translate_auto_continue_buffer", "translation", "自动续译", "阅读时提前翻译", defaults.autoContinueBuffer),
+            int("readr_translate_auto_continue_threshold", "续译阈值", defaults.autoContinueThreshold, 0..100),
+            int("readr_translate_auto_continue_count", "每次续译章节数", defaults.autoContinueCount, 1..100),
+            flag("readr_translate_split_long_bilingual", "translation", "双语超长段自动分段", "双语对照时按句组拆分为紧凑交错段", defaults.splitLongBilingual) {
+                reloadTranslatedReader()
+            },
+            string("readr_translate_target_lang", "目标语言", defaults.targetLang) { it.isNotBlank() },
+            Setting(
+                "readr_translate_custom_prompt", "translation",
+                "全局翻译风格要求（最多2000字）", "全局翻译风格要求（最多2000字）",
+                "string", defaults.customPrompt,
+                getter = { appCtx.getPrefString("readr_translate_custom_prompt", defaults.customPrompt) },
+                setter = {
+                    val value = it as String
+                    appCtx.defaultSharedPreferences.edit {
+                        putString("readr_translate_custom_prompt", value)
+                        putString(
+                            "readr_translate_active_preset_name",
+                            TranslateLlmConfig.resolveActivePresetName(value, "", emptyList())
+                        )
+                    }
+                },
+                apply = {},
+                validator = { raw ->
+                    raw.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                        ?.asString?.trim()?.takeIf { it.length <= 2000 }
+                }
+            )
+        )
+    }
 
     // Keep all Android reads inside callbacks: schema search and validation also run on the JVM.
     internal val settings = listOf(
@@ -356,7 +436,7 @@ object AgentSettingsRegistry {
                 ReadBook.loadContent(false)
             }
         }
-    ).associateBy { it.key }
+    ).plus(translationSettings()).associateBy { it.key }
 
     fun listSettings(category: String? = null, query: String? = null): Map<String, Any?> {
         val matches = settings.values.filter {
@@ -364,7 +444,8 @@ object AgentSettingsRegistry {
         }
         return onAgentMain {
             val apiKey = AppConfig.ttsEmotionLlmApiKey
-            mapOf("settings" to matches.map { it.listed(apiKey) })
+            val translateKey = appCtx.getPrefString(translationKey).orEmpty()
+            mapOf("settings" to matches.map { it.listed(if (it.category == "translation") translateKey else apiKey) })
         }
     }
 
@@ -375,7 +456,7 @@ object AgentSettingsRegistry {
     fun updateSettings(postData: String?): ReturnData {
         val updates = parseAgentObject(postData)?.get("updates")?.takeIf { it.isJsonObject }
             ?.asJsonObject ?: return ReturnData().setErrorMsg("缺少 updates 对象")
-        val requestedKey = updates.get(PreferKey.ttsEmotionLlmApiKey)
+        fun requestedKey(key: String) = updates.get(key)
             ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim().orEmpty()
         val errors = mutableListOf<Map<String, String>>()
         val valid = updates.entrySet().mapNotNull { (key, raw) ->
@@ -391,7 +472,8 @@ object AgentSettingsRegistry {
                     setting.type == "int" -> "需要 ${setting.min} 至 ${setting.max} 的整数"
                     else -> "需要布尔值"
                 }
-                val safeKey = if (setting == null) AgentAuth.redactSecrets(key, requestedKey) else key
+                val safeKey = if (setting == null) AgentAuth.redactSecrets(key,
+                    requestedKey(PreferKey.ttsEmotionLlmApiKey), requestedKey(translationKey)) else key
                 errors += mapOf("key" to safeKey, "reason" to reason)
                 null
             } else {
@@ -399,27 +481,32 @@ object AgentSettingsRegistry {
             }
         }.toMap()
         val applied = if (valid.isEmpty()) emptyList() else onAgentMain {
-            applyValidated(
-                valid, errors, AppConfig.ttsEmotionLlmUrl, AppConfig.ttsEmotionLlmApiKey,
-                writeEndpoint = { url, apiKey ->
-                    appCtx.defaultSharedPreferences.edit {
-                        putString(PreferKey.ttsEmotionLlmUrl, url)
-                        putString(PreferKey.ttsEmotionLlmApiKey, apiKey)
-                    }
-                },
-                refresh = { refreshAgentTts() }
-            )
+            valid.entries.groupBy { settings.getValue(it.key).category == "translation" }.flatMap { (translation, entries) ->
+                val urlPref = if (translation) translationUrl else PreferKey.ttsEmotionLlmUrl
+                val keyPref = if (translation) translationKey else PreferKey.ttsEmotionLlmApiKey
+                applyValidated(
+                    entries.associate { it.toPair() }, errors,
+                    if (translation) appCtx.getPrefString(urlPref).orEmpty() else AppConfig.ttsEmotionLlmUrl,
+                    if (translation) appCtx.getPrefString(keyPref).orEmpty() else AppConfig.ttsEmotionLlmApiKey,
+                    writeEndpoint = { url, apiKey ->
+                        appCtx.defaultSharedPreferences.edit {
+                            putString(urlPref, url)
+                            putString(keyPref, apiKey)
+                        }
+                    },
+                    refresh = { if (!translation) refreshAgentTts() }, urlPref = urlPref, keyPref = keyPref
+                )
+            }
         }
         return ReturnData().setData(mapOf("applied" to applied, "errors" to errors))
     }
 
     internal fun applyValidated(
         valid: Map<String, Any>, errors: MutableList<Map<String, String>>,
-        oldUrl: String, oldKey: String, writeEndpoint: (String, String) -> Unit, refresh: () -> Unit
+        oldUrl: String, oldKey: String, writeEndpoint: (String, String) -> Unit, refresh: () -> Unit,
+        urlPref: String = PreferKey.ttsEmotionLlmUrl, keyPref: String = PreferKey.ttsEmotionLlmApiKey
     ): List<Map<String, Any?>> {
         val applied = mutableListOf<Map<String, Any?>>()
-        val urlPref = PreferKey.ttsEmotionLlmUrl
-        val keyPref = PreferKey.ttsEmotionLlmApiKey
         val url = valid[urlPref] as? String ?: oldUrl
         val supplied = valid[keyPref] as? String
         val clear = supplied == null && oldKey.isNotEmpty() && url != oldUrl &&

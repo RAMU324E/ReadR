@@ -9,7 +9,6 @@ import android.os.ParcelFileDescriptor;
 import androidx.annotation.NonNull;
 
 import java.io.BufferedInputStream;
-import java.io.DataInput;
 import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
@@ -50,9 +49,6 @@ public class AndroidZipFile implements ZipConstants {
     // Name of this zip file.
     private final String name;
 
-    // File from which zip entries are read.
-    //private final RandomAccessFile raf;
-
     private final ParcelFileDescriptor pfd;
 
     // The entries of this zip file when initialized and not yet closed.
@@ -84,70 +80,13 @@ public class AndroidZipFile implements ZipConstants {
         this.name = file.getPath();
     }
 
-    /**
-     * Opens a Zip file reading the given File in the given mode.
-     * <p>
-     * If the OPEN_DELETE mode is specified, the zip file will be deleted at
-     * some time moment after it is opened. It will be deleted before the zip
-     * file is closed or the Virtual Machine exits.
-     * <p>
-     * The contents of the zip file will be accessible until it is closed.
-     * <p>
-     * The OPEN_DELETE mode is currently unimplemented in this library
-     *
-     * @param mode Must be one of OPEN_READ or OPEN_READ | OPEN_DELETE
-     * @throws IOException  if a i/o error occured.
-     * @throws ZipException if the file doesn't contain a valid zip
-     *                      archive.
-     * @since JDK1.3
-     */
-//    public AndroidZipFile(File file, int mode) throws ZipException, IOException {
-//        if ((mode & OPEN_DELETE) != 0) {
-//            throw new IllegalArgumentException
-//                    ("OPEN_DELETE mode not supported yet in net.sf.jazzlib.AndroidZipFile");
-//        }
-//        this.raf = new RandomAccessFile(file, "r");
-//        this.name = file.getPath();
-//    }
-
-    /**
-     * Read an unsigned short in little endian byte order from the given
-     * DataInput stream using the given byte buffer.
-     *
-     * @param di DataInput stream to read from.
-     * @param b  the byte buffer to read in (must be at least 2 bytes long).
-     * @return The value read.
-     * @throws IOException  if a i/o error occured.
-     * @throws EOFException if the file ends prematurely
-     */
-    private final int readLeShort(DataInput di, byte[] b) throws IOException {
-        di.readFully(b, 0, 2);
-        return (b[0] & 0xff) | (b[1] & 0xff) << 8;
-    }
-
     private final int readLeShort(ParcelFileDescriptor pfd, byte[] b) throws IOException {
-        PfdHelper.readFully(pfd, b, 0, 2);//di.readFully(b, 0, 2);
+        PfdHelper.readFully(pfd, b, 0, 2);
         return (b[0] & 0xff) | (b[1] & 0xff) << 8;
-    }
-
-    /**
-     * Read an int in little endian byte order from the given
-     * DataInput stream using the given byte buffer.
-     *
-     * @param di DataInput stream to read from.
-     * @param b  the byte buffer to read in (must be at least 4 bytes long).
-     * @return The value read.
-     * @throws IOException  if a i/o error occured.
-     * @throws EOFException if the file ends prematurely
-     */
-    private final int readLeInt(DataInput di, byte[] b) throws IOException {
-        di.readFully(b, 0, 4);
-        return ((b[0] & 0xff) | (b[1] & 0xff) << 8)
-                | ((b[2] & 0xff) | (b[3] & 0xff) << 8) << 16;
     }
 
     private final int readLeInt(ParcelFileDescriptor pfd, byte[] b) throws IOException {
-        PfdHelper.readFully(pfd, b, 0, 4);//di.readFully(b, 0, 4);
+        PfdHelper.readFully(pfd, b, 0, 4);
         return ((b[0] & 0xff) | (b[1] & 0xff) << 8)
                 | ((b[2] & 0xff) | (b[3] & 0xff) << 8) << 16;
     }
@@ -193,7 +132,6 @@ public class AndroidZipFile implements ZipConstants {
          * FIXME: This searches the whole file in a very slow manner if the
          * file isn't a zip file.
          */
-        //long pos = raf.length() - ENDHDR;
         long pos = PfdHelper.length(pfd) - ENDHDR;
         byte[] ebs = new byte[CENHDR];
 
@@ -201,27 +139,22 @@ public class AndroidZipFile implements ZipConstants {
             if (pos < 0)
                 throw new ZipException
                         ("central directory not found, probably not a zip file: " + name);
-            //raf.seek(pos--);
             seek(pfd, pos--);
         }
-        //while (readLeInt(raf, ebs) != ENDSIG);
         while (readLeInt(pfd, ebs) != ENDSIG);
 
         if (PfdHelper.skipBytes(pfd, ENDTOT - ENDNRD) != ENDTOT - ENDNRD)
             throw new EOFException(name);
-        //int count = readLeShort(raf, ebs);
         int count = readLeShort(pfd, ebs);
         if (PfdHelper.skipBytes(pfd, ENDOFF - ENDSIZ) != ENDOFF - ENDSIZ)
             throw new EOFException(name);
         int centralOffset = readLeInt(pfd, ebs);
 
         entries = new HashMap<>(count + count / 2);
-        //raf.seek(centralOffset);
         seek(pfd, centralOffset);
 
         byte[] buffer = new byte[16];
         for (int i = 0; i < count; i++) {
-            //raf.readFully(ebs);
             PfdHelper.readFully(pfd, ebs);
             if (readLeInt(ebs, 0) != CENSIG)
                 throw new ZipException("Wrong Central Directory signature: " + name);
@@ -260,9 +193,6 @@ public class AndroidZipFile implements ZipConstants {
                 entry.setComment(new String(buffer, 0, commentLen));
             }
             entry.offset = offset;
-            //ZipEntryHelper.setOffset(entry,offset);
-
-            //entry. = offset;
             entries.put(name, entry);
         }
     }

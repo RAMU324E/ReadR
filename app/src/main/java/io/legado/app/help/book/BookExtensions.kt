@@ -29,10 +29,7 @@ import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.parseToUri
 import splitties.init.appCtx
-import java.time.LocalDate
-import java.time.Period.between
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.max
 import kotlin.math.min
 
 
@@ -208,10 +205,6 @@ fun Book.removeAllBookType() {
     removeType(BookType.allBookType)
 }
 
-fun Book.clearType() {
-    type = 0
-}
-
 fun Book.isType(@BookType.Type bookType: Int): Boolean = type and bookType > 0
 
 fun Book.upType() {
@@ -342,24 +335,6 @@ fun Book.getExportFileName(
     }.onFailure {
         AppLog.put("导出书名规则错误,使用默认规则\n${it.localizedMessage}", it)
     }.getOrDefault(default).normalizeFileName()
-}
-
-// 根据当前日期计算章节总数
-fun Book.simulatedTotalChapterNum(): Int {
-    return if (readSimulating()) {
-        val currentDate = LocalDate.now()
-        val daysPassed = between(config.startDate, currentDate).days + 1
-        // 计算当前应该解锁到哪一章
-        val chaptersToUnlock =
-            max(0, (config.startChapter ?: 0) + (daysPassed * config.dailyChapters))
-        min(totalChapterNum, chaptersToUnlock)
-    } else {
-        totalChapterNum
-    }
-}
-
-fun Book.readSimulating(): Boolean {
-    return config.readSimulating
 }
 
 fun tryParesExportFileName(jsStr: String): Boolean {

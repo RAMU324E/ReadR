@@ -36,7 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
+class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
 
     override val binding by viewBinding(ActivityWelcomeBinding::inflate)
 
@@ -93,7 +93,6 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
                         val size = windowManager.windowSize
                         BitmapUtils.decodeBitmap(path, size.widthPixels, size.heightPixels).let {
                             binding.tvLegado.visible(AppConfig.welcomeShowTextDark)
-                            binding.ivBook.visible(AppConfig.welcomeShowIconDark)
                             binding.tvGzh.visible(AppConfig.welcomeShowTextDark)
                             window.decorView.background = BitmapDrawable(resources, it)
                             return
@@ -104,7 +103,6 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>() {
                         val size = windowManager.windowSize
                         BitmapUtils.decodeBitmap(path, size.widthPixels, size.heightPixels).let {
                             binding.tvLegado.visible(AppConfig.welcomeShowText)
-                            binding.ivBook.visible(AppConfig.welcomeShowIcon)
                             binding.tvGzh.visible(AppConfig.welcomeShowText)
                             window.decorView.background = BitmapDrawable(resources, it)
                             return

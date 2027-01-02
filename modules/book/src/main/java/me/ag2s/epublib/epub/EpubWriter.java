@@ -29,22 +29,15 @@ public class EpubWriter {
     // package
     static final String EMPTY_NAMESPACE_PREFIX = "";
     private static final String TAG = EpubWriter.class.getName();
-    private BookProcessor bookProcessor;
 
-    private EpubWriterProcessor epubWriterProcessor;
+    private final EpubWriterProcessor epubWriterProcessor;
 
     public EpubWriter() {
-        this(BookProcessor.IDENTITY_BOOKPROCESSOR);
         this.epubWriterProcessor = new EpubWriterProcessor();
         // 写入MimeType、Container，初始化TOCResource整体为1
         // 写入PackageDocument 为1
         // 关闭流 为1
         this.epubWriterProcessor.setTotalProgress(3);
-    }
-
-
-    public EpubWriter(BookProcessor bookProcessor) {
-        this.bookProcessor = bookProcessor;
     }
 
     public EpubWriter setCallback(EpubWriterProcessor.Callback callback) {
@@ -57,9 +50,7 @@ public class EpubWriter {
             epubWriterProcessor.getCallback().onStart(book);
         }
         epubWriterProcessor.setTotalProgress(epubWriterProcessor.getTotalProgress() + book.getResources().size());
-        book = processBook(book);
         ZipOutputStream resultStream = new ZipOutputStream(out);
-        //resultStream.setLevel(ZipOutputStream.STORED);
         writeMimeType(resultStream);
         writeContainer(resultStream);
         initTOCResource(book);
@@ -72,13 +63,6 @@ public class EpubWriter {
         if (Objects.nonNull(epubWriterProcessor.getCallback())) {
             epubWriterProcessor.getCallback().onEnd(book);
         }
-    }
-
-    private EpubBook processBook(EpubBook book) {
-        if (bookProcessor != null) {
-            book = bookProcessor.processBook(book);
-        }
-        return book;
     }
 
     private void initTOCResource(EpubBook book) {
@@ -136,8 +120,6 @@ public class EpubWriter {
         XmlSerializer xmlSerializer = EpubProcessorSupport.createXmlSerializer(resultStream);
         PackageDocumentWriter.write(this, xmlSerializer, book);
         xmlSerializer.flush();
-//		String resultAsString = result.toString();
-//		resultStream.write(resultAsString.getBytes(Constants.ENCODING));
     }
 
     /**
@@ -190,17 +172,6 @@ public class EpubWriter {
 
     String getNcxMediaType() {
         return MediaTypes.NCX.getName();
-    }
-
-
-    @SuppressWarnings("unused")
-    public BookProcessor getBookProcessor() {
-        return bookProcessor;
-    }
-
-    @SuppressWarnings("unused")
-    public void setBookProcessor(BookProcessor bookProcessor) {
-        this.bookProcessor = bookProcessor;
     }
 
 }

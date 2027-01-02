@@ -228,7 +228,6 @@ public class NCXDocumentV3 {
         if (navpoints == null) {
             return new ArrayList<>();
         }
-        //Log.d(TAG, "readTOCReferences:navpoints.getLength()" + navpoints.getLength());
         List<TOCReference> result = new ArrayList<>(navpoints.getLength());
         for (int i = 0; i < navpoints.getLength(); i++) {
             Node node = navpoints.item(i);
@@ -254,7 +253,6 @@ public class NCXDocumentV3 {
     static TOCReference readTOCReference(Element navpointElement, EpubBook book) {
         //章节的名称
         String label = readNavLabel(navpointElement);
-        //Log.d(TAG, "label:" + label);
         String navHref = readNavReference(navpointElement);
         Resource resource = null;
         String fragmentId = "";
@@ -279,16 +277,11 @@ public class NCXDocumentV3 {
                 Log.e(TAG, "Resource with href " + href + " in NCX document not found");
             }
         }
-//        Log.v(TAG, "label:" + label);
-//        Log.v(TAG, "href:" + href);
-//        Log.v(TAG, "fragmentId:" + fragmentId);
 
         //父级目录
         TOCReference result = new TOCReference(label, resource, fragmentId);
         //解析子级目录
         List<TOCReference> childTOCReferences = doToc(navpointElement, book);
-        //readTOCReferences(
-        //navpointElement.getChildNodes(), book);
         result.setChildren(childTOCReferences);
         return result;
     }
@@ -558,7 +551,6 @@ public class NCXDocumentV3 {
         serializer.attribute("", XHTMLAttributes.href, href);
         //attribute必须在Text之前设置。
         serializer.text(title);
-        //serializer.attribute(NAMESPACE_XHTML, XHTMLAttributes.href, href);
         serializer.endTag(NAMESPACE_XHTML, XHTMLTgs.a);
     }
 

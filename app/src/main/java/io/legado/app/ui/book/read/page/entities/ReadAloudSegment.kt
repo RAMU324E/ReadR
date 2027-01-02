@@ -1,11 +1,17 @@
 package io.legado.app.ui.book.read.page.entities
 
+import io.legado.app.constant.AppPattern
+
 data class ReadAloudSegment(
     val displayText: String,
     val speakText: String,
     val speakToDisplayMap: IntArray,
     val displayToSpeakMap: IntArray,
+    val speakRole: Byte = 0,
 ) {
+
+    val shouldSpeak: Boolean
+        get() = speakText.isNotBlank() && !speakText.matches(AppPattern.notReadAloudRegex)
 
     fun mapSpeakOffset(offset: Int): Int {
         return speakToDisplayMap[offset.coerceIn(0, speakToDisplayMap.lastIndex)]
@@ -35,12 +41,13 @@ data class ReadAloudSegment(
             displayText = newDisplayText,
             speakText = newSpeakText,
             speakToDisplayMap = newSpeakToDisplayMap,
-            displayToSpeakMap = newDisplayToSpeakMap
+            displayToSpeakMap = newDisplayToSpeakMap,
+            speakRole = speakRole
         )
     }
 
     companion object {
-        val empty = ReadAloudSegment("", "", intArrayOf(0), intArrayOf(0))
+        val empty = ReadAloudSegment("", "", intArrayOf(0), intArrayOf(0), 0)
     }
 }
 
@@ -51,6 +58,7 @@ internal fun areReadAloudSegmentsCompatible(
 ): Boolean = old.size == updated.size && old.zip(updated).all { (before, after) ->
     before.displayText == after.displayText &&
         before.speakText == after.speakText &&
+        before.speakRole == after.speakRole &&
         before.speakToDisplayMap.contentEquals(after.speakToDisplayMap) &&
         before.displayToSpeakMap.contentEquals(after.displayToSpeakMap)
 }

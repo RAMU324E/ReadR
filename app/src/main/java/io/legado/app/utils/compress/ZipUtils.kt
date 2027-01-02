@@ -1,9 +1,6 @@
 package io.legado.app.utils.compress
 
 import android.annotation.SuppressLint
-import io.legado.app.utils.DebugLog
-import io.legado.app.utils.compress.ZipUtils.zipFile
-import io.legado.app.utils.printOnDebug
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -13,26 +10,13 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 @SuppressLint("ObsoleteSdkInt")
 @Suppress("unused", "MemberVisibilityCanBePrivate")
 object ZipUtils {
-
-    fun gzipByteArray(byteArray: ByteArray): ByteArray {
-        val byteOut = ByteArrayOutputStream()
-        val zip = GZIPOutputStream(byteOut)
-        return zip.use {
-            it.write(byteArray)
-            byteOut.use {
-                byteOut.toByteArray()
-            }
-        }
-    }
 
     fun zipByteArray(byteArray: ByteArray, fileName: String): ByteArray {
         val byteOut = ByteArrayOutputStream()
@@ -273,122 +257,6 @@ object ZipUtils {
             }
         }
         return files
-    }
-
-    /* 遍历目录获取所有文件名 */
-    @Throws(SecurityException::class)
-    fun getFilesName(
-        inputStream: InputStream,
-        filter: ((String) -> Boolean)? = null
-    ): List<String> {
-        return ZipInputStream(inputStream).use {
-            getFilesName(it, filter)
-        }
-    }
-
-    @Throws(SecurityException::class)
-    private fun getFilesName(
-        zipInputStream: ZipInputStream,
-        filter: ((String) -> Boolean)? = null
-    ): List<String> {
-        val fileNames = mutableListOf<String>()
-        var entry: ZipEntry?
-        while (zipInputStream.nextEntry.also { entry = it } != null) {
-            if (entry!!.isDirectory) {
-                continue
-            }
-            val fileName = entry.name
-            if (filter != null && filter.invoke(fileName))
-                fileNames.add(fileName)
-        }
-        return fileNames
-    }
-
-    /**
-     * Return the files' path in ZIP file.
-     *
-     * @param zipFilePath The path of ZIP file.
-     * @return the files' path in ZIP file
-     * @throws IOException if an I/O error has occurred
-     */
-    @Throws(IOException::class)
-    fun getFilesPath(zipFilePath: String): List<String>? {
-        return getFilesPath(getFileByPath(zipFilePath))
-    }
-
-    /**
-     * Return the files' path in ZIP file.
-     *
-     * @param zipFile The ZIP file.
-     * @return the files' path in ZIP file
-     * @throws IOException if an I/O error has occurred
-     */
-    @Throws(IOException::class)
-    fun getFilesPath(zipFile: File?): List<String>? {
-        if (zipFile == null) return null
-        val paths = ArrayList<String>()
-        val zip = ZipFile(zipFile)
-        val entries = zip.entries()
-        while (entries.hasMoreElements()) {
-            val entryName = (entries.nextElement() as ZipEntry).name
-            if (entryName.contains("../")) {
-                DebugLog.e(javaClass.name, "entryName: $entryName is dangerous!")
-                paths.add(entryName)
-            } else {
-                paths.add(entryName)
-            }
-        }
-        zip.close()
-        return paths
-    }
-
-    /**
-     * Return the files' comment in ZIP file.
-     *
-     * @param zipFilePath The path of ZIP file.
-     * @return the files' comment in ZIP file
-     * @throws IOException if an I/O error has occurred
-     */
-    @Throws(IOException::class)
-    fun getComments(zipFilePath: String): List<String>? {
-        return getComments(getFileByPath(zipFilePath))
-    }
-
-    /**
-     * Return the files' comment in ZIP file.
-     *
-     * @param zipFile The ZIP file.
-     * @return the files' comment in ZIP file
-     * @throws IOException if an I/O error has occurred
-     */
-    @Throws(IOException::class)
-    fun getComments(zipFile: File?): List<String>? {
-        if (zipFile == null) return null
-        val comments = ArrayList<String>()
-        val zip = ZipFile(zipFile)
-        val entries = zip.entries()
-        while (entries.hasMoreElements()) {
-            val entry = entries.nextElement() as ZipEntry
-            comments.add(entry.comment)
-        }
-        zip.close()
-        return comments
-    }
-
-    private fun createOrExistsDir(file: File?): Boolean {
-        return file != null && if (file.exists()) file.isDirectory else file.mkdirs()
-    }
-
-    private fun createOrExistsFile(file: File?): Boolean {
-        if (file == null) return false
-        if (file.exists()) return file.isFile
-        if (!createOrExistsDir(file.parentFile)) return false
-        return try {
-            file.createNewFile()
-        } catch (e: IOException) {
-            e.printOnDebug()
-            false
-        }
     }
 
     private fun getFileByPath(filePath: String): File? {

@@ -19,7 +19,6 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.databinding.ViewReadMenuBinding
 import io.legado.app.help.config.AppConfig
-import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.coroutine.Coroutine
@@ -36,14 +35,12 @@ import io.legado.app.model.ReadBook
 import io.legado.app.ui.browser.WebViewActivity
 import io.legado.app.ui.widget.seekbar.SeekBarChangeListener
 import io.legado.app.utils.ColorUtils
-import io.legado.app.utils.ConstraintModify
 import io.legado.app.utils.activity
 import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.gone
 import io.legado.app.utils.invisible
-import io.legado.app.utils.modifyBegin
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
@@ -197,7 +194,6 @@ class ReadMenu @JvmOverloads constructor(
         } else {
             titleBarAddition.gone()
         }
-        upBrightnessVwPos()
         /**
          * 确保视图不被导航栏遮挡
          */
@@ -347,9 +343,6 @@ class ReadMenu @JvmOverloads constructor(
     private fun onMenuInEnd() {
         binding.vwMenuBg.setOnClickListener { runMenuOut() }
         callBack.upSystemUiVisibility()
-        if (!LocalConfig.readMenuHelpVersionIsLast) {
-            callBack.showHelp()
-        }
     }
 
     private fun finishMenuOut() {
@@ -626,7 +619,7 @@ class ReadMenu @JvmOverloads constructor(
             }
             upSeekBar()
             binding.tvPre.isEnabled = ReadBook.durChapterIndex != 0
-            binding.tvNext.isEnabled = ReadBook.durChapterIndex != ReadBook.simulatedChapterSize - 1
+            binding.tvNext.isEnabled = ReadBook.durChapterIndex != ReadBook.chapterSize - 1
         } ?: let {
             binding.tvChapterName.gone()
             binding.tvChapterUrl.gone()
@@ -644,7 +637,7 @@ class ReadMenu @JvmOverloads constructor(
                 }
 
                 "chapter" -> {
-                    max = ReadBook.simulatedChapterSize - 1
+                    max = ReadBook.chapterSize - 1
                     progress = ReadBook.durChapterIndex
                 }
             }
@@ -666,10 +659,6 @@ class ReadMenu @JvmOverloads constructor(
         fabAutoPage.setColorFilter(textColor)
     }
 
-    private fun upBrightnessVwPos() {
-        // Brightness control is integrated cleanly inside the bottom card.
-    }
-
     interface CallBack {
         fun autoPage()
         fun openReplaceRule()
@@ -682,7 +671,6 @@ class ReadMenu @JvmOverloads constructor(
         fun showReadAloudDialog()
         fun upSystemUiVisibility()
         fun onClickReadAloud()
-        fun showHelp()
         fun showLogin()
         fun payAction()
         fun disableSource()

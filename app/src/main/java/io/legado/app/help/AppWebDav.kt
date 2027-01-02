@@ -43,8 +43,7 @@ object AppWebDav {
     private val exportsWebDavUrl get() = "${rootWebDavUrl}books/"
     private val bgWebDavUrl get() = "${rootWebDavUrl}background/"
 
-    var authorization: Authorization? = null
-        private set
+    private var authorization: Authorization? = null
 
     var defaultBookWebDav: RemoteBookWebDav? = null
 
@@ -196,32 +195,6 @@ object AppWebDav {
                 WebDav("$bgWebDavUrl${it.name}", authorization)
                     .upload(it)
             }
-        }
-    }
-
-    /**
-     * 下载背景图片
-     */
-    suspend fun downBgs() {
-        val authorization = authorization ?: return
-        if (!NetworkUtils.isAvailable()) return
-        val bgWebDavFiles = getAllBgWebDavFiles().getOrThrow()
-            .map { it.displayName }
-            .toSet()
-    }
-
-    @Suppress("unused")
-    suspend fun exportWebDav(byteArray: ByteArray, fileName: String) {
-        if (!NetworkUtils.isAvailable()) return
-        try {
-            authorization?.let {
-                // 如果导出的本地文件存在,开始上传
-                val putUrl = exportsWebDavUrl + fileName
-                WebDav(putUrl, it).upload(byteArray, "text/plain")
-            }
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            AppLog.put("WebDav导出失败\n${e.localizedMessage}", e, true)
         }
     }
 

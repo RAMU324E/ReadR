@@ -5,6 +5,7 @@ import android.graphics.drawable.Drawable
 import androidx.core.graphics.drawable.toBitmap
 import com.bumptech.glide.Glide
 import io.legado.app.api.ReturnData
+import io.legado.app.constant.EventBus
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookProgress
@@ -25,6 +26,7 @@ import io.legado.app.model.webBook.WebBook
 import io.legado.app.utils.GSON
 import io.legado.app.utils.cnCompare
 import io.legado.app.utils.fromJsonObject
+import io.legado.app.utils.postEvent
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.stackTraceStr
 import kotlinx.coroutines.delay
@@ -381,14 +383,25 @@ object BookController {
         val fileData = files["fileData"]
             ?: return returnData.setErrorMsg("fileData 不能为空")
         kotlin.runCatching {
-            val uri = LocalBook.saveBookFile(File(fileData).inputStream(), fileName)
-            LocalBook.importFiles(uri)
+            val uri = LocalBook.saveBookFile(File(fileData).inputStream(), fileName, fallbackToAppDir = true)
+            val books = LocalBook.importFiles(uri, fallbackToAppDir = true)
+            books.forEach { book ->
+                val chapters = LocalBook.getChapterList(book)
+                appDb.runInTransaction {
+                    appDb.bookChapterDao.delByBook(book.bookUrl)
+                    if (chapters.isNotEmpty()) {
+                        appDb.bookChapterDao.insert(*chapters.toTypedArray())
+                    }
+                    appDb.bookDao.update(book)
+                }
+            }
         }.onFailure {
             return when (it) {
                 is SecurityException -> returnData.setErrorMsg("需重新设置书籍保存位置!")
                 else -> returnData.setErrorMsg("保存书籍错误\n${it.localizedMessage}")
             }
         }
+        postEvent(EventBus.UP_BOOKSHELF, "")
         return returnData.setData(true)
     }
 

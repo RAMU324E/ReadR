@@ -19,13 +19,7 @@ interface ScriptEngine {
     fun eval(reader: Reader, scope: Scriptable, coroutineContext: CoroutineContext?): Any?
 
     @Throws(ScriptException::class)
-    suspend fun evalSuspend(reader: Reader, scope: Scriptable): Any?
-
-    @Throws(ScriptException::class)
     fun eval(script: String, scope: Scriptable): Any?
-
-    @Throws(ScriptException::class)
-    suspend fun evalSuspend(script: String, scope: Scriptable): Any?
 
     @Throws(ScriptException::class)
     fun eval(script: String, scope: Scriptable, coroutineContext: CoroutineContext?): Any?
@@ -64,8 +58,4 @@ interface ScriptEngine {
     fun put(key: String, value: Any?)
 
     fun setBindings(bindings: Bindings?, scope: Int)
-
-    companion object {
-        const val FILENAME = "javax.script.filename"
-    }
 }

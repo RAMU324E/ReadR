@@ -129,7 +129,6 @@ public class NCXDocumentV2 {
 
     static TOCReference readTOCReference(Element navpointElement, EpubBook book) {
         String label = readNavLabel(navpointElement);
-        //Log.d(TAG,"label:"+label);
         String tocResourceRoot = StringUtil
                 .substringBeforeLast(book.getSpine().getTocResource().getHref(), '/');
         if (tocResourceRoot.length() == book.getSpine().getTocResource().getHref()
@@ -148,9 +147,6 @@ public class NCXDocumentV2 {
         if (resource == null) {
             Log.e(TAG, "Resource with href " + href + " in NCX document not found");
         }
-        //Log.v(TAG, "label:" + label);
-        //Log.v(TAG, "href:" + href);
-        //Log.v(TAG, "fragmentId:" + fragmentId);
         TOCReference result = new TOCReference(label, resource, fragmentId);
         List<TOCReference> childTOCReferences = readTOCReferences(
                 navpointElement.getChildNodes(), book);
@@ -176,7 +172,6 @@ public class NCXDocumentV2 {
     }
 
     private static String readNavLabel(Element navpointElement) {
-        //Log.d(TAG,navpointElement.getTagName());
         Element navLabel = DOMUtil
                 .getFirstElementByTagNameNS(navpointElement, NAMESPACE_NCX,
                         NCXTags.navLabel);
@@ -235,8 +230,6 @@ public class NCXDocumentV2 {
         serializer.startDocument(Constants.CHARACTER_ENCODING, false);
         serializer.setPrefix(EpubWriter.EMPTY_NAMESPACE_PREFIX, NAMESPACE_NCX);
         serializer.startTag(NAMESPACE_NCX, NCXTags.ncx);
-//		serializer.writeNamespace("ncx", NAMESPACE_NCX);
-//		serializer.attribute("xmlns", NAMESPACE_NCX);
         serializer
                 .attribute(EpubWriter.EMPTY_NAMESPACE_PREFIX, NCXAttributes.version,
                         NCXAttributeValues.version);

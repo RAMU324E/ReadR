@@ -13,7 +13,6 @@ import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.prefs.SwitchPreference
 import io.legado.app.lib.prefs.fragment.PreferenceFragment
 import io.legado.app.lib.theme.primaryColor
-import io.legado.app.model.BookCover
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.MD5Utils
@@ -51,13 +50,7 @@ class WelcomeConfigFragment : PreferenceFragment(),
         findPreference<SwitchPreference>(PreferKey.welcomeShowText)?.let {
             it.isEnabled = !welcomeImage.isNullOrEmpty()
         }
-        findPreference<SwitchPreference>(PreferKey.welcomeShowIcon)?.let {
-            it.isEnabled = !welcomeImage.isNullOrEmpty()
-        }
         findPreference<SwitchPreference>(PreferKey.welcomeShowTextDark)?.let {
-            it.isEnabled = !welcomeImageDark.isNullOrEmpty()
-        }
-        findPreference<SwitchPreference>(PreferKey.welcomeShowIconDark)?.let {
             it.isEnabled = !welcomeImageDark.isNullOrEmpty()
         }
     }
@@ -87,18 +80,12 @@ class WelcomeConfigFragment : PreferenceFragment(),
                 findPreference<SwitchPreference>(PreferKey.welcomeShowText)?.let {
                     it.isEnabled = !welcomeImage.isNullOrEmpty()
                 }
-                findPreference<SwitchPreference>(PreferKey.welcomeShowIcon)?.let {
-                    it.isEnabled = !welcomeImage.isNullOrEmpty()
-                }
             }
 
             PreferKey.welcomeImageDark -> {
                 val welcomeImageDark = getPrefString(key)
                 upPreferenceSummary(key, welcomeImageDark)
                 findPreference<SwitchPreference>(PreferKey.welcomeShowTextDark)?.let {
-                    it.isEnabled = !welcomeImageDark.isNullOrEmpty()
-                }
-                findPreference<SwitchPreference>(PreferKey.welcomeShowIconDark)?.let {
                     it.isEnabled = !welcomeImageDark.isNullOrEmpty()
                 }
             }
@@ -124,14 +111,9 @@ class WelcomeConfigFragment : PreferenceFragment(),
                         if (i == 0) {
                             removePref(preference.key)
                             AppConfig.welcomeShowText = true
-                            AppConfig.welcomeShowIcon = true
                             findPreference<SwitchPreference>(PreferKey.welcomeShowText)?.let {
                                 it.isChecked = true
                             }
-                            findPreference<SwitchPreference>(PreferKey.welcomeShowIcon)?.let {
-                                it.isChecked = true
-                            }
-                            BookCover.upDefaultCover()
                         } else {
                             selectImage.launch {
                                 requestCode = requestWelcomeImage
@@ -157,14 +139,9 @@ class WelcomeConfigFragment : PreferenceFragment(),
                         if (i == 0) {
                             removePref(preference.key)
                             AppConfig.welcomeShowTextDark = true
-                            AppConfig.welcomeShowIconDark = true
                             findPreference<SwitchPreference>(PreferKey.welcomeShowTextDark)?.let {
                                 it.isChecked = true
                             }
-                            findPreference<SwitchPreference>(PreferKey.welcomeShowIconDark)?.let {
-                                it.isChecked = true
-                            }
-                            BookCover.upDefaultCover()
                         } else {
                             selectImage.launch {
                                 requestCode = requestWelcomeImageDark
